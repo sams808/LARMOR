@@ -200,6 +200,33 @@ def require(path: Path):
     return path
 
 
+def shard_of(files, spec: str) -> set:
+    """The test files of shard ``"k/n"`` (k from 1): every n-th file of the
+    sorted list, so the n shards together are the whole suite, once."""
+    try:
+        k, n = (int(v) for v in spec.split("/"))
+    except ValueError:
+        raise pytest.UsageError(f"LARMOR_TEST_SHARD must be k/n, got {spec!r}")
+    if not 1 <= k <= n:
+        raise pytest.UsageError(f"LARMOR_TEST_SHARD must be k/n with 1 <= k <= n, got {spec!r}")
+    return {f for i, f in enumerate(sorted(set(files))) if i % n == k - 1}
+
+
+def pytest_collection_modifyitems(config, items):
+    """``LARMOR_TEST_SHARD=k/n`` runs one n-th of the test files: the suite
+    takes about an hour in one piece, and continuous integration runs it as
+    parallel jobs. Whole files, so module fixtures stay together."""
+    spec = os.environ.get("LARMOR_TEST_SHARD", "").strip()
+    if not spec:
+        return
+    mine = shard_of((it.nodeid.split("::")[0] for it in items), spec)
+    keep = [it for it in items if it.nodeid.split("::")[0] in mine]
+    drop = [it for it in items if it.nodeid.split("::")[0] not in mine]
+    if drop:
+        config.hook.pytest_deselected(items=drop)
+        items[:] = keep
+
+
 def pytest_terminal_summary(terminalreporter, exitstatus, config):
     """Say LOUDLY whether the real-data acceptance layer actually ran.
 

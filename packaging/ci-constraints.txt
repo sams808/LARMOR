@@ -1,0 +1,20 @@
+# Dependency versions the continuous-integration runs install on Python 3.11
+# (pip install ... -c packaging/ci-constraints.txt): the ones the Windows
+# release is built with. A run with these pinned tells a change in LARMOR
+# apart from a change in a dependency; the Python 3.10 and 3.12 jobs install
+# without this file and show what a new user's pip resolves today.
+# Update together with packaging\.buildenv when a release moves to newer ones.
+numpy==2.4.6
+scipy==1.17.1
+matplotlib==3.11.1
+mrsimulator==1.0.0
+lmfit==1.3.4
+csdmpy==0.7.0
+nmrglue==0.11
+pybaselines==1.2.1
+PySide6==6.11.2
+PySide6_Essentials==6.11.2
+PySide6_Addons==6.11.2
+shiboken6==6.11.2
+pyqtgraph==0.14.0
+pyinstaller==6.22.2
