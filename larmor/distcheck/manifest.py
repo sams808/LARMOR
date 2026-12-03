@@ -164,11 +164,14 @@ def _files_under(base: Path, exclude_dirs=()) -> list:
     if not base.is_dir():
         return []
     out = []
-    for p in sorted(base.rglob("*")):
+    for p in base.rglob("*"):
         if p.is_file() and not any(part in exclude_dirs or part in _SKIP_DIRS
                                    for part in p.relative_to(base).parts):
             out.append(p.relative_to(base).as_posix())
-    return out
+    # sorted as text, lower case first: sorted(Path) compares Windows paths
+    # without case and POSIX paths with it, so a manifest written on Windows
+    # was "stale" on Linux and macOS for the order of README.md alone
+    return sorted(out, key=lambda s: (s.lower(), s))
 
 
 def scan_source(root: Path | None = None) -> dict:

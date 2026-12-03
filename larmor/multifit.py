@@ -239,7 +239,19 @@ def fit_cofit(entries: list[tuple], share: tuple[str, ...] = DEFAULT_SHARE,
             if nm in params and params[nm].vary and not params[nm].expr:
                 params[nm].value = float(params[nm].value) * sc
 
-    from larmor.fit import _tol_kws
+    from larmor.fit import _scale_kws, _tol_kws, diff_step_for
+    # The same solver settings as the single fit (larmor.fit.fit), for the
+    # same reasons: a finite-difference step the kernel grid can resolve for
+    # every simulated lineshape, and a trust region scaled by the Jacobian.
+    # Without them this fit stopped on a slope: two fields of one 27Al
+    # quad_ct site started at C_Q 4.0 MHz / 50.5 ppm (truth 5.2 / 55.0)
+    # returned C_Q 4.000 -- never moved -- at RMSD 0.106, and whether the
+    # start of tests/test_satrec_multifit.py reached the minimum depended on
+    # the processor (0.16.1, first hosted Windows run: 4.05 MHz).
+    steps = [diff_step_for(e["r"]) for e in prep]
+    _ds = max((s for s in steps if s is not None), default=None)
+    _step_kws = {} if _ds is None else {"diff_step": _ds}
+    _retry_kws = {} if _ds is None else {"epsfcn": _ds ** 2}
     with warnings.catch_warnings():
         # same known-benign covariance warning as larmor.fit._make_params'
         # own lmfit.minimize call -- see that module's comment for why
@@ -249,10 +261,12 @@ def fit_cofit(entries: list[tuple], share: tuple[str, ...] = DEFAULT_SHARE,
                                 message="invalid value encountered in scalar divide",
                                 category=RuntimeWarning)
         result = lmfit.minimize(residual, params, method="least_squares",
-                                iter_cb=iter_cb, **_tol_kws(tol))
+                                iter_cb=iter_cb, **_step_kws, **_tol_kws(tol),
+                                **_scale_kws())
         if compute_errorbars and not result.errorbars:
             retry = lmfit.minimize(residual, result.params.copy(),
-                                   method="leastsq", iter_cb=iter_cb)
+                                   method="leastsq", iter_cb=iter_cb,
+                                   **_retry_kws, **_tol_kws(tol))
             if retry.errorbars:
                 result = retry
     apply_params(result.params)

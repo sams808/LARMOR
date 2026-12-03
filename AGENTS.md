@@ -275,7 +275,9 @@ baseline.
 - **`larmor fit` and `larmor multifit` rewrite the recipe in place** unless
   `-o` is given. Work on a copy.
 - **Before version 0.16.1**, `larmor fit` and `larmor multifit` ignored the
-  recipe's `processing` steps and fitted the uncorrected spectrum, and all
+  recipe's `processing` steps and fitted the uncorrected spectrum, the
+  simultaneous multi-dataset fit could stop on a slope well before its
+  minimum (a high RMSD was the sign), and all
   versions before 0.16.0 returned REDOR distances 26 % too long. Check
   `software.larmor` in a recipe before relying on an old result.
 - **Not covered**: solution-state NMR workflows, spin-dynamics simulation

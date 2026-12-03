@@ -179,8 +179,9 @@ def test_auto_parallel_times_the_first_item_and_stays_sequential_when_short(monk
 
     monkeypatch.setattr(parallel, "parallel_map", fake_map)
     monkeypatch.setattr(autofit, "POOL_BREAKEVEN_S", 0.05)
-    # the threshold is the warm-pool one when an earlier test left a pool up
-    monkeypatch.setattr(autofit, "POOL_BREAKEVEN_WARM_S", 0.05)
+    # the cold-pool threshold is the one under test: an earlier test may have
+    # left a pool up, and a warm pool has a threshold of its own
+    monkeypatch.setattr(parallel, "pool_is_warm", lambda: False)
 
     def slow(item):
         time.sleep(0.02)

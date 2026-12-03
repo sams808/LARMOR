@@ -202,3 +202,33 @@ def test_multifit_validates_alignment():
     x = np.linspace(-10, 10, 100)
     with pytest.raises(ValueError, match="model differs"):
         fit_multi([(r1, x, np.zeros(100)), (r2, x, np.zeros(100))])
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("cq0, pos0", [(4.0, 50.5), (3.0, 48.5), (5.8, 53.0), (7.0, 60.0)])
+def test_multifield_fit_does_not_stop_on_a_slope(cq0, pos0):
+    """Starts from which the simultaneous fit used to stop before the
+    minimum: C_Q left at exactly 4.000 MHz (RMSD 0.106), or 3.61 and 5.43 MHz
+    (RMSD 0.117 and 0.041), for a truth of 5.2 MHz at a noise of 0.004. It
+    lacked the finite-difference step and the Jacobian scaling the single fit
+    uses for simulated lineshapes."""
+    from larmor.engine import make_context, simulate_site
+    from larmor.multifit import fit_multi
+
+    entries = []
+    rng = np.random.default_rng(1)
+    for larmor in (104.26, 195.48):
+        r = _recipe_two_fields(larmor)
+        r.sites[0].params["isotropic_chemical_shift_ppm"].value = 55.0
+        r.sites[0].params["Cq_MHz"].value = 5.2
+        ctx = make_context(r, exp_ppm=np.linspace(-60, 120, 1500))
+        y = simulate_site(r.sites[0], ctx) + rng.normal(0, 0.004, ctx.x_ppm.size)
+        r.sites[0].params["isotropic_chemical_shift_ppm"].value = pos0
+        r.sites[0].params["Cq_MHz"].value = cq0
+        entries.append((r, ctx.x_ppm.copy(), y))
+    result = fit_multi(entries, share=("isotropic_chemical_shift_ppm", "Cq_MHz", "eta"))
+    p0 = result.recipes[0].sites[0].params
+    assert p0["Cq_MHz"].value == pytest.approx(5.2, abs=0.03)
+    assert p0["isotropic_chemical_shift_ppm"].value == pytest.approx(55.0, abs=0.1)
+    assert max(result.rmsd) < 0.006               # the noise, not a slope
+

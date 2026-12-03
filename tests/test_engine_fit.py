@@ -82,23 +82,35 @@ def test_amplitude_uvars_matches_param_stderr_and_goes_stale_on_edit():
     assert fitmod.amplitude_uvars(None, rec) is None
 
 
-def test_compute_errorbars_false_skips_the_rescue_retry():
+def test_compute_errorbars_false_skips_the_rescue_retry(monkeypatch):
     """A degenerate covariance normally triggers a second full optimization
     (leastsq from the converged point) to try to recover error bars.
     compute_errorbars=False must skip that retry entirely -- verified by
     counting actual evaluations, not just checking the final stderr."""
+    # Whether two identical columns give a covariance that lmfit rejects
+    # depends on the last bit of the Jacobian: on one hosted Windows
+    # processor it came out, no retry ran, and both fits made 5 evaluations.
+    # The primary pass is therefore made to report "no error bars" here, and
+    # the optimisations themselves are counted.
+    real = fitmod.lmfit.minimize
+    methods = []
+
+    def spy(*a, **k):
+        methods.append(k.get("method"))
+        out = real(*a, **k)
+        if k.get("method") == "least_squares":
+            out.errorbars = False
+        return out
+
+    monkeypatch.setattr(fitmod.lmfit, "minimize", spy)
     r1, x, data = _degenerate_recipe()
-    calls1 = []
-    fitmod.fit(r1, x, data, compute_errorbars=True,
-              iter_cb=lambda *a, **k: calls1.append(1))
+    fitmod.fit(r1, x, data, compute_errorbars=True)
+    assert methods == ["least_squares", "leastsq"]
 
+    methods.clear()
     r2, x, data = _degenerate_recipe()
-    calls2 = []
-    fitmod.fit(r2, x, data, compute_errorbars=False,
-              iter_cb=lambda *a, **k: calls2.append(1))
-
-    # with the retry skipped, meaningfully fewer evaluations happened
-    assert len(calls2) < len(calls1)
+    fitmod.fit(r2, x, data, compute_errorbars=False)
+    assert methods == ["least_squares"]
     # the fitted (identifiable) TOTAL amplitude is unaffected either way
     total1 = sum(s.params["amplitude"].value for s in r1.sites)
     total2 = sum(s.params["amplitude"].value for s in r2.sites)
