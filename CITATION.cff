@@ -1,0 +1,81 @@
+cff-version: 1.2.0
+message: >-
+  If you use LARMOR in published work, please cite the version you used, and
+  cite dmfit and mrsimulator alongside it (listed under "references").
+title: "LARMOR: Lineshape Analysis and Refinement for Magnetic-resonance Of solids"
+abstract: >-
+  A desktop application for fitting solid-state NMR spectra, written as an
+  open successor to dmfit. It reports an uncertainty on every fitted number
+  and saves each fit as a plain-text recipe that references the data by path
+  and hash, so a fit can be re-run and checked later.
+type: software
+authors:
+  - family-names: Soudani
+    given-names: Sami
+    orcid: "https://orcid.org/0009-0001-9301-2566"
+    affiliation: >-
+      Nuclear, Optical, Magnetic, and Electronic Materials Laboratory (NOME),
+      School of Mechanical and Materials Engineering, Washington State University
+version: 0.16.1
+date-released: "2026-12-03"
+license: MIT
+repository-code: "https://github.com/sams808/LARMOR"
+url: "https://github.com/sams808/LARMOR"
+keywords:
+  - solid-state NMR
+  - lineshape fitting
+  - quadrupolar nuclei
+  - Czjzek distribution
+  - MQMAS
+  - glass
+references:
+  - type: article
+    title: "Modelling one- and two-dimensional solid-state NMR spectra"
+    authors:
+      - family-names: Massiot
+        given-names: Dominique
+      - family-names: Fayon
+        given-names: Franck
+      - family-names: Capron
+        given-names: Mickael
+      - family-names: King
+        given-names: Ian
+      - family-names: Le Calvé
+        given-names: Stéphanie
+      - family-names: Alonso
+        given-names: Bruno
+      - family-names: Durand
+        given-names: Jean-Olivier
+      - family-names: Bujoli
+        given-names: Bruno
+      - family-names: Gan
+        given-names: Zhehong
+      - family-names: Hoatson
+        given-names: Gina
+    journal: "Magnetic Resonance in Chemistry"
+    volume: 40
+    issue: 1
+    start: 70
+    end: 76
+    year: 2002
+    doi: 10.1002/mrc.984
+  - type: article
+    title: >-
+      MRSimulator: A cross-platform, object-oriented software package for
+      rapid solid-state NMR spectral simulation and analysis
+    authors:
+      - family-names: Srivastava
+        given-names: Deepansh J.
+      - family-names: Giammar
+        given-names: Matthew
+      - family-names: Venetos
+        given-names: Maxwell C.
+      - family-names: McCarthy-Carney
+        given-names: Lexi
+      - family-names: Grandinetti
+        given-names: Philip J.
+    journal: "The Journal of Chemical Physics"
+    volume: 161
+    issue: 21
+    year: 2024
+    doi: 10.1063/5.0237608

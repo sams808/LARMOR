@@ -73,9 +73,7 @@ through PySide6 and shiboken6 (The Qt Company) under the GNU LGPL v3; the Qt
 DLLs sit unmodified under _internal\PySide6 and may be replaced by another
 build of the same major version. The full third-party list is
 THIRD_PARTY_LICENSES.txt and the licence texts are in LICENSES\, both in
-this folder. LARMOR works offline and sends nothing anywhere; the one
-exception is Help > More..., a just-for-fun card that fetches a picture
-from a public image service when you open it.
+this folder.
 
 Credits: LARMOR is developed by Sami Soudani in the Nuclear, Optical,
 Magnetic, and Electronic Materials Laboratory (NOME) of Prof. John McCloy,

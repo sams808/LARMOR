@@ -44,6 +44,9 @@ rem a public binary must carry its own licence and the LGPL texts of Qt /
 rem PySide6 (LGPL-3.0 section 4): the wizard only DISPLAYS LICENSE, the zip
 rem had nothing
 copy /y LICENSE dist\LARMOR\LICENSE >nul || exit /b 1
+rem how to cite, and the guide for an AI model asked to drive or read LARMOR
+copy /y CITATION.cff dist\LARMOR\CITATION.cff >nul || exit /b 1
+copy /y AGENTS.md dist\LARMOR\AGENTS.md >nul || exit /b 1
 copy /y packaging\THIRD_PARTY_LICENSES.txt dist\LARMOR\THIRD_PARTY_LICENSES.txt >nul || exit /b 1
 xcopy /y /i /q packaging\LICENSES dist\LARMOR\LICENSES\ >nul || exit /b 1
 

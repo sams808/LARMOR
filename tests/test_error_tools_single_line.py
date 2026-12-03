@@ -124,7 +124,10 @@ def test_solver_scaling_reaches_the_deeper_minimum_of_the_shipped_27al_fit():
     shallow minimum the unscaled trust region could not leave because the
     amplitude (~4e6) dominated its step test; with x_scale="jac" the plain
     fit reaches 0.0458 -- the minimum a 12-start Auto fit also finds -- and
-    a refit from there stays put."""
+    a refit from there stays put. Since 0.16.1 the shipped recipe first
+    removes the spectrum's constant baseline offset (-6.6 % of the peak
+    height), which was most of that misfit: the same fit now sits at 0.0062
+    and still stays put on a refit."""
     from pathlib import Path
 
     from larmor import fit as fitmod
@@ -136,7 +139,7 @@ def test_solver_scaling_reaches_the_deeper_minimum_of_the_shipped_27al_fit():
     win = tuple(rec.get("fit_window_ppm") or (150.0, -80.0))
     r = Recipe.from_dict(rec)
     res = fitmod.fit(r, ppm, amp, window_ppm=win)
-    assert res.rmsd < 0.0462
+    assert res.rmsd < 0.0063
     assert not res.lmfit_result.aborted
     again = Recipe.from_dict(r.to_dict())
     res2 = fitmod.fit(again, ppm, amp, window_ppm=win)

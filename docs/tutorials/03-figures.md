@@ -36,7 +36,7 @@ project…**; a studio previewed and closed untouched leaves nothing behind.
   "style": "article-wide",
   "xlim": [150, -80],
   "traces": [
-    {"path": "examples/pCABS2-4/3616", "label": "experiment", "color": "black"},
+    {"recipe": "examples/pCABS2-4_27Al.recipe.json", "part": "experiment", "label": "experiment", "color": "black"},
     {"recipe": "examples/pCABS2-4_27Al.recipe.json", "part": "total", "label": "fit", "color": "crimson"},
     {"recipe": "examples/pCABS2-4_27Al.recipe.json", "part": "site", "site": 0, "label": "AlO$_4$", "linestyle": "--"},
     {"recipe": "examples/pCABS2-4_27Al.recipe.json", "part": "residual", "label": "residual", "offset": -260}
@@ -48,7 +48,11 @@ project…**; a studio previewed and closed untouched leaves nothing behind.
   `thesis`. Each is a complete font/linewidth/size bundle; switching styles
   regenerates the same figure for a different medium.
 - `traces` pull from a spectrum file (`path`), a saved fit (`recipe` +
-  `part`: `total`, `site`, `residual`), or inline arrays (`data`).
+  `part`: `experiment`, `total`, `site`, `residual`), or inline arrays
+  (`data`). `"part": "experiment"` is the spectrum the fit was made against,
+  with the recipe's processing replayed: this recipe removes a constant
+  baseline offset (Tutorial 1, §3), so a bare `path` trace of the same EXPNO
+  would sit 6.6 % of the peak height below the fit.
 - Every trace takes `scale`, `offset` (for stacked comparisons and offset
   residuals), and `normalize` (peak-normalize inside a ppm window, for
   comparing spectra acquired with different gains).

@@ -194,11 +194,14 @@ RMSD; MQMAS δiso recovery 59.8 vs 60.0 ppm; two-field extrapolation recovering
 **The strongest regression net is real data.** `tests/test_qcpmg.py` reproduces
 published ssNake T₂ values for **12 ³⁵Cl samples within 7 %**, with period 293
 and echo top 147 on every one. `examples/pCABS2-4/` ships a real ²⁷Al and ¹¹B
-dataset whose fits must stay at RMSD 0.04580 and 0.00372 (since 0.15.1: the
-Jacobian-scaled solver's minimum for the ²⁷Al example; 0.04676 was the
-shallow minimum the unscaled step test stopped in — the multi-start Auto fit
-lands at 0.04580 too, and its 62.8 / 28.6 / −0.2 ppm agree with the 2D MQMAS
-fit's 62.2 / 29.7 / −1.1 better than the old 63.8 / 30.9 / −2.0 did). Run
+dataset whose fits must stay at RMSD 0.00623 and 0.00372 (since 0.16.1 the
+²⁷Al recipe first removes the spectrum's constant baseline offset, −6.6 % of
+the peak height; the same model on the uncorrected spectrum sat at 0.04580,
+the Jacobian-scaled solver's minimum since 0.15.1, and at 0.04676 before
+that. The corrected fit gives 63.5 / 23.7 / 5.7 ppm and a 12-start Auto fit
+a second minimum at RMSD 0.00617, 62.3 / 29 / 4.1 ppm, against the 2D MQMAS
+fit's 62.2 / 29.7 / −1.1: the 1D decomposition is not unique, and the
+shipped recipe keeps the minimum a plain refit reproduces exactly). Run
 these before believing any change to the engine, the kernel or the fit is
 harmless.
 

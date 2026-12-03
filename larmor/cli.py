@@ -269,6 +269,22 @@ def cmd_fit(args: argparse.Namespace) -> int:
         print(f"unknown source kind {recipe.source_kind!r}", file=sys.stderr)
         return 1
 
+    # the recipe's own processing (a baseline correction, a re-apodization)
+    # is part of what the fit was made against: replay it, exactly as the
+    # desktop and the figure renderer do, or this command would silently fit
+    # a different spectrum than the one the recipe describes
+    if recipe.processing:
+        from larmor.loader import apply_processing
+
+        try:
+            exp_ppm, exp_amp, notes = apply_processing(
+                recipe, exp_ppm, exp_amp, recipe.source_path)
+        except Exception as exc:
+            print(f"cannot replay the recipe's processing: {exc}", file=sys.stderr)
+            return 1
+        for note in notes:
+            print(note)
+
     window = tuple(args.window) if args.window else None
     print("building kernel (one-time, cached per session)...")
     result = fitmod.fit(recipe, exp_ppm, exp_amp, window_ppm=window)
@@ -514,6 +530,15 @@ def cmd_multifit(args: argparse.Namespace) -> int:
 
             exp = bruker.read_expno(recipe.source_path)
             ppm, amp = exp.processed_ppm, exp.processed.astype(float)
+        if recipe.processing:       # each dataset as its own recipe describes it
+            from larmor.loader import apply_processing
+
+            try:
+                ppm, amp, _notes = apply_processing(recipe, ppm, amp, recipe.source_path)
+            except Exception as exc:
+                print(f"{rp}: cannot replay the recipe's processing: {exc}",
+                      file=sys.stderr)
+                return 1
         order = ppm.argsort()
         entries.append((recipe, ppm[order], amp[order]))
 

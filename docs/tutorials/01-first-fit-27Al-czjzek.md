@@ -61,7 +61,24 @@ The Czjzek width was converted with `sigma = sCZ_CQ / 2`: dmfit and
 mrsimulator use conventions that differ by exactly a factor of two (see the
 validation report for the numerical check).
 
-## 3. Fit
+## 3. The baseline, then the fit
+
+This processed spectrum does not sit on zero. Away from the lines and the
+spinning sidebands it runs at a constant −6.6 % of the peak height, across
+the whole spectral width. A lineshape model has no baseline term, so a fit
+of the spectrum as it is can only place its zero above the data and bend the
+three lines to make up for it. The offset has to go first, and the recipe
+records how:
+
+```json
+"processing": [ { "op": "baseline", "order": 0 } ]
+```
+
+an automatic polynomial baseline of order 0, that is, a constant (in the
+app: **Process > Baseline > Polynomial (order 3)**, with the order set to 0
+in the processing panel). The acquired files are not touched: the step is
+replayed from the recipe every time the spectrum is loaded — by `larmor
+fit`, by the desktop application and by every figure drawn from the recipe.
 
 ```
 larmor fit examples/pCABS2-4_27Al.recipe.json --window 150 -80 --plot fit.png
@@ -69,55 +86,62 @@ larmor fit examples/pCABS2-4_27Al.recipe.json --window 150 -80 --plot fit.png
 
 The window `150 -80` (high ppm, low ppm) covers the central-transition region.
 The first run builds the Czjzek simulation kernel (~15 s); after that,
-iterations are milliseconds. At the end of the report:
+iterations are milliseconds. The output starts with `replayed 1 processing
+step(s) from the recipe` and the report ends with:
 
 ```
-normalized RMSD: 0.0458
+normalized RMSD: 0.0062
 ```
 
 and `fit.png` shows the experiment (black), total fit (red), and each site's
-contribution (dashed).
+contribution (dashed). Remove the `processing` step from a copy of the recipe
+and fit again to see what the offset costs: RMSD 0.0458, seven times higher,
+with every error bar of §4 several times wider.
 
 ## 4. Read the uncertainties
 
 Look at each site's `stderr` fields in the updated recipe, or read them from
 the fit report. On this dataset:
 
-- The AlO₄ site is determined: δiso = 62.8 ± 1.0 ppm,
-  σ(Cq) = 1.47 ± 0.27 MHz.
-- The AlO₅ site is not: δiso = 28.1 ± 113 ppm, σ(Cq) = 0.6 ± 14 MHz — the
+- The AlO₄ site is determined: δiso = 63.5 ± 0.2 ppm,
+  σ(Cq) = 1.62 ± 0.05 MHz.
+- The AlO₅ site is not: δiso = 24 ± 62 ppm, σ(Cq) = 0.4 ± 11 MHz — the
   errors are far larger than the values because this site trades off freely
-  against its two neighbours (the numbers of this degenerate site move
-  between two refits of the same recipe; the AlO₄ ones do not).
-- The AlO₆ site is poorly determined: δiso = −0.2 ± 4.3 ppm, σ(Cq) = 0.8 ±
-  0.6 MHz. The 1D lineshape simply does not contain enough information to
-  pin three overlapping Czjzek sites independently.
+  against its two neighbours.
+- The AlO₆ site looks determined: δiso = 5.7 ± 0.3 ppm, σ(Cq) = 1.59 ±
+  0.02 MHz.
 
-<!-- measured v0.15.1, 2026-09-30: the shipped recipe was re-saved at the
-deeper minimum the Jacobian-scaled solver reaches (RMSD 0.0458; the
-0.13.0 numbers, RMSD 0.0468, AlO₄ 63.8 ± 0.6 ppm, were a shallow minimum
-the unscaled step test stopped in); larmor fit examples/pCABS2-4_27Al.recipe.json --window 150 -80 -->
+<!-- measured v0.16.1, 2026-12-03: larmor fit examples/pCABS2-4_27Al.recipe.json --window 150 -80
+on the shipped recipe, which since 0.16.1 removes the constant baseline
+offset first (0.15.1 fitted the uncorrected spectrum: RMSD 0.0458, AlO₄
+62.8 ± 1.0, AlO₅ 28 ± 113, AlO₆ −0.2 ± 4.3 ppm); the same fit with the
+processing step removed still gives RMSD 0.0458 -->
 
-Those errors are not a failure of the fit either — they are the fit telling
-the truth about a decomposition the spectrum cannot decide. (An earlier
-version of this tutorial quoted a tighter-looking set, δiso = 63.8 ± 0.6 /
-31.3 ± 6.0 / −2 ± 39 ppm at RMSD 0.0468: a shallower minimum the solver
-used to stop in before it scaled its steps; the numbers above come from the
-deeper one, which the multi-start Auto fit finds as well.)
+The AlO₅ errors are not a failure of the fit — they are the fit telling the
+truth about a line the spectrum cannot place: three overlapping Czjzek lines
+hold more parameters than one unresolved 1D lineshape can pin. The small
+errors on the other two sites need a caution of their own. An error bar from
+the fit describes the minimum the fit stopped in, and this spectrum has a
+second one of the same quality (RMSD 0.00617 against 0.00623, found by the
+multi-start **Fit > Auto fit…**) in which the AlO₅ line is a broad
+46 ppm Gaussian, AlO₄ sits at 62.3 ± 0.1 ppm and AlO₆ at 4.1 ± 0.1 ppm. The
+two answers differ by 1.2 and 1.6 ppm, several times either set of error
+bars. Tutorial 6 takes this apart.
 
-That last bullet isn't a failure of the fit. To quantify the minor sites you
-need more data — an MQMAS spectrum (one ships in `examples/pCABS2-4/3620`), a
-second field, or a constraint from chemistry. dmfit reports the same parameter
-values with no error bars, so this degeneracy stays invisible there.
+To quantify the minor sites you need more data — an MQMAS spectrum (one
+ships in `examples/pCABS2-4/3620`), a second field, or a constraint from
+chemistry. dmfit reports the same parameter values with no error bars, so
+this degeneracy stays invisible there.
 
 **In the desktop app** the same verdict is on screen without opening anything:
 after **F5** on this dataset the fit-health strip under the spectrum reads
-`⚠ Fit: check`, with an amber `degenerate ×4: s2.pos↔s2.sigma (+1.00)` chip —
-`s2` is the AlO₆ site, whose position and Czjzek width trade off perfectly —
-and an amber `residual: structure left` chip from the runs test. Every value
-is physical, so the pill is never red here. Clicking the degenerate chip
-opens the correlation matrix (Fit ▸ Errors ▸ Parameter correlations);
-**F7** lists every flag.
+`⚠ Fit: check`, with an amber `degenerate ×9: s1.pos↔s1.sigma (+1.00)` chip —
+`s1` is the AlO₅ site, whose position and Czjzek width trade off perfectly —
+an amber `residual: structure left` chip from the runs test, and an amber
+`tail outside window` chip (2 % of the AlO₄ and AlO₆ lines falls outside the
+window). Every value is physical, so the pill is never red here. Clicking
+the degenerate chip opens the correlation matrix (Fit ▸ Errors ▸ Parameter
+correlations); **F7** lists every flag.
 
 Tutorial 2 shows how to add exactly those constraints.
 

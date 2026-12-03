@@ -22,9 +22,10 @@ from the parameters it depends on (full error propagation).
 
 ## 1. Why constrain?
 
-In Tutorial 1 the fit told you the AlO₅ and AlO₆ sites were poorly
-determined — the optimizer can trade their widths, positions, and amplitudes
-against the neighboring sites almost freely. Suppose independent information
+In Tutorial 1 the fit told you the AlO₅ site was undetermined — the
+optimizer can trade its width, position, and amplitude against the
+neighboring sites almost freely, and the two outer lines move with it.
+Suppose independent information
 — an MQMAS spectrum, or a composition argument — gives you an AlO₅/AlO₄
 population ratio of about 0.19, and says the two sites, being in the same
 glass, share the same chemical-shift-distribution width. Those two facts are
@@ -51,14 +52,22 @@ You should see:
 - `s1_amp` reported as linked in the fit report, with a stderr that is
   exactly 0.19 × the stderr of `s0_amp` — that is error propagation through
   the link, not a coincidence of rounding.
-- The AlO₅ position error drops from ±6.0 to ±2.0 ppm: the constraints
-  removed exactly the freedom that made the site undetermined.
-- The RMSD is essentially unchanged (≈ 0.047), consistent with the
-  constraint. If it had risen sharply, the constraint would be fighting the
-  data.
-- A warning: `s2.sigma_Cq_MHz` finished at a bound. Constraining two sites
-  changed what the optimizer could do with the third, and the weakest site's
-  Czjzek width collapsed to its lower bound — which brings us to §4.
+- The AlO₅ position error drops from ±62 to ±0.3 ppm (δiso = 31.9 ppm) and
+  its σ(Cq) error from ±11 to ±0.05 MHz: the constraints removed exactly the
+  freedom that made the site undetermined. In the desktop app the
+  `degenerate` chip is gone — no parameter pair is correlated above 0.95.
+- The RMSD rises from 0.0062 to 0.0065, by 4 %: the price of two fewer free
+  parameters, consistent with the constraint. If it had risen sharply, the
+  constraint would be fighting the data (§4).
+- Nothing finishes at a bound. Had a parameter done so, the fit would have
+  said so — §4.
+- The other sites moved: AlO₄ to 64.46 ± 0.03 ppm, AlO₆ to 4.4 ± 0.3 ppm.
+  Those tight errors are conditional on the two constraints being right.
+
+<!-- measured v0.16.1, 2026-12-03: fit.fit on the shipped recipe with the two
+expr of this section, window 150 -80: RMSD 0.006485, at_bounds [], no pair
+with |r| >= 0.95; s1_amp 784762.482 +/- 892.120812 == '0.19 * s0_amp' with
+s0_amp +/- 4695.37268 -->
 
 ## 3. Or add them in the app
 
@@ -86,12 +95,12 @@ into the recipe so the caveat travels with the result:
 parameters finished at a bound (check constraints/starting model; uncertainties are conditional on them): s2.sigma_Cq_MHz
 ```
 
-That is what happened in §2: constraining sites 0 and 1 changed what the
-optimizer could do with site 2, and its Czjzek width ran to the edge of its
-allowed range. LARMOR reports the remaining uncertainties *conditional* on
-the pinned value. Parameters at bounds after a constrained fit mean the
-constraints, the starting model, and the data disagree somewhere — revisit
-one of them.
+None did in §2; the note above is what the recipe would carry if the Czjzek
+width of site 2 had run to the edge of its allowed range. It happens when
+constraining two sites leaves the optimizer one way out through the third.
+LARMOR then reports the remaining uncertainties *conditional* on the pinned
+value. Parameters at bounds after a constrained fit mean the constraints,
+the starting model, and the data disagree somewhere — revisit one of them.
 
 The caveat travels into every table you export from this fit. The pinned
 value is marked ‡ in the LaTeX table and the batch report, and the footnote
@@ -103,12 +112,18 @@ the data set and which you did. The status is read from the recipe itself,
 so a refit that no longer pins clears both the note and the marker.
 
 The opposite failure is quieter. Refit with a deliberately wrong ratio,
-`0.5 * s0.amplitude`: on this dataset the RMSD barely moves and nothing
-finishes at a bound — the undetermined AlO₆ site simply absorbs the error by
-shifting its own position and width. A degenerate fit can hide a wrong
-constraint completely, which is why the ratio should come from independent
-information (MQMAS, composition), not from trying values until the RMSD looks
-good.
+`0.5 * s0.amplitude`: nothing finishes at a bound, no pair is flagged
+degenerate, and every error bar is small (AlO₅ at 41.9 ± 0.2 ppm, AlO₄ at
+59.4 ± 0.1 ppm) — the other lines simply absorb the error by shifting their
+own positions and widths. The one sign is the RMSD: 0.0087, 40 % above the
+free fit, where the ratio 0.19 cost 4 %. A wrong constraint returns tight,
+confident numbers, which is why the ratio should come from independent
+information (MQMAS, composition), not from trying values until the fit
+looks good — and why the RMSD of a constrained fit is always read against
+that of the free one.
+
+<!-- measured v0.16.1, 2026-12-03: the same fit with 0.5 * s0.amplitude:
+RMSD 0.008671, at_bounds [], no pair with |r| >= 0.95 -->
 
 ## 5. Constraint cookbook
 

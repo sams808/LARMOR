@@ -92,6 +92,16 @@ def test_render_1d_from_the_shipped_example_recipe(monkeypatch):
     }
     png = figures.render_png_bytes(spec)
     assert len(png) > 10_000
+    # "part": "experiment" is the spectrum the fit was made against: this
+    # recipe removes a constant baseline offset, so it differs from the bare
+    # 1r by that constant and its wings sit on zero
+    x_raw, y_raw, _ = figures.load_trace({"path": str(root / "examples" / "pCABS2-4" / "3616")})
+    x_exp, y_exp, _ = figures.load_trace({"recipe": str(recipe_path), "part": "experiment"})
+    shift = y_exp - y_raw
+    assert np.allclose(x_exp, x_raw) and np.ptp(shift) < 1e-6 * y_raw.max()
+    assert shift[0] == pytest.approx(0.0656 * y_raw.max(), rel=0.02)
+    wing = (x_exp > 100) & (x_exp < 150)
+    assert abs(y_exp[wing].mean()) < 0.01 * y_exp.max()
 
 
 def test_render_batch_grid_per_panel_xlim(tmp_path):
@@ -116,6 +126,56 @@ def test_render_batch_grid_per_panel_xlim(tmp_path):
         assert axes[1].get_xlim() == (150.0, -80.0)     # grid-wide fallback
     finally:
         os.chdir(cwd)
+
+
+def test_batch_grid_scales_to_the_window_and_keeps_labels_apart(monkeypatch):
+    """The shipped two-panel figure (the README's): y is scaled to what the x
+    window shows (the 11B trace swings to -100 % far outside 30..-30 ppm and
+    used to push the baseline to mid-panel), no two peak labels overlap (the
+    two BO3 labels used to print on top of each other), every label sits
+    inside its panel above the curves, and the end tick labels of the two
+    panels ("-30" and "150") do not touch."""
+    import json
+    import matplotlib.pyplot as plt
+    root = Path(__file__).resolve().parents[1]
+    spec_path = root / "examples" / "pCABS2-4_fits.figure.json"
+    if not spec_path.exists():
+        pytest.skip("example figure spec not present")
+    monkeypatch.chdir(root)
+    fig = figures.render(json.loads(spec_path.read_text(encoding="utf-8")))
+    try:
+        fig.canvas.draw()
+        r = fig.canvas.get_renderer()
+        axes = [a for a in fig.axes if a.get_visible()]
+        assert len(axes) == 2
+        for ax in axes:
+            lo, hi = ax.get_ylim()
+            # the baseline (y = 0) lies in the bottom fifth of the panel
+            assert lo <= 0.0 and (0.0 - lo) / (hi - lo) < 0.2
+            boxes = [t.get_window_extent(r) for t in ax.texts]
+            assert len(boxes) == 3
+            for i, a in enumerate(boxes):
+                assert a.y1 <= ax.bbox.y1 + 1 and a.x0 >= ax.bbox.x0 - 1                     and a.x1 <= ax.bbox.x1 + 1
+                for b in boxes[i + 1:]:
+                    assert not a.overlaps(b), (a, b)
+            # a label never sits on the curve it names: its bottom clears
+            # every drawn line under its own width
+            inv = ax.transData.inverted()
+            for box in boxes:
+                (x0, ybot), (x1, _) = inv.transform([(box.x0, box.y0), (box.x1, box.y0)])
+                xa, xb = sorted((x0, x1))
+                for line in ax.lines:
+                    x, y = (np.asarray(v, float) for v in line.get_data())
+                    sel = (x >= xa) & (x <= xb)
+                    if sel.any():
+                        assert y[sel].max() < ybot
+        last = max((t for t in axes[0].get_xticklabels() if t.get_text()),
+                   key=lambda t: t.get_window_extent(r).x1).get_window_extent(r)
+        first = min((t for t in axes[1].get_xticklabels() if t.get_text()),
+                    key=lambda t: t.get_window_extent(r).x0).get_window_extent(r)
+        assert first.x0 - last.x1 > 4
+    finally:
+        plt.close(fig)
 
 
 def test_render_2d_nmrvew():

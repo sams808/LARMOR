@@ -236,6 +236,9 @@ def load_trace(t: dict) -> tuple[np.ndarray, np.ndarray, dict]:
       {"recipe": "...json", "part": "total"}            simulated fit total
       {"recipe": "...json", "part": "site", "site": 0}  one fit component
       {"recipe": "...json", "part": "residual"}         experiment - total
+      {"recipe": "...json", "part": "experiment"}       the spectrum the fit was
+                                                        made against (the recipe's
+                                                        processing replayed)
     """
     meta: dict = {}
     if "data" in t:
@@ -252,6 +255,16 @@ def load_trace(t: dict) -> tuple[np.ndarray, np.ndarray, dict]:
 
         recipe = Recipe.load(t["recipe"])
         meta["nucleus"] = recipe.nucleus
+        if t.get("part") == "experiment":
+            # the fit's own spectrum: a bare {"path": ...} trace draws the
+            # untouched 1r, which sits off the fit as soon as the recipe
+            # corrects a baseline
+            if not recipe.source_path:
+                raise ValueError(
+                    "this recipe carries no source_path (a data-less fit): "
+                    "there is no experiment to draw")
+            ex, ey = load_recipe_experiment(recipe)
+            return ex, ey, meta
         exp_ppm = None
         if not engine.needs_kernel(recipe) and recipe.source_path:
             try:
@@ -829,6 +842,87 @@ def render_series(spec: dict) -> Figure:
 # batch grid: small-multiples publication figure from already-fitted spectra
 # (a deconvolution grid, or a composition series highlighting one component)
 
+def _label_color(col) -> tuple:
+    """A component's colour darkened enough to read as text on white, so a
+    peak label is tied to its own curve by colour."""
+    from matplotlib.colors import to_rgb
+    return tuple(0.6 * c for c in to_rgb(col))
+
+
+def _fit_ylim_to_window(ax, curves) -> None:
+    """Scale y to what is drawn INSIDE the x window. Autoscale looks at the
+    whole trace, so a spinning sideband, a probe background or a baseline
+    excursion outside the window would otherwise squeeze the lines of
+    interest into a corner of the panel."""
+    lo, hi = sorted(ax.get_xlim())
+    vals = []
+    for x, y in curves:
+        x = np.asarray(x, float); y = np.asarray(y, float)
+        sel = (x >= lo) & (x <= hi) & np.isfinite(y)
+        if sel.any():
+            vals.append((float(y[sel].min()), float(y[sel].max())))
+    if not vals:
+        return
+    ymin = min(v[0] for v in vals); ymax = max(v[1] for v in vals)
+    span = (ymax - ymin) or abs(ymax) or 1.0
+    ax.set_ylim(ymin - 0.04 * span, ymax + 0.06 * span)
+
+
+def _place_peak_labels(ax, curves, labels, fontsize: float) -> None:
+    """Draw each (x, text, colour) label just above everything drawn under
+    its own width, stacking it over any label already placed there, then
+    raise the top of the panel until every label is inside it. Works in
+    pixels, so it must run after the figure layout is final."""
+    if not labels:
+        return
+    renderer = ax.figure.canvas.get_renderer()
+    pad = 2.5 * ax.figure.dpi / 72.0                      # 2.5 pt, in pixels
+    xlo, xhi = sorted(ax.get_xlim())
+    texts: list = []
+    for _ in range(5):
+        for t in texts:
+            t.remove()
+        texts = []
+        placed: list[tuple[float, float, float, float]] = []   # x0, x1, y0, y1
+        inv = ax.transData.inverted()
+        for xa, txt, col in sorted(labels, key=lambda l: l[0]):
+            xa = min(max(xa, xlo), xhi)
+            t = ax.text(xa, 0.0, txt, ha="center", va="bottom",
+                        fontsize=fontsize, color=col, clip_on=False)
+            texts.append(t)
+            bb = t.get_window_extent(renderer)
+            px = ax.transData.transform((xa, 0.0))[0]
+            x0 = max(px - bb.width / 2, ax.bbox.x0)       # keep it in the panel
+            x1 = x0 + bb.width
+            if x1 > ax.bbox.x1:
+                x1 = ax.bbox.x1; x0 = x1 - bb.width
+            d0, d1 = sorted((inv.transform((x0 - pad, 0))[0],
+                             inv.transform((x1 + pad, 0))[0]))
+            top = None
+            for x, y in curves:
+                x = np.asarray(x, float); y = np.asarray(y, float)
+                sel = (x >= d0) & (x <= d1) & np.isfinite(y)
+                if sel.any():
+                    m = float(y[sel].max())
+                    top = m if top is None else max(top, m)
+            y0 = ax.transData.transform((xa, top if top is not None else 0.0))[1] + pad
+            moved = True
+            while moved:
+                moved = False
+                for bx0, bx1, by0, by1 in placed:
+                    if (x0 < bx1 + pad and x1 > bx0 - pad
+                            and y0 < by1 + pad and y0 + bb.height > by0 - pad):
+                        y0 = by1 + pad
+                        moved = True
+            placed.append((x0, x1, y0, y0 + bb.height))
+            t.set_position(tuple(inv.transform(((x0 + x1) / 2, y0))))
+        need = max(b[3] for b in placed) + pad
+        if need <= ax.bbox.y1:
+            break
+        lo, hi = ax.get_ylim()
+        ax.set_ylim(lo, lo + (hi - lo) * (need - ax.bbox.y0) / ax.bbox.height)
+
+
 def render_batch_grid(spec: dict) -> Figure:
     """One panel per already-fitted spectrum: experiment + total fit +
     (optionally) its components, laid out as a small-multiples grid.
@@ -892,6 +986,7 @@ def render_batch_grid(spec: dict) -> Figure:
         fig, axes = plt.subplots(rows, cols, figsize=(pw * cols, ph * rows),
                                  squeeze=False)
         legend_handles: dict[int, tuple] = {}   # site index -> (handle, label)
+        pending_labels: list[tuple] = []        # (ax, curves, labels) per panel
         for idx, p in enumerate(panels_spec):
             ax = axes[idx // cols][idx % cols]
             recipe = Recipe.load(p["recipe"]) if p.get("recipe") else None
@@ -911,6 +1006,8 @@ def render_batch_grid(spec: dict) -> Figure:
                 except Exception:
                     pops = None
 
+            curves: list[tuple] = []     # everything drawn, for y range + labels
+            labels: list[tuple] = []     # (x, text, colour)
             ex = ey = None
             src = recipe.source_path if recipe is not None else p.get("data_path", "")
             if show_exp and src:
@@ -920,6 +1017,7 @@ def render_batch_grid(spec: dict) -> Figure:
                     else:
                         ex, ey, _ = load_trace({"path": src})
                     ax.plot(ex, ey, color="#222", lw=0.9, label="_experiment")
+                    curves.append((ex, ey))
                 except Exception:
                     ex = ey = None
 
@@ -947,6 +1045,7 @@ def render_batch_grid(spec: dict) -> Figure:
                         (line,) = ax.plot(xi, yi, color=col, lw=0.8)
                     else:
                         (line,) = ax.plot(xi, yi, color=col, lw=1.0, ls="--")
+                    curves.append((xi, yi))
                     if i not in legend_hide:
                         legend_handles.setdefault(i, (line, site.label or f"s{i}"))
                     if peak_labels:
@@ -958,17 +1057,16 @@ def render_batch_grid(spec: dict) -> Figure:
                             txt = site.label or txt
                         elif peak_labels == "position+pct" and pops and i in pops:
                             txt = f"{txt}\n{pops[i]:.0f}%"
-                        ax.annotate(txt, (float(pos.value), float(np.max(yi))),
-                                    textcoords="offset points", xytext=(0, 3),
-                                    ha="center", fontsize=max(fsz - 2, 5))
+                        # anchored at the component's apex, not at its
+                        # isotropic shift: a quadrupolar line peaks to the
+                        # right of delta_iso, and the label belongs on the hump
+                        labels.append((float(np.asarray(xi)[int(np.nanargmax(yi))]),
+                                       txt, _label_color(col)))
 
             if recipe is not None and show_total:
                 ax.plot(x_total, y_total, color="#c0392b", lw=1.2,
                         ls=(0, (4, 2)), label="_fit")
-
-            if recipe is not None and peak_labels:  # headroom so labels clear the title
-                lo, hi = ax.get_ylim()
-                ax.set_ylim(lo, hi * 1.14)
+                curves.append((x_total, y_total))
 
             x_ref = x_total if x_total is not None else ex
             if x_is_ppm:
@@ -980,6 +1078,8 @@ def render_batch_grid(spec: dict) -> Figure:
                     ax.set_xlim(max(hi, lo), min(hi, lo))
                 elif x_ref is not None:
                     ax.set_xlim(float(np.max(x_ref)), float(np.min(x_ref)))
+            _fit_ylim_to_window(ax, curves)
+            pending_labels.append((ax, curves, labels))
             ax.set_yticks([])
             for s in ("left", "right", "top"):
                 ax.spines[s].set_visible(False)
@@ -1018,7 +1118,13 @@ def render_batch_grid(spec: dict) -> Figure:
                           frameon=False, fontsize=max(fsz - 1, 5))
         if spec.get("suptitle"):
             fig.suptitle(spec["suptitle"])
-        fig.tight_layout()
+        # w_pad: the end tick labels of two neighbouring panels ("-30" next
+        # to "150") overhang their axes and must not run into each other
+        fig.tight_layout(w_pad=2.0)
+        for ax, curves, labels in pending_labels:   # needs the final layout
+            _place_peak_labels(ax, curves, labels, max(fsz - 2, 5))
+        if any(labels for _, _, labels in pending_labels):
+            fig.tight_layout(w_pad=2.0)             # titles clear raised labels
         return fig
 
 

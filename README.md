@@ -203,11 +203,35 @@ They are also reachable in the app under Help ▸ Tutorials. Raw instrument
 data is never committed to this repository and never written to — `data/`
 holds only notes about where data lives.
 
+[AGENTS.md](AGENTS.md) is a guide written for AI models asked to drive
+LARMOR or to read its results: every command, model, parameter and
+processing step by its exact name, the procedure for a result that can be
+trusted, and the program's limits.
+
+## Citing LARMOR
+
+If LARMOR produced a number or a figure in published work, cite the version
+that produced it — every recipe records it under `software`, and Help ▸ About
+shows it:
+
+> Soudani, S. *LARMOR: Lineshape Analysis and Refinement for
+> Magnetic-resonance Of solids*, version 0.16.1; Washington State University,
+> 2026. https://github.com/sams808/LARMOR
+
+[CITATION.cff](CITATION.cff) holds the same entry in machine-readable form;
+GitHub's "Cite this repository" button exports it as BibTeX or APA. Please
+cite alongside it the two works LARMOR is built on:
+
+- dmfit, whose fitting workflow LARMOR follows — D. Massiot et al., *Magn.
+  Reson. Chem.* **2002**, *40*, 70–76,
+  [doi:10.1002/mrc.984](https://doi.org/10.1002/mrc.984).
+- mrsimulator, which computes the lineshapes — D. J. Srivastava et al.,
+  *J. Chem. Phys.* **2024**, *161*, 212501,
+  [doi:10.1063/5.0237608](https://doi.org/10.1063/5.0237608).
+
 ## License
 
-MIT. If you use LARMOR in published work, a citation of the repository is
-appreciated, alongside dmfit (Massiot et al., *Magn. Reson. Chem.* 2002) whose
-design this follows and mrsimulator which does the quantum mechanics.
+MIT.
 
 LARMOR itself is MIT. The graphical interface uses Qt 6 through PySide6 and
 shiboken6 (© The Qt Company), used under the GNU Lesser General Public License
@@ -218,10 +242,6 @@ text the wheels carry is `THIRD_PARTY_LICENSES.txt` next to `LARMOR.exe`
 (`packaging/THIRD_PARTY_LICENSES.txt` here), and the LGPL-3.0 / GPL-3.0 texts
 are in `LICENSES\`; PySide6 licensing: https://doc.qt.io/qtforpython-6/licenses.html,
 source: https://code.qt.io/cgit/pyside/pyside-setup.git.
-
-LARMOR works offline and sends nothing anywhere. The one exception is
-Help ▸ More…, a just-for-fun card that fetches a picture from a public image
-service when you open it.
 
 ## Acknowledgements
 

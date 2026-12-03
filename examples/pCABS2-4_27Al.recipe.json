@@ -15,32 +15,32 @@
       "label": "AlO$_4$",
       "params": {
         "isotropic_chemical_shift_ppm": {
-          "value": 62.81532390562914,
-          "stderr": 1.0703761008872328,
+          "value": 63.523968802616075,
+          "stderr": 0.19704915442413204,
           "vary": true,
           "min": null,
           "max": null,
           "expr": null
         },
         "sigma_Cq_MHz": {
-          "value": 1.4698706296532014,
-          "stderr": 0.338678819812817,
+          "value": 1.6167812666041914,
+          "stderr": 0.052813686651592424,
           "vary": true,
           "min": 0.05,
           "max": null,
           "expr": null
         },
         "shift_fwhm_ppm": {
-          "value": 14.014253847533134,
-          "stderr": 0.9433873660666584,
+          "value": 15.593532181245184,
+          "stderr": 0.1742449747278605,
           "vary": true,
           "min": 0.1,
           "max": null,
           "expr": null
         },
         "amplitude": {
-          "value": 3751815.840714538,
-          "stderr": 761667.173790174,
+          "value": 4111775.026587961,
+          "stderr": 34276.57180984605,
           "vary": true,
           "min": 0.0,
           "max": null,
@@ -55,32 +55,32 @@
       "label": "AlO$_5$",
       "params": {
         "isotropic_chemical_shift_ppm": {
-          "value": 28.591566669701482,
-          "stderr": 213.25027880151248,
+          "value": 23.736720099479918,
+          "stderr": 61.50770862323706,
           "vary": true,
           "min": null,
           "max": null,
           "expr": null
         },
         "sigma_Cq_MHz": {
-          "value": 0.6415537684383015,
-          "stderr": 25.50726803550982,
+          "value": 0.41595295193687,
+          "stderr": 10.602647827054563,
           "vary": true,
           "min": 0.05,
           "max": null,
           "expr": null
         },
         "shift_fwhm_ppm": {
-          "value": 33.253842049436805,
-          "stderr": 74.16238766579133,
+          "value": 28.119515753281668,
+          "stderr": 13.806725951567978,
           "vary": true,
           "min": 0.1,
           "max": null,
           "expr": null
         },
         "amplitude": {
-          "value": 1264940.6226773786,
-          "stderr": 697700.7556487959,
+          "value": 1177473.4327447626,
+          "stderr": 101233.76172472627,
           "vary": true,
           "min": 0.0,
           "max": null,
@@ -95,32 +95,32 @@
       "label": "AlO$_6$",
       "params": {
         "isotropic_chemical_shift_ppm": {
-          "value": -0.18255056392921346,
-          "stderr": 6.208837272253865,
+          "value": 5.664979684279424,
+          "stderr": 0.3461838028182009,
           "vary": true,
           "min": null,
           "max": null,
           "expr": null
         },
         "sigma_Cq_MHz": {
-          "value": 0.8088475301357417,
-          "stderr": 0.6893569768386282,
+          "value": 1.585871254090742,
+          "stderr": 0.018019839102500344,
           "vary": true,
           "min": 0.05,
           "max": null,
           "expr": null
         },
         "shift_fwhm_ppm": {
-          "value": 17.688993214709743,
-          "stderr": 8.200704817508763,
+          "value": 13.120791354344703,
+          "stderr": 0.4929208821394291,
           "vary": true,
           "min": 0.1,
           "max": null,
           "expr": null
         },
         "amplitude": {
-          "value": 573644.3860436728,
-          "stderr": 559775.1975725739,
+          "value": 786198.3839016824,
+          "stderr": 53095.658945893745,
           "vary": true,
           "min": 0.0,
           "max": null,
@@ -131,33 +131,39 @@
       "func": null
     }
   ],
-  "processing": [],
+  "processing": [
+    {
+      "op": "baseline",
+      "order": 0
+    }
+  ],
   "processing_from_raw": false,
   "fit_window_ppm": [
     150.0,
     -80.0
   ],
   "fit_zones": [],
-  "fit_rmsd": 0.04579874786537412,
+  "fit_rmsd": 0.0062340044534701525,
   "mqmas_f1_ref_ppm": 0.0,
   "mqmas_f1_scale": 1.0,
   "mqmas_f1_ref_vary": true,
   "notes": [
-    "imported from dmfit 20200306 (Fit 1D); Czjzek sigma = sCZ_CQ x 0.5 (Phase 0 convention)"
+    "imported from dmfit 20200306 (Fit 1D); Czjzek sigma = sCZ_CQ x 0.5 (Phase 0 convention)",
+    "constant baseline offset removed before the fit (processing: baseline, order 0; -6.6 % of the peak height)"
   ],
   "provenance": {},
   "acquisition": {},
   "software": {
-    "larmor": "0.15.0",
+    "larmor": "0.16.1",
     "mrsimulator": "1.0.0",
     "lmfit": "1.3.4",
     "numpy": "2.4.6",
     "python": "3.11.15",
-    "git_commit": "7aed8bfda85c",
+    "git_commit": "52a793215f43",
     "scipy": "1.17.1",
     "nmrglue": "0.11",
     "platform": "Windows-10-10.0.26200-SP0",
-    "fitted": "2026-09-30T12:01:34"
+    "fitted": "2026-12-03T11:00:09"
   },
   "larmor_recipe_version": 1
 }

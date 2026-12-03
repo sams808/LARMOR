@@ -17,7 +17,9 @@ LARMOR needs.
   included so both the processed and the raw route can be tried).
 
 `pCABS2-4_27Al.recipe.json` and `pCABS2-4_11B.recipe.json` are LARMOR fits of
-the two 1D spectra, started from the dmfit models. `pCABS2-4_fits.figure.json`
+the two 1D spectra, started from the dmfit models. The ²⁷Al recipe first
+removes the spectrum's constant baseline offset (−6.6 % of the peak height;
+its `processing` step, Tutorial 1, §3). `pCABS2-4_fits.figure.json`
 is the figure spec that renders both deconvolutions side by side
 (`pCABS2-4_fits.png`, the figure shown in the README). Tutorial 6 runs the
 three error estimators on `pCABS2-4_27Al.recipe.json` and
