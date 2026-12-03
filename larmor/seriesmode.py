@@ -75,7 +75,9 @@ _POSITION_NAMES = frozenset({"isotropic_chemical_shift_ppm", "shift_ppm"})
 def proc_number(path) -> str:
     """The ``pdata/<N>`` number of a Bruker path ('' for anything else) --
     the Qt-free twin of the batch dialog's helper."""
-    parts = Path(str(path)).parts
+    # both separators: a recipe or a project written on Windows names its
+    # spectra with backslashes, and is opened on macOS and Linux too
+    parts = [p for p in str(path).replace("\\", "/").split("/") if p]
     if "pdata" in parts:
         i = parts.index("pdata")
         if i + 1 < len(parts):

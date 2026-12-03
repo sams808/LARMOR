@@ -41,7 +41,7 @@ def test_single_line_population_has_no_error():
     fitmod.fit(r, x, y)
     q = quantify.quantify(r, window_ppm=(60.0, -40.0))
     assert len(q["rows"]) == 1
-    assert q["rows"][0]["fraction_pct"] == 100.0
+    assert q["rows"][0]["fraction_pct"] == pytest.approx(100.0, abs=1e-9)
     assert q["rows"][0]["fraction_err_pct"] == 0.0
     assert q["rows"][0]["integral_err"] is not None and q["rows"][0]["integral_err"] > 0
 
@@ -179,6 +179,8 @@ def test_auto_parallel_times_the_first_item_and_stays_sequential_when_short(monk
 
     monkeypatch.setattr(parallel, "parallel_map", fake_map)
     monkeypatch.setattr(autofit, "POOL_BREAKEVEN_S", 0.05)
+    # the threshold is the warm-pool one when an earlier test left a pool up
+    monkeypatch.setattr(autofit, "POOL_BREAKEVEN_WARM_S", 0.05)
 
     def slow(item):
         time.sleep(0.02)

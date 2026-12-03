@@ -2096,6 +2096,9 @@
   "matplotlib.backends.backend_qtagg": [
    "larmor.desktop.plotting_studio"
   ],
+  "matplotlib.colors": [
+   "larmor.figures"
+  ],
   "matplotlib.figure": [
    "larmor.desktop.mdrender",
    "larmor.desktop.plotting_studio",
@@ -2657,6 +2660,7 @@
    "matplotlib",
    "matplotlib.backends.backend_agg",
    "matplotlib.backends.backend_qtagg",
+   "matplotlib.colors",
    "matplotlib.figure",
    "matplotlib.pyplot",
    "matplotlib.ticker",

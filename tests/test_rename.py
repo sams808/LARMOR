@@ -71,7 +71,9 @@ def test_alias_round_trip_through_scan(store):
     assert aliases.aliases_path().exists()
     assert aliases.alias_for(sample) == "Glass A"
     # the key is the normalised path: case and separators do not matter
-    assert aliases.alias_for(str(sample).replace("\\", "/").upper()) == "Glass A"
+    # (on Windows; macOS and Linux paths are case-sensitive and have one separator)
+    other = str(sample).replace("\\", "/").upper() if os.name == "nt" else str(sample) + os.sep
+    assert aliases.alias_for(other) == "Glass A"
     name = scan.sample_name(expno, "27Al MAS")
     assert (name.key, name.source, name.folder) == ("Glass A", "alias", FOLDER)
     # the alias beats the recipe's own sample and the path rule

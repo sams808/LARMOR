@@ -69,7 +69,12 @@ jobs:
         env:
           LARMOR_TEST_SHARD: ${{ matrix.shard }}/4
           LARMOR_TEST_DATA: ${{ runner.temp }}/no-instrument-data
+          LARMOR_QT_FATAL_LOG: ${{ runner.temp }}/qt-fatal.log
         run: python -m pytest tests/ -q -p no:cacheprovider -rfE
+      - name: Qt critical and fatal messages
+        if: failure()
+        shell: bash
+        run: cat "$RUNNER_TEMP/qt-fatal.log" 2>/dev/null || echo "(none recorded)"
 
   distcheck:
     name: distcheck from source (${{ matrix.os }})

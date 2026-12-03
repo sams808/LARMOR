@@ -81,7 +81,7 @@ fit-health strip under the spectrum reads, for this fit:
 ```
 ⚠ Fit: check    RMSD 0.0062 · χ²ᵣ 676930850.59    degenerate ×9: s1.pos↔s1.sigma (+1.00)    residual: structure left    tail outside window: AlO$_4$ 2 %, AlO$_6$ 2 %
 ```
-<!-- measured v0.16.1, 2026-12-03: fithealth.assess on the fit result above, called as the main window calls it (chi_text, flags); the Report dock header reads "RMSD 0.0062 · χ²ᵣ 676930850.59 · residual within noise · ⚠ structured residual · ⚠ 9 unidentifiable pairs (see Correlations) · ⚠ tail outside window: AlO$_4$ 2 %, AlO$_6$ 2 %" -->
+<!-- measured v0.16.1, 2026-12-03: fithealth.assess on the fit result above, called as the main window calls it (chi_text, flags); the Report dock header reads "RMSD 0.0062 · χ²ᵣ 676930850.59 · residual within noise · ⚠ structured residual · ⚠ 9 unidentifiable pairs (see Correlations) · ⚠ tail outside window: AlO4 2 %, AlO6 2 %" (the labels are written AlO4 / AlO6 here: a dollar sign outside a code block is read as an equation) -->
 
 Read it left to right. The pill is the verdict: `✓ Fit OK`, `⚠ Fit: check`
 (something to look at — the values are readable as they stand) or `✗ Fit: not

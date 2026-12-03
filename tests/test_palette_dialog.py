@@ -34,6 +34,12 @@ def qapp():
     return QApplication.instance() or QApplication([])
 
 
+def _native(keys: str) -> str:
+    """The shortcut as the palette shows it: the platform's own spelling
+    ('Ctrl+O' on Windows and Linux, the Command symbol on macOS)."""
+    return QKeySequence(keys).toString(QKeySequence.NativeText)
+
+
 def _menu_window():
     """'&File' with a shortcut action, separator, section header, a hinted
     submenu holding one real entry and a disabled placeholder, a hidden
@@ -98,12 +104,12 @@ def test_collect_commands_walks_submenus_and_skips_noise(qapp):
     ]
     open_ = cmds[0]
     assert open_.action is acts["open"]
-    assert open_.shortcut == "Ctrl+O"
+    assert open_.shortcut == _native("Ctrl+O")
     assert open_.checkable is False and open_.enabled is True
     assert open_.display == "File ▸ Open…"
     assert open_.glyph == ""
     assert open_.tooltip == ""                    # Qt's default tooltip (== text)
-    assert "Ctrl+O" in open_.search_text
+    assert _native("Ctrl+O") in open_.search_text
     assert cmds[2].enabled is False
     resid = cmds[3]
     assert resid.checkable and resid.checked
@@ -121,7 +127,7 @@ def test_collect_dedupes_toolbar_and_skips_sidebar_and_widget_actions(qapp):
     assert len(opens) == 1 and opens[0].path == ("File",)   # menu path wins
     undo = [c for c in cmds if c.label == "Undo"]
     assert len(undo) == 1
-    assert undo[0].path == ("Toolbar",) and undo[0].shortcut == "Ctrl+Z"
+    assert undo[0].path == ("Toolbar",) and undo[0].shortcut == _native("Ctrl+Z")
     assert all(c.label for c in cmds)                       # no QLabel row
     assert not any(c.label == "Full" for c in cmds)         # sidebar skipped
     assert len(cmds) == 5
@@ -165,7 +171,7 @@ def test_dialog_filters_and_chooses_on_enter(qapp):
     dlg.edit.setText("undo")
     assert dlg.tree.topLevelItemCount() == 1
     item = dlg.tree.topLevelItem(0)
-    assert "Undo" in item.text(0) and item.text(1) == "Ctrl+Z"
+    assert "Undo" in item.text(0) and item.text(1) == _native("Ctrl+Z")
     dlg.edit.returnPressed.emit()
     assert dlg.chosen is acts["undo"]
     assert dlg.result() == QDialog.Accepted
@@ -292,12 +298,12 @@ def test_mainwindow_palette_entry_coverage_and_shortcut_uniqueness(qapp, monkeyp
         fit = by[(("Fit",), "Fit")]
         assert fit.shortcut == "F5" and fit.enabled is False    # no data yet
         undo = by[(("Edit",), "↩  Undo")]             # menu path wins over Toolbar
-        assert undo.shortcut == "Ctrl+Z"
+        assert undo.shortcut == _native("Ctrl+Z")
         assert by[(("View", "Panels"), "Explorer")].checkable
         assert (("Help", "User manuals"), "QCPMG") in by
         assert (("Edit", "Apply recipe"), "Browse for recipe…") in by
         assert by[(("View",), "Residual")].checked is True
-        assert by[(("Help",), "Command palette…")].shortcut == "Ctrl+Shift+P"
+        assert by[(("Help",), "Command palette…")].shortcut == _native("Ctrl+Shift+P")
         assert by[(("Help",), "Command palette…")].tooltip     # explainer = tooltip
         gauss = [c for c in cmds if c.label == "Gauss/Lorentz"]
         assert len(gauss) == 1                                  # toolbar dedupe

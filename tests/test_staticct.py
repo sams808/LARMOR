@@ -97,3 +97,23 @@ def test_read_cq_eta_rejects_nonsense():
     assert not out.ok
     out = read_cq_eta(0.0, 100.0, 200.0, 2.5, 0.0)      # no field
     assert not out.ok
+
+
+@pytest.mark.parametrize("spin", [1.5, 2.5, 3.5, 4.5])
+def test_eta_zero_horns_are_the_support_limits(spin):
+    """At eta = 0 the frequency depends on theta alone and both
+    singularities sit ON the support limits, -(1/9) a and +(1/16) a with
+    a = nu_Q^2 [I(I+1) - 3/4] / nu_0. With the end bins of the histogram
+    left out of the search, the horns returned were sampling ripples on a
+    shoulder, and which ripples depended on the processor (first hosted
+    Linux run of 0.16.1: (-115.0, -112.6) ppm for limits -117.8 / 66.3)."""
+    cq, lar = 10.0, 130.3
+    f = ct_static_features(cq, 0.0, spin, lar)
+    nuq = 3.0 * cq * 1e6 / (2.0 * spin * (2.0 * spin - 1.0))
+    a = nuq ** 2 * (spin * (spin + 1.0) - 0.75) / (lar * 1e6) / lar
+    lo, hi = -a / 9.0, a / 16.0
+    assert f.edges == pytest.approx((lo, hi), rel=1e-4)
+    assert len(f.horns) == 2
+    # within half a percent of the span (the histogram has 900 bins)
+    assert abs(f.horns[0] - lo) < 0.005 * (hi - lo), (f.horns, lo)
+    assert abs(f.horns[1] - hi) < 0.005 * (hi - lo), (f.horns, hi)

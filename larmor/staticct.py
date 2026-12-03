@@ -100,9 +100,17 @@ def _features_ref(eta: float, spin: float, *, n_ct: int = 601,
     # light smoothing so bin noise does not fake maxima
     k = np.array([1.0, 2.0, 3.0, 2.0, 1.0])
     sm = np.convolve(counts.astype(float), k / k.sum(), mode="same")
-    local = ((sm[1:-1] >= sm[:-2]) & (sm[1:-1] > sm[2:])
-             & (sm[1:-1] > 0.15 * sm.max()))
-    idx = np.where(local)[0] + 1
+    # The first and the last bin can be maxima too (zero beyond the support).
+    # At eta = 0 both singularities sit exactly on the support limits; with
+    # the end bins left out, the "horns" returned were the two tallest
+    # sampling ripples on the shoulder of one of them -- which bins ripple
+    # depends on the last bit of the arithmetic, and the same call gave
+    # (-115.0, 66.0) ppm on one processor and (-115.0, -112.6) on another
+    # (0.16.1, first run on a hosted Linux machine).
+    pad = np.concatenate(([0.0], sm, [0.0]))
+    local = ((pad[1:-1] >= pad[:-2]) & (pad[1:-1] > pad[2:])
+             & (pad[1:-1] > 0.15 * sm.max()))
+    idx = np.where(local)[0]
     # merge runs of adjacent bins into one feature at the weighted centre
     horns: list[tuple[float, float]] = []
     if idx.size:

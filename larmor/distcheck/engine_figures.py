@@ -239,9 +239,27 @@ def _figures(say, ctx):
         else:
             raw = np.loadtxt(rec.source_path, comments="#")[:, 1]
         got = np.asarray(lab["_experiment"].get_ydata(), float)
-        _check(got.size == raw.size and np.allclose(np.sort(got), np.sort(raw), rtol=1e-6, atol=1e-9 * np.abs(raw).max()),
-               f"batch_grid panel {ax.get_title()!r}: experiment {got.size} points, max {got.max():.4g}; "
-               f"its source has {raw.size}, max {raw.max():.4g}")
+        _check(got.size == raw.size, f"batch_grid panel {ax.get_title()!r}: experiment {got.size} points, "
+                                     f"its source has {raw.size}")
+        steps = list(rec.processing or [])
+        moved = np.sort(got) - np.sort(raw)
+        tol = 1e-9 * np.abs(raw).max()
+        if not steps:
+            _check(np.allclose(moved, 0.0, atol=tol + 1e-6 * np.abs(raw).max()),
+                   f"batch_grid panel {ax.get_title()!r}: experiment max {got.max():.4g}; "
+                   f"its source has max {raw.max():.4g} and the recipe no processing")
+        else:
+            # the recipe's processing is replayed (the fit was made on that
+            # spectrum): the curve drawn is no longer the file ...
+            _check(float(np.abs(moved).max()) > tol,
+                   f"batch_grid panel {ax.get_title()!r}: the recipe carries {len(steps)} processing step(s) "
+                   f"and the experiment drawn is the untouched source")
+            # ... and a constant baseline, the step the bundled 27Al fit
+            # carries, moves every point by the same amount
+            if all(s.get("op") == "baseline" and int(s.get("order", -1)) == 0 for s in steps):
+                _check(float(np.ptp(moved)) < 1e-6 * np.abs(raw).max(),
+                       f"batch_grid panel {ax.get_title()!r}: a constant baseline moved the points by "
+                       f"{moved.min():.4g} to {moved.max():.4g}")
         # the components drawn add up to the total drawn
         comps = [ln for ln in ax.lines if ln.get_label() not in ("_experiment", "_fit")]
         tot = np.asarray(lab["_fit"].get_ydata(), float)
@@ -255,7 +273,7 @@ def _figures(say, ctx):
     plt.close(fig)
     built["batch_grid"] = spec
     say(f"batch_grid: {what} in {time.perf_counter() - t0:.1f} s; per panel the title and x range of the "
-        f"spec, the experiment = its source data, components summing to the total, labels = the sites")
+        f"spec, the experiment = its source data (with the recipe's processing replayed), components summing to the total, labels = the sites")
 
     # ---- species_bar: every bar is its values normalised to 100 %
     vals = [[10.0, 20.0, 5.0], [30.0, 20.0, 15.0], [60.0, 60.0, 30.0]]

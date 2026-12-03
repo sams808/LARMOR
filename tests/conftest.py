@@ -61,6 +61,41 @@ os.environ.setdefault("LARMOR_REAL_LOCALAPPDATA", os.environ.get("LOCALAPPDATA",
 os.environ["LOCALAPPDATA"] = str(Path(tempfile.mkdtemp(prefix="larmor_localappdata_")))
 
 
+def _log_qt_fatal_messages():
+    """``LARMOR_QT_FATAL_LOG=<file>``: append every critical and fatal Qt
+    message to that file, with the test that was running. A fatal Qt message
+    aborts the interpreter, pytest's captured output dies with it, and the
+    run shows "Fatal Python error: Aborted" with no reason (first hosted
+    Windows run of 0.16.1, in a series-mode test). Every message still goes
+    to stderr as before."""
+    path = os.environ.get("LARMOR_QT_FATAL_LOG", "").strip()
+    if not path:
+        return
+    try:
+        from PySide6.QtCore import QtMsgType, qInstallMessageHandler
+    except Exception:
+        return
+    import sys
+
+    def handler(mode, context, message):
+        if mode in (QtMsgType.QtCriticalMsg, QtMsgType.QtFatalMsg):
+            try:
+                with open(path, "a", encoding="utf-8") as f:
+                    f.write(f"{mode.name}: {message}\n    during "
+                            f"{os.environ.get('PYTEST_CURRENT_TEST', '?')}\n")
+            except OSError:
+                pass
+        try:
+            sys.stderr.write(str(message) + "\n")
+        except Exception:
+            pass
+
+    qInstallMessageHandler(handler)
+
+
+_log_qt_fatal_messages()
+
+
 def _data(rel: str) -> Path:
     return DATA_ROOT / rel
 
