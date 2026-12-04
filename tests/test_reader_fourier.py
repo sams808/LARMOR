@@ -128,6 +128,63 @@ def test_ft2d_places_a_peak_at_known_frequencies():
     assert abs(f1[i1] - 5.0) < 0.5           # 500/100 = 5 ppm
 
 
+def _one_line_2d(mode, n1=64, n2=256, sw1=1000.0, sw2=1000.0, f1=120.0, f2=-200.0, r=30.0):
+    """A single decaying 2D line in the row layout Bruker uses for ``mode``."""
+    t1, t2 = np.arange(n1) / sw1, np.arange(n2) / sw2
+    direct = (np.exp(-r * t2) * np.exp(2j * np.pi * f2 * t2))[None, :]
+    env = np.exp(-r * t1)[:, None]
+    if mode == "TPPI":
+        # one real-modulated series at twice the rate, carrier at the F1 edge
+        t1 = np.arange(2 * n1) / (2 * sw1)
+        env = np.exp(-r * t1)[:, None]
+        return env * np.cos(2 * np.pi * (f1 + sw1 / 2) * t1)[:, None] * direct
+    ser = np.empty((2 * n1, n2), complex)
+    if mode in ("States", "States-TPPI"):
+        ser[0::2] = env * np.cos(2 * np.pi * f1 * t1)[:, None] * direct
+        ser[1::2] = env * np.sin(2 * np.pi * f1 * t1)[:, None] * direct
+        if mode == "States-TPPI":
+            ser[2::4] *= -1
+            ser[3::4] *= -1
+        return ser
+    # echo-antiecho: even rows exp(+i w1 t1), odd rows exp(-i w1 t1)
+    ser[0::2] = env * np.exp(2j * np.pi * f1 * t1)[:, None] * direct
+    ser[1::2] = env * np.exp(-2j * np.pi * f1 * t1)[:, None] * direct
+    return ser
+
+
+@pytest.mark.parametrize("mode", ["States", "States-TPPI", "Echo-Antiecho", "TPPI"])
+def test_ft2d_is_hypercomplex_pure_absorption(mode):
+    """The real part of one 2D line must be pure absorption in both dimensions:
+    its most negative point is a fraction of a percent of the peak. LARMOR
+    <= 0.16.1 combined the t1 components before the F2 transform, and its real
+    part dipped to -23 % (States; echo-antiecho was reduced to its even rows,
+    States-TPPI was treated as States, TPPI got no real transform)."""
+    ser = _one_line_2d(mode)
+    f2, f1, z = fourier.ft2d(ser, 1000.0, 1000.0, 100.0, 100.0,
+                             params=fourier.FT2DParams(mode=mode))
+    re = z.real
+    i1, i2 = np.unravel_index(int(np.argmax(re)), re.shape)
+    assert re.min() / re.max() > -0.01
+    assert f2[i2] == pytest.approx(-2.0, abs=0.05)      # -200 Hz at 100 MHz
+    assert f1[i1] == pytest.approx(1.2, abs=0.16)       # +120 Hz; F1 bins are 0.156 ppm
+
+
+def test_ft2d_modes_give_the_same_spectrum():
+    ref = fourier.ft2d(_one_line_2d("States"), 1000.0, 1000.0, 100.0, 100.0,
+                       params=fourier.FT2DParams(mode="States"))[2].real
+    for mode in ("States-TPPI", "Echo-Antiecho"):
+        z = fourier.ft2d(_one_line_2d(mode), 1000.0, 1000.0, 100.0, 100.0,
+                         params=fourier.FT2DParams(mode=mode))[2].real
+        assert np.allclose(z, ref, atol=1e-9 * abs(ref).max())
+
+
+def test_ft2d_refuses_an_incomplete_increment():
+    ser = _one_line_2d("States")[:-1]
+    with pytest.raises(ValueError, match="odd number of rows"):
+        fourier.ft2d(ser, 1000.0, 1000.0, 100.0, 100.0,
+                     params=fourier.FT2DParams(mode="States"))
+
+
 @pytest.mark.slow
 def test_raw_fid_ft_matches_topspin_1r_peak():
     """The clean handedness+correctness proof: FT a real 1D fid myself and it

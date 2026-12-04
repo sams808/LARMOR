@@ -32,6 +32,9 @@ class Spectrum1D:
     sw_Hz: float
     domain: str = "freq"          # "time" | "freq"
     whole_echo: bool = False      # set by swap_echo; magnitude is then usual
+    #: after swap_echo: how many samples, from index 0, are at t >= 0 (the
+    #: rest, at the end of the array, are the echo's left half, t < 0)
+    echo_npos: int | None = None
     #: the frequency axis parked by op_ift so op_ft can restore it exactly
     #: (a processed spectrum has no SW of its own; see op_ift / op_ft)
     x_ppm_hold: np.ndarray | None = None
@@ -64,6 +67,20 @@ def _taxis(s: Spectrum1D) -> np.ndarray:
     return np.arange(s.y.size) / s.sw_Hz
 
 
+def _window_t(s: Spectrum1D) -> np.ndarray:
+    """|t| of every point for a window function. For a whole echo (after
+    swap_echo) the points at the end of the array are NEGATIVE times: a window
+    must decay away from the echo top on both sides, in the circular sense,
+    or it multiplies the echo's left half by its own tail. Until 0.17 every
+    window but echo_apodize ignored this."""
+    n = s.y.size
+    if not s.whole_echo:
+        return np.arange(n) / s.sw_Hz
+    k = np.arange(n)
+    npos = n // 2 if s.echo_npos is None else int(np.clip(s.echo_npos, 1, n))
+    return np.where(k < npos, k, n - k) / s.sw_Hz
+
+
 def time_axis_s(s: Spectrum1D) -> np.ndarray:
     """Acquisition time of every point of a time-domain Spectrum1D, in s
     (t = k / SW). Public name of the abscissa every window function uses."""
@@ -78,7 +95,7 @@ def _need_time(s: Spectrum1D, name: str):
 def op_em(s: Spectrum1D, lb_hz: float = 0.0) -> Spectrum1D:
     """TopSpin EM: exponential line broadening, w(t) = exp(-pi*LB*t)."""
     _need_time(s, "em")
-    s.y = s.y * np.exp(-np.pi * lb_hz * _taxis(s))
+    s.y = s.y * np.exp(-np.pi * lb_hz * _window_t(s))
     return s
 
 
@@ -86,8 +103,8 @@ def op_gm(s: Spectrum1D, lb_hz: float = -10.0, gb: float = 0.1) -> Spectrum1D:
     """TopSpin GM (Lorentz-to-Gauss): w(t) = exp(-a*t - b*t^2),
     a = pi*LB (LB is negative), b = -a / (2*GB*AQ)."""
     _need_time(s, "gm")
-    t = _taxis(s)
-    aq = t[-1] if t[-1] > 0 else 1.0
+    t = _window_t(s)
+    aq = t.max() if t.max() > 0 else 1.0
     a = np.pi * lb_hz
     b = -a / (2.0 * max(gb, 1e-6) * aq)
     s.y = s.y * np.exp(-a * t - b * t * t)
@@ -98,8 +115,8 @@ def op_sine(s: Spectrum1D, ssb: float = 2.0, power: int = 1) -> Spectrum1D:
     """TopSpin SINE/QSINE bell. ssb >= 2 shifts the start phase by pi/ssb
     (2 = cosine bell); ssb 0/1 = pure sine bell. power 2 = QSINE."""
     _need_time(s, "sine")
-    t = _taxis(s)
-    aq = t[-1] if t[-1] > 0 else 1.0
+    t = _window_t(s)
+    aq = t.max() if t.max() > 0 else 1.0
     phi = np.pi / ssb if ssb >= 2 else 0.0
     w = np.sin(phi + (np.pi - phi) * (t / aq))
     s.y = s.y * (w ** max(1, int(power)))
@@ -109,8 +126,8 @@ def op_sine(s: Spectrum1D, ssb: float = 2.0, power: int = 1) -> Spectrum1D:
 def op_traf(s: Spectrum1D, lb_hz: float = 10.0) -> Spectrum1D:
     """Traficante-Ziessow window: resolution enhancement preserving S/N."""
     _need_time(s, "traf")
-    t = _taxis(s)
-    aq = t[-1] if t[-1] > 0 else 1.0
+    t = _window_t(s)
+    aq = t.max() if t.max() > 0 else 1.0
     tau = 1.0 / (np.pi * max(lb_hz, 1e-6))
     E = np.exp(-t / tau)
     F = np.exp(-(aq - t) / tau)
@@ -157,6 +174,17 @@ def op_zf(s: Spectrum1D, factor: int = 2, si: int = 0) -> Spectrum1D:
         n = int(si)
     else:
         n = int(2 ** np.ceil(np.log2(s.y.size * max(1, int(factor)))))
+    if s.whole_echo and n > s.y.size:
+        # zeros at the largest |t|, between the positive and the negative
+        # times: appended at the end they would turn the negative-time half
+        # into large positive times (a 60 % dispersive line, measured)
+        m = s.y.size
+        npos = m // 2 if s.echo_npos is None else int(np.clip(s.echo_npos, 1, m))
+        out = np.zeros(n, complex)
+        out[:npos] = s.y[:npos]
+        out[n - (m - npos):] = s.y[npos:]
+        s.y = out
+        return s
     s.y = np.pad(s.y, (0, max(0, n - s.y.size)))
     return s
 
@@ -493,6 +521,7 @@ def op_swap_echo(s: Spectrum1D, point: int) -> Spectrum1D:
         raise ValueError("echo top must be inside the fid")
     s.y = np.concatenate([s.y[p:], s.y[:p]])
     s.whole_echo = True
+    s.echo_npos = s.y.size - p
     return s
 
 
@@ -500,9 +529,13 @@ def op_echo_apodize(s: Spectrum1D, lb_hz: float = 0.0) -> Spectrum1D:
     """Symmetric apodization about the echo top for whole-echo data: the
     window decays away from BOTH ends (ssNake wholeEcho)."""
     _need_time(s, "echo_apodize")
-    n = s.y.size
-    t = np.arange(n) / s.sw_Hz
-    t_sym = np.minimum(t, t[::-1])
+    # circular |t| about the echo top (index 0): point n-1 is one dwell
+    # BEFORE the top, so it carries the weight of point 1. Before 0.17 it
+    # carried the weight of point 0 (min(t, t[::-1])), one point off.
+    was = s.whole_echo
+    s.whole_echo = True
+    t_sym = _window_t(s)
+    s.whole_echo = was
     s.y = s.y * np.exp(-np.pi * lb_hz * t_sym)
     return s
 
@@ -549,7 +582,24 @@ def op_extract(s: Spectrum1D, hi_ppm: float, lo_ppm: float) -> Spectrum1D:
     if sel.sum() < 2:
         raise ValueError("extract region contains no data")
     s.x_ppm, s.y = s.x_ppm[sel], s.y[sel]
+    # the spectral width is that of the region now: a later ift (and any
+    # window applied in the time domain after it) must use the dwell time of
+    # these points, not of the spectrum they were cut from. Until 0.17 the old
+    # width stayed, so a 1 Hz line broadening after extract + ift was applied
+    # as (old SW / new SW) Hz.
+    if s.sw_Hz > 0:
+        s.sw_Hz = _axis_sw_hz(s)
     return s
+
+
+def _axis_sw_hz(s: Spectrum1D) -> float:
+    """Spectral width implied by the ppm axis: point spacing x points x SF, the
+    same rule op_ift uses for a spectrum that carries none (0.0 without a
+    Larmor frequency, which makes op_ift derive it or refuse)."""
+    x = np.asarray(s.x_ppm, float)
+    if x.size < 2 or not s.sfo1_MHz > 0:
+        return 0.0
+    return abs(float(x[-1]) - float(x[0])) / (x.size - 1) * x.size * s.sfo1_MHz
 
 
 def wurst_profile(ppm: "np.ndarray", sfo1_MHz: float, centre_ppm: float,
@@ -636,6 +686,8 @@ def op_scale_sw(s: Spectrum1D, factor: float = 1.0) -> Spectrum1D:
         raise ValueError("scale-SW applies to a frequency-domain spectrum")
     c = 0.5 * (float(s.x_ppm[0]) + float(s.x_ppm[-1]))
     s.x_ppm = c + (s.x_ppm - c) * factor
+    if s.sw_Hz > 0:                       # the width scales with the axis
+        s.sw_Hz = s.sw_Hz * abs(factor)
     return s
 
 

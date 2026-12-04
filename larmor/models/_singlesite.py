@@ -39,24 +39,67 @@ def simulate_single_site(nucleus: str, larmor_khz: int, mas_hz: int,
             zeta=zeta_cppm / 100.0, eta=eta_cs_milli / 1000.0)
     site = Site(**kwargs)
 
-    method_cls = BlochDecayCTSpectrum if ct_only else BlochDecaySpectrum
     sw = abs(x1 - x0) * larmor_MHz
-    method = method_cls(
-        channels=[nucleus], magnetic_flux_density=B0, rotor_frequency=mas_hz,
-        spectral_dimensions=[SpectralDimension(
-            count=npts, spectral_width=sw,
-            reference_offset=(x0 + x1) / 2.0 * larmor_MHz)],
-    )
-    sim = Simulator(spin_systems=[SpinSystem(sites=[site])], methods=[method])
+    dim = dict(count=npts, spectral_width=sw,
+               reference_offset=(x0 + x1) / 2.0 * larmor_MHz)
+    spin = float(Isotope(symbol=nucleus).spin)
+    weights = None
+    if ct_only or not cq_khz or spin < 1.0:
+        method_cls = BlochDecayCTSpectrum if ct_only else BlochDecaySpectrum
+        methods = [method_cls(
+            channels=[nucleus], magnetic_flux_density=B0, rotor_frequency=mas_hz,
+            spectral_dimensions=[SpectralDimension(**dim)])]
+    else:
+        # Every single-quantum transition, one method each, so that each can
+        # carry its own intensity (see transition_weights). mrsimulator's
+        # BlochDecaySpectrum gives all of them the same weight.
+        from mrsimulator.method import Method, SpectralEvent
+
+        methods, weights = [], []
+        for d, w in transition_weights(spin):
+            methods.append(Method(
+                channels=[nucleus], magnetic_flux_density=B0,
+                rotor_frequency=mas_hz,
+                spectral_dimensions=[SpectralDimension(
+                    **dim, events=[SpectralEvent(transition_queries=[
+                        {"ch1": {"P": [-1], "D": [d]}}])])]))
+            weights.append(w)
+    sim = Simulator(spin_systems=[SpinSystem(sites=[site])], methods=methods)
     sim.config.number_of_sidebands = n_ssb
     sim.run()
-    ds = sim.methods[0].simulation
-    coords = ds.x[0].coordinates
+    y = None
+    for k, m in enumerate(sim.methods):
+        ds = m.simulation
+        yk = np.asarray(ds.y[0].components[0].real, dtype=float)
+        if weights is not None:
+            yk = weights[k] * yk
+        y = yk if y is None else y + yk
+    coords = sim.methods[0].simulation.x[0].coordinates
     x = coords.value if str(coords.unit) == "ppm" \
         else coords.to("Hz").value / larmor_MHz
-    y = np.asarray(ds.y[0].components[0].real, dtype=float)
     order = np.argsort(x)
     return tuple(np.asarray(x)[order]), tuple(y[order])
+
+
+def transition_weights(spin: float) -> list[tuple[float, float]]:
+    """``[(D, weight), ...]`` for the single-quantum transitions m -> m - 1 of
+    a spin ``spin``, D = (m - 1)^2 - m^2 = 1 - 2m being mrsimulator's
+    satellite-symmetry label of that transition (0 for the central one).
+
+    The weight is the transition probability of a short non-selective pulse,
+    |<m - 1|I_x|m>|^2 proportional to I(I + 1) - m(m - 1), divided by the
+    central transition's: 3:4:3 for I = 3/2 (central share 0.400), 5:8:9:8:5
+    for I = 5/2 (9/35 = 0.257). Until 0.17 LARMOR's full patterns weighted
+    every transition equally (central share 1/3 and 1/5).
+    """
+    two_i = int(round(2 * spin))
+    out = []
+    ref = spin * (spin + 1.0) - 0.5 * (0.5 - 1.0)
+    for k in range(two_i):
+        m = spin - k                       # m_i from I down to -I + 1
+        w = spin * (spin + 1.0) - m * (m - 1.0)
+        out.append((1.0 - 2.0 * m, w / ref))
+    return out
 
 
 def render_single_site(v: dict, ctx, *, cq_key: str | None = None,

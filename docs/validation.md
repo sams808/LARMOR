@@ -391,7 +391,7 @@ raises with an explanation of the windowing rule
 | `czjzek_corr` | kernel reweight + per-$C_Q$ shift | validated: slope 0 ≡ `czjzek`; centre of gravity slope-invariant; Var(−s) > Var(+s) | glasses with a δ_iso–$C_Q$ correlation |
 | `exchange2` | closed-form Bloch–McConnell | verified: k→0 / k→∞ limits, coalescence at $\sqrt{2}\,\pi\,\Delta\nu$, k-independent area | two-site chemical exchange |
 | `quad_ct` | mrsimulator CT-only single site | validated (Fig. 1) | crystalline CT 2nd-order patterns |
-| `quad_first` | mrsimulator full manifold | delegated | first-order / satellite patterns |
+| `quad_first` | mrsimulator, one method per transition, weighted I(I+1) − m(m−1) | verified: weights 3:4:3 and 5:8:9:8:5; central-line area share 0.400 (I = 3/2) and 0.257 (I = 5/2) on a narrow-CT pattern; equal-weight sum ≡ mrsimulator's BlochDecaySpectrum to 1e-14 | first-order / satellite patterns |
 | `quad_csa` | mrsimulator quad + shielding | delegated | combined quadrupolar + CSA |
 | `csa_mas` | mrsimulator shielding (Haeberlen ζ, η) | delegated | physical CSA sidebands |
 | `csa_czjzek` | disordered shielding distribution | delegated | disordered CSA |

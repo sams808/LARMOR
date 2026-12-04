@@ -32,6 +32,12 @@ warnings.filterwarnings("ignore", message="Error reading the pulse program")
 #: Bruker FnMODE codes for the indirect dimension
 FNMODE = {0: "undefined", 1: "QF", 2: "QSEQ", 3: "TPPI", 4: "States",
           5: "States-TPPI", 6: "Echo-Antiecho"}
+#: ... and the processing parameter MC2 of proc2s, which counts from QF: the
+#: same modes one place lower. Read through FNMODE until 0.17, a States
+#: dataset (FnMODE 4, MC2 3; the shipped MQMAS EXPNO 3620 has both) was
+#: labelled TPPI.
+MC2 = {0: "QF", 1: "QSEQ", 2: "TPPI", 3: "States", 4: "States-TPPI",
+       5: "Echo-Antiecho"}
 
 
 # --------------------------------------------------------------------------
@@ -306,7 +312,7 @@ def _read_2rr(ref: BrukerRef) -> NMRData:
                  "ii": hyper_raw[2][ix]}
     acqus = dic.get("acqus", {})
     meta = _meta_1d(acqus, _read_title(pdata), ref.expno)
-    meta["fnmode"] = FNMODE.get(int(proc2s.get("MC2", 0) or 0), "?")
+    meta["fnmode"] = MC2.get(int(proc2s.get("MC2", 0) or 0), "?")
     axes = [Axis(f1_label, f1_unit, f1_vals[o1],
                  obs_MHz=float(proc2s.get("SF", 0.0))),
             Axis(meta["nucleus"], "ppm", f2[o2],

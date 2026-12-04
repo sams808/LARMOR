@@ -54,20 +54,35 @@ def states_recombine(ser: np.ndarray, mode: str) -> np.ndarray:
       QF / undefined       : single component; nothing to recombine
     """
     mode = (mode or "QF").lower()
-    if mode in ("qf", "undefined", "qseq", ""):
+    if mode in ("qf", "undefined", "qseq", "", "tppi"):
         return ser
-    n1 = ser.shape[0] // 2
-    even, odd = ser[0:2 * n1:2], ser[1:2 * n1:2]
+    cos, sin = quadrature_pair(ser, mode)
+    # NOTE: cos + i*sin puts the t1 quadrature on the SAME imaginary unit as
+    # t2's, which is not a hypercomplex transform; ft2d does not use this.
+    return cos + 1j * sin
+
+
+def quadrature_pair(ser: np.ndarray, mode: str) -> tuple[np.ndarray, np.ndarray]:
+    """The cosine- and sine-modulated t1 series (each complex along t2) of a
+    States, States-TPPI or Echo-Antiecho ser, rows alternating as Bruker
+    stores them. States-TPPI also alternates the sign of every second t1
+    increment; that is undone in :func:`ft2d`, after the F2 transform.
+
+    Echo-antiecho: rows (A, B) with A the even rows; cos = (A + B)/2 and
+    sin = (A - B)/2i, the combination LARMOR used before 0.17 (the sense of
+    the F1 axis is unchanged)."""
+    mode = (mode or "").lower()
+    if ser.shape[0] % 2:
+        raise ValueError(
+            f"{mode or 'this'} acquisition stores the two t1 components on "
+            f"alternate rows, but the data has an odd number of rows "
+            f"({ser.shape[0]}): the last increment is incomplete")
+    even, odd = ser[0::2], ser[1::2]
     if mode in ("states", "states-tppi"):
-        return even + 1j * odd
+        return even, odd
     if mode == "echo-antiecho":
-        a = 0.5 * (even + odd)
-        b = 0.5 * (even - odd) / 1j
-        return a + 1j * b
-    if mode == "tppi":
-        # TPPI is a real F1 series; keep as-is, the F1 FT is a real transform
-        return ser
-    return ser
+        return 0.5 * (even + odd), 0.5 * (even - odd) / 1j
+    raise ValueError(f"no quadrature pair for acquisition mode {mode!r}")
 
 
 def _apodize_axis(data: np.ndarray, sw_Hz: float, ops: list[dict],
@@ -113,28 +128,51 @@ def ft2d(ser: np.ndarray, sw2_Hz: float, sw1_Hz: float,
     """
     p = params or FT2DParams()
     ser = np.asarray(ser, complex)
+    mode = (p.mode or "QF").lower()
 
-    # 1) indirect quadrature -> hypercomplex t1
-    hyper = states_recombine(ser, p.mode)
+    def f2_transform(x):
+        x = _apodize_axis(x, sw2_Hz, p.f2_ops, axis=1)
+        n2 = int(2 ** np.ceil(np.log2(x.shape[1] * max(1, p.f2_zf))))
+        x = np.pad(x, ((0, 0), (0, n2 - x.shape[1])))
+        x = np.fft.fftshift(np.fft.fft(x, axis=1), axes=1)
+        if p.f2_p0 or p.f2_p1:
+            x = _phase_axis(x, p.f2_p0, p.f2_p1, axis=1)
+        return x
 
-    # 2) direct dimension (F2): apodize, zero-fill, FT
-    z = _apodize_axis(hyper, sw2_Hz, p.f2_ops, axis=1)
-    n2 = int(2 ** np.ceil(np.log2(z.shape[1] * max(1, p.f2_zf))))
-    z = np.pad(z, ((0, 0), (0, n2 - z.shape[1])))
-    z = np.fft.fftshift(np.fft.fft(z, axis=1), axes=1)
-    if p.f2_p0 or p.f2_p1:
-        z = _phase_axis(z, p.f2_p0, p.f2_p1, axis=1)
+    def f1_prepare(x):
+        x = _apodize_axis(x, sw1_Hz, p.f1_ops, axis=0)
+        n1 = int(2 ** np.ceil(np.log2(x.shape[0] * max(1, p.f1_zf))))
+        return np.pad(x, ((0, n1 - x.shape[0]), (0, 0)))
 
-    # 3) indirect dimension (F1): apodize, zero-fill, FT
-    z = _apodize_axis(z, sw1_Hz, p.f1_ops, axis=0)
-    n1 = int(2 ** np.ceil(np.log2(z.shape[0] * max(1, p.f1_zf))))
-    z = np.pad(z, ((0, n1 - z.shape[0]), (0, 0)))
-    z = np.fft.fftshift(np.fft.fft(z, axis=0), axes=0)
+    if mode in ("states", "states-tppi", "echo-antiecho"):
+        # Hypercomplex: transform both t1 components along t2, keep the real
+        # (F2-absorption) part of each, and only then make the t1 series
+        # complex. Before 0.17 the two components were combined first, with
+        # the t1 quadrature on t2's imaginary unit: phase-twisted lines whose
+        # real part dipped to -23 % of the peak on a single synthetic line.
+        cos, sin = quadrature_pair(ser, mode)
+        z = f2_transform(cos).real + 1j * f2_transform(sin).real
+        if mode == "states-tppi":
+            # the receiver phase of every second increment is inverted
+            z = z * np.where(np.arange(z.shape[0]) % 2, -1.0, 1.0)[:, None]
+        z = np.fft.fftshift(np.fft.fft(f1_prepare(z), axis=0), axes=0)
+        f1 = _axis_ppm(sw1_Hz, sfo1_MHz, z.shape[0], offset1_ppm)
+    elif mode == "tppi":
+        # One real t1 series sampled at twice the rate, the carrier at the edge
+        # of the F1 window: real FT, keep the positive half, recentre.
+        z = f1_prepare(f2_transform(ser).real.astype(complex))
+        n1 = z.shape[0]
+        z = np.fft.fft(z, axis=0)[: n1 // 2]
+        f1 = _axis_ppm(sw1_Hz, sfo1_MHz, z.shape[0], offset1_ppm)
+    else:
+        # QF / QSEQ / undefined: one complex series, as acquired
+        z = f2_transform(ser)
+        z = np.fft.fftshift(np.fft.fft(f1_prepare(z), axis=0), axes=0)
+        f1 = _axis_ppm(sw1_Hz, sfo1_MHz, z.shape[0], offset1_ppm)
     if p.f1_p0 or p.f1_p1:
         z = _phase_axis(z, p.f1_p0, p.f1_p1, axis=0)
 
     f2 = _axis_ppm(sw2_Hz, sfo2_MHz, z.shape[1], offset2_ppm)
-    f1 = _axis_ppm(sw1_Hz, sfo1_MHz, z.shape[0], offset1_ppm)
     o2, o1 = np.argsort(f2), np.argsort(f1)
     return f2[o2], f1[o1], z[np.ix_(o1, o2)]
 

@@ -216,7 +216,11 @@ the regime Czjzek was built for.
 The **satellite transitions** (±3/2 ↔ ±1/2, …) split to **first order** in the
 quadrupolar coupling, producing a wide manifold whose MAS spinning sidebands map
 the EFG. LARMOR builds the full satellite manifold with its sideband structure
-(dmfit's *quad 1st order*).
+(dmfit's *quad 1st order*). Each transition m ↔ m − 1 carries the intensity a
+short non-selective pulse gives it, proportional to I(I + 1) − m(m − 1): 3:4:3
+for I = 3/2, 5:8:9:8:5 for I = 5/2, so the central transition holds 40 % and
+25.7 % of the total. Versions before 0.17 gave every transition the same
+weight (33 % and 20 %): refit a `quad_first` result made with them.
 
 **Use it for** experiments where satellites are observed (small-to-moderate C_Q,
 e.g. some ²³Na, ⁷Li, ²H-like cases). **Limitations:** needs the satellites to be

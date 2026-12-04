@@ -81,6 +81,51 @@ def test_swap_echo_and_symmetric_apodization():
     assert np.abs(s.y[0]) == pytest.approx(np.abs(echo).max(), rel=1e-6)
 
 
+@pytest.mark.parametrize("chain", [[], [("em", 50.0)], [("sine", 2.0)], [("gm", -10.0)],
+                                   [("traf", 20.0)], [("echo_apodize", 50.0)]])
+def test_whole_echo_windows_and_zero_fill_keep_pure_absorption(chain):
+    """A symmetric echo whose top is NOT at the centre of the record, swapped,
+    windowed, zero-filled 4x and transformed must give a pure absorption line.
+    Before 0.17 zero-fill padded after the negative-time half and the windows
+    decayed from index 0 only: [swap_echo, zf, ft] alone gave a line 60 %
+    dispersive (|imag| peak / |real| peak 0.60)."""
+    sw, n, top = 20000.0, 1024, 300
+    t = (np.arange(n) - top) / sw
+    fid = np.exp(2j * np.pi * 1500 * t) * np.exp(-(t / 0.002) ** 2)
+    s = processing.Spectrum1D(x_ppm=None, y=fid, sfo1_MHz=100.0, sw_Hz=sw, domain="time")
+    processing.op_swap_echo(s, top)
+    assert s.echo_npos == n - top
+    for op, v in chain:
+        getattr(processing, "op_" + op)(s, v)
+    processing.op_zf(s, 4)
+    processing.op_ft(s)
+    assert np.abs(s.y.imag).max() / np.abs(s.y.real).max() < 1e-3
+    assert s.y.real.min() / s.y.real.max() > -0.01
+
+
+def test_echo_apodize_is_circular_about_the_top():
+    n = 16
+    s = processing.Spectrum1D(x_ppm=None, y=np.ones(n, complex), sfo1_MHz=100.0,
+                              sw_Hz=1000.0, domain="time")
+    processing.op_swap_echo(s, n // 2)
+    processing.op_echo_apodize(s, lb_hz=100.0)
+    w = s.y.real
+    # point n-1 is one dwell before the top: the weight of point 1, not of point 0
+    assert w[-1] == pytest.approx(w[1]) and w[-1] < w[0]
+    assert np.allclose(w[1:n // 2], w[:n // 2:-1])
+
+
+def test_windows_without_swap_echo_are_unchanged():
+    """No swap_echo: every window still decays from the first point."""
+    n, sw = 256, 1000.0
+    s = processing.Spectrum1D(x_ppm=None, y=np.ones(n, complex), sfo1_MHz=100.0,
+                              sw_Hz=sw, domain="time")
+    processing.op_em(s, 10.0)
+    assert np.allclose(s.y.real, np.exp(-np.pi * 10.0 * np.arange(n) / sw))
+    processing.op_zf(s, 2)
+    assert s.y.size == 512 and np.all(s.y[256:] == 0)
+
+
 # ---------------------------------------------------------------- regions
 def test_extract_region():
     s = processing.apply(_fid(), [{"op": "ft"}])

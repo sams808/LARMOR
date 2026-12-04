@@ -41,6 +41,61 @@ def test_quad_first_satellites():
 
 
 @pytest.mark.slow
+def test_quad_first_carries_enough_sidebands_at_slow_spinning():
+    """First-order satellites conserve the centre of gravity (the second-order
+    shift of C_Q 0.5 MHz is a fraction of a ppm). With the fixed 64 sidebands
+    of LARMOR <= 0.16.1 the manifold at 4 kHz was cut and the centre of
+    gravity fell to -4.5 ppm."""
+    from larmor.models.quadrupolar import _n_ssb_satellites
+
+    x = np.linspace(-3000, 3000, 24001)
+    ctx = SimContext("27Al", 130.3, 4000.0, x)
+    v = {"isotropic_chemical_shift_ppm": 0.0, "Cq_MHz": 0.5, "eta": 0.0,
+         "shift_fwhm_ppm": 0.5, "amplitude": 1.0}
+    assert _n_ssb_satellites(0.5, 0.0, ctx) >= 128
+    assert _n_ssb_satellites(0.5, 0.0, SimContext("27Al", 130.3, 26000.0, x)) == 64
+    y = models.get("quad_first").render(v, ctx)
+    assert abs(float(np.sum(x * y) / np.sum(y))) < 0.5
+
+
+def test_transition_weights_are_the_textbook_ratios():
+    from larmor.models._singlesite import transition_weights
+
+    def share(spin):
+        w = transition_weights(spin)
+        return dict(w)[0.0] / sum(x for _, x in w)
+
+    # 3:4:3, 5:8:9:8:5, 7:12:15:16:15:12:7, 9:16:21:24:25:...
+    assert [round(x / 0.75 * 3) for _, x in transition_weights(1.5)] == [3, 4, 3]
+    assert [round(x / dict(transition_weights(2.5))[-4.0] * 5)
+            for _, x in transition_weights(2.5)] == [5, 8, 9, 8, 5]
+    for spin, expected in ((1.5, 0.4), (2.5, 9 / 35), (3.5, 16 / 84), (4.5, 25 / 165)):
+        assert share(spin) == pytest.approx(expected, rel=1e-12)
+    # symmetric pairs, and mrsimulator's D label is 1 - 2m
+    for spin in (1.0, 1.5, 2.5, 3.5, 4.5):
+        w = transition_weights(spin)
+        assert [d for d, _ in w] == sorted(d for d, _ in w)
+        assert [x for _, x in w] == [x for _, x in reversed(w)]
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("nucleus,freq,share", [("23Na", 105.8, 0.4), ("27Al", 130.3, 9 / 35)])
+def test_quad_first_central_line_carries_its_transition_probability(nucleus, freq, share):
+    """A small C_Q keeps the central line narrow at 0 ppm while the satellites
+    spread over hundreds of ppm: the area under the central line, over the total,
+    is the central transition's share of the intensity of a non-selective pulse
+    (equal weights would give 1/3 and 1/5)."""
+    x = np.linspace(-4000, 4000, 60001)
+    ctx = SimContext(nucleus, freq, 0.0, x)
+    v = {"isotropic_chemical_shift_ppm": 0.0, "Cq_MHz": 0.3, "eta": 0.0,
+         "shift_fwhm_ppm": 4.0, "amplitude": 1.0}
+    y = models.get("quad_first").render(v, ctx)
+    core, flank = np.abs(x) <= 10, (np.abs(x) > 10) & (np.abs(x) <= 20)
+    central = np.trapezoid(y[core] - y[flank].mean(), x[core])
+    assert central / np.trapezoid(y, x) == pytest.approx(share, abs=0.003)
+
+
+@pytest.mark.slow
 def test_quad_csa_differs_from_quad_ct():
     vqc = {"isotropic_chemical_shift_ppm": 30.0, "Cq_MHz": 4.0, "eta_q": 0.2,
            "zeta_ppm": 80.0, "eta_cs": 0.4, "shift_fwhm_ppm": 2.0,

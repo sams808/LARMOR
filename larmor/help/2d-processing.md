@@ -24,6 +24,16 @@ and recombines accordingly:
 | **Echo–Antiecho** | gradient/phase-encoded P- and N-type coherence combined |
 | **QF** | magnitude (no sign) — a last resort |
 
+For States, States-TPPI and Echo–Antiecho the transform is **hypercomplex**:
+both $t_1$ components are transformed along $t_2$ first, only their real parts are
+kept, and the $t_1$ series is made complex from those. A single line then comes
+out in pure absorption in both dimensions. Before version 0.17 the components were
+combined before the $t_2$ transform, which gives phase-twisted lines (measured on
+one synthetic line: the real part dipped to −23 % of its peak instead of staying
+positive); Echo–Antiecho was reduced to its even rows and States-TPPI was treated
+as States. A `ser` with an odd number of rows is refused for these modes: its last
+increment is incomplete.
+
 Opening a raw `ser` gives a 2D preview so you can process it; the reader loads the
 **hypercomplex quadrants** (`2rr`, `2ri`, `2ir`, `2ii`) when they exist, which is
 what makes exact phasing possible (§3). Apodization, zero-fill and FT are applied

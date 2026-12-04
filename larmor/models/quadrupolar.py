@@ -572,11 +572,33 @@ register(Model(
 # --------------------------------------------------------------------------
 # first-order quadrupolar: full satellite manifold with spinning sidebands
 
+def _n_ssb_satellites(cq_MHz: float, eta: float, ctx: SimContext,
+                      floor: int = 64, ceiling: int = 1024) -> int:
+    """Sidebands the full satellite manifold needs: the outer satellite
+    reaches 3 C_Q / (4 I) (1 + eta) from the centre to first order, so about
+    twice that over the spin rate are needed, rounded up to a power of two.
+    The fixed 64 of LARMOR <= 0.16.1 stays the minimum; below it the manifold
+    was truncated at slow spinning (27Al, C_Q 0.5 MHz, 4 kHz: centre of
+    gravity -4.46 ppm with 64 sidebands, -0.09 ppm with 256)."""
+    from mrsimulator.spin_system.isotope import Isotope
+
+    if not ctx.spin_rate_Hz or ctx.spin_rate_Hz <= 0:
+        return floor
+    spin = float(Isotope(symbol=ctx.nucleus).spin)
+    if spin < 1.0:
+        return floor
+    half = 3.0 * abs(cq_MHz) * 1e6 / (4.0 * spin) * (1.0 + abs(eta))
+    need = int(np.ceil(2.0 * half / ctx.spin_rate_Hz)) + 2
+    n = 1 << int(np.ceil(np.log2(max(need, floor))))
+    return int(min(max(n, floor), ceiling))
+
+
 def _render_quad_first(v: dict, ctx: SimContext) -> np.ndarray:
     from larmor.models._singlesite import render_single_site
 
     return render_single_site(v, ctx, cq_key="Cq_MHz", eta_q_key="eta",
-                              ct_only=False, n_ssb=64)
+                              ct_only=False,
+                              n_ssb=_n_ssb_satellites(v["Cq_MHz"], v.get("eta", 0.0), ctx))
 
 
 register(Model(

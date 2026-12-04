@@ -209,6 +209,10 @@ INERT_NOTE_PREFIX = "parameters with no effect on the model"
 #: how many times the covariance pass may hold what it found and try again
 COVARIANCE_ROUNDS = 3
 
+#: hold free parameters without effect (see _inert_parameters) in the first
+#: pass too, not only for the error estimate. False restores 0.16.1.
+HOLD_INERT_IN_FIRST_PASS = True
+
 
 def _inert_parameters(residual, params: lmfit.Parameters,
                       diff_step: float | None) -> list[str]:
@@ -488,11 +492,42 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
                                 category=RuntimeWarning)
         _ds = diff_step_for(recipe)
         _step_kws = {} if _ds is None else {"diff_step": _ds}
-        result = lmfit.minimize(
-            residual, params, method="least_squares",
-            iter_cb=(_main_cb if (frame_cb or iter_cb or cancel_registered())
-                     else None),
-            **_step_kws, **_tol_kws(tol), **_scale_kws())
+        _cb = (_main_cb if (frame_cb or iter_cb or cancel_registered())
+               else None)
+        # A free parameter the model does not respond to stalls the first
+        # pass as well as the error estimate: measured on the shipped 11B
+        # example (0.16.1), the Monte-Carlo refits, which are this pass alone,
+        # left the line positions at their start in 196 of 200 trials while
+        # six such widths were free, and reached the full fit's answer in
+        # every trial once they were held. Hold them for this pass; at the
+        # new point, release them and fit again with any that now matter.
+        pre_inert: list[str] = []
+        if HOLD_INERT_IN_FIRST_PASS:
+            try:
+                pre_inert = _inert_parameters(residual, params, _ds)
+            except KernelBuildCancelled:
+                pre_inert = []
+        for n in pre_inert:
+            params[n].vary = False
+        result = lmfit.minimize(residual, params, method="least_squares",
+                                iter_cb=_cb, **_step_kws, **_tol_kws(tol),
+                                **_scale_kws())
+        if pre_inert and not _stop["hit"]:
+            released = result.params.copy()
+            for n in pre_inert:
+                released[n].vary = True
+            try:
+                still = _inert_parameters(residual, released, _ds)
+            except KernelBuildCancelled:
+                still = list(pre_inert)
+            woke = [n for n in pre_inert if n not in still]
+            if woke and not _stop["hit"]:
+                for n in still:
+                    released[n].vary = False
+                result = lmfit.minimize(residual, released, method="least_squares",
+                                        iter_cb=_cb, **_step_kws, **_tol_kws(tol),
+                                        **_scale_kws())
+            pre_inert = list(still)
     if _stop["hit"] and _stop["last_good"]:
         # back to the last point that was fully evaluated (see _stop above)
         for name, val in _stop["last_good"].items():
@@ -511,7 +546,8 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
         return names
 
     at_bounds_internal = _at_bounds(result)
-    inert_internal: list[str] = []
+    # held in the first pass: they were not fitted, whatever the error pass does
+    inert_internal: list[str] = list(pre_inert)
     # an interrupted fit gets no error-bar rescue: the retry is a whole
     # second optimisation, and the point it would start from is the one the
     # user just stopped at
@@ -593,7 +629,7 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
             # the covariance pass is itself an optimisation and may end on a
             # bound: report those as well as the ones it was started with
             at_bounds_internal = list(dict.fromkeys(held_bounds + _at_bounds(best)))
-            inert_internal = held_inert
+            inert_internal = list(dict.fromkeys(inert_internal + held_inert))
         # otherwise no covariance came out: the first pass stands, as before,
         # and nothing was held for an error estimate that does not exist
     _apply_params(recipe, result.params)

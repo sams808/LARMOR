@@ -26,7 +26,12 @@ A window $w(t)$ trades resolution for sensitivity (Lindon & Ferrige 1980):
 
 - **TDeff** — truncate the FID to a chosen number of points (drop a noisy tail).
 - **shift_fid** — circular/linear shift; **swap echo** — move a whole echo's top
-  to $t=0$ so its transform is pure absorption.
+  to $t=0$ so its transform is pure absorption. After a swap the points at the end
+  of the record are the echo's left half (negative times). Every window (EM, GM,
+  SINE, TRAF, echo apodization) then decays away from the top on both sides, and
+  zero-fill inserts its zeros between the two halves, not after them. Before
+  version 0.17 only the echo apodization did this: `swap echo, zero-fill, FT`
+  gave a line 62 % dispersive on a synthetic echo, now pure absorption.
 - **Linear prediction (LP)** — extend a truncated FID or repair corrupted first
   points by an autoregressive model fitted to the signal (Barkhuijsen *et al.*
   1985). Especially useful for the short, truncated indirect dimension of a 2D.

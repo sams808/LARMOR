@@ -176,6 +176,43 @@ def test_scale_sw_stretches_about_centre():
     assert 0.5 * (s.x_ppm[0] + s.x_ppm[-1]) == pytest.approx(0.0, abs=1e-9)
 
 
+def _lorentz_fwhm_hz(s, sf):
+    """FWHM of the real part from a Lorentzian least-squares fit (sub-point)."""
+    from scipy.optimize import curve_fit
+
+    x = np.asarray(s.x_ppm, float) * sf
+    y = s.y.real
+    i = int(np.argmax(y))
+    f = lambda x, a, x0, w: a * (w / 2) ** 2 / ((x - x0) ** 2 + (w / 2) ** 2)
+    p, _ = curve_fit(f, x, y, p0=[y[i], x[i], 10.0])
+    return abs(p[2])
+
+
+def test_extract_and_scale_sw_keep_the_spectral_width_of_the_axis():
+    """A time-domain window after extract + ift must use the dwell time of the
+    extracted points. 20 Hz of exponential broadening widens a Lorentzian by
+    20 Hz; with the spectral width of the uncut spectrum left on the data
+    (LARMOR <= 0.16.1) it widened it by 20 x (2000 / 10000) = 4 Hz."""
+    sw, n, sf = 10000.0, 4096, 100.0
+    t = np.arange(n) / sw
+    fid = np.exp(2j * np.pi * 300 * t - np.pi * 10 * t)          # 10 Hz line at 3 ppm
+    s = P.op_ft(P.Spectrum1D(x_ppm=None, y=fid, sfo1_MHz=sf, sw_Hz=sw, domain="time"))
+    w_before = _lorentz_fwhm_hz(s, sf)
+    s = P.op_extract(s, 13.0, -7.0)
+    axis_sw = abs(s.x_ppm[-1] - s.x_ppm[0]) / (s.y.size - 1) * s.y.size * sf
+    assert s.sw_Hz == pytest.approx(axis_sw, rel=1e-12)
+    s = P.op_ft(P.op_em(P.op_ift(s), 20.0))
+    # 20.8 Hz measured: the tails cut at the region's edges add a little; the
+    # old behaviour is 4 Hz, far outside
+    assert _lorentz_fwhm_hz(s, sf) - w_before == pytest.approx(20.0, abs=1.5)
+
+    x = np.linspace(-50, 50, 500)
+    s = P.from_processed(x, x + 0j, 100.0, sw_Hz=10000.0)
+    assert P.op_scale_sw(s, 2.0).sw_Hz == pytest.approx(20000.0)
+    # a spectrum without a width keeps none (op_ift then derives it)
+    assert P.op_extract(P.from_processed(x, x + 0j, 100.0), 10, -10).sw_Hz == 0.0
+
+
 def test_real_imag_conj():
     x = np.linspace(-10, 10, 100)
     y = np.exp(-(x / 2) ** 2) * (1 + 1j)

@@ -108,7 +108,40 @@ def test_note_goes_when_the_next_fit_has_nothing_to_hold():
     assert res.inert_params == [] and _inert_notes(r) == []
 
 
-def test_no_probe_and_no_note_when_errors_are_not_asked_for(monkeypatch):
+def test_parameters_without_effect_are_held_in_the_first_pass_too():
+    """Also with compute_errorbars=False (the Monte-Carlo and profile refits):
+    the parameter is held in the first pass, so it is reported, and the
+    others are fitted to the truth."""
+    r, x, y = _unused_parameter_case()
+    res = fitmod.fit(r, x, y, window_ppm=WINDOW, compute_errorbars=False)
+    assert res.inert_params == ["s0.d"] and len(_inert_notes(r)) == 1
+    assert r.sites[0].params["d"].value == 0.3 and r.sites[0].params["d"].stderr is None
+    assert r.sites[0].params["b"].value == pytest.approx(10.0, abs=0.01)
+    assert r.sites[0].params["c"].value == pytest.approx(6.0, abs=0.01)
+
+
+def test_a_parameter_that_starts_without_effect_is_fitted_once_it_matters():
+    """d is the width of a second peak whose amplitude a starts at 0: d has no
+    effect at the start and is held; once a has grown, d matters, is released
+    and fitted, and is not reported as held."""
+    x = np.linspace(-50, 50, 800)
+    y = (2.5 * np.exp(-((x - 10) / 6) ** 2) + 0.8 * np.exp(-((x - 30) / 3) ** 2)
+         + np.random.default_rng(1).normal(0, 0.005, x.size))
+    r = Recipe(nucleus="1H", larmor_frequency_MHz=100.0, sites=[SiteModel(
+        model="function", label="fn",
+        func="exp(-((x - b) / c)**2) + a * exp(-((x - 30) / d)**2)", params={
+            "amplitude": Param(2.0, min=0.0), "a": Param(0.0), "b": Param(9.0),
+            "c": Param(5.0, min=0.1), "d": Param(1.5, min=0.1)})])
+    res = fitmod.fit(r, x, y, window_ppm=WINDOW)
+    p = r.sites[0].params
+    assert res.inert_params == [] and _inert_notes(r) == []
+    assert p["d"].value == pytest.approx(3.0, abs=0.05)
+    assert p["a"].value * p["amplitude"].value == pytest.approx(0.8, abs=0.02)
+    assert p["d"].stderr is not None and p["d"].stderr > 0
+
+
+def test_no_hold_in_the_first_pass_when_switched_off(monkeypatch):
+    monkeypatch.setattr(fitmod, "HOLD_INERT_IN_FIRST_PASS", False)
     calls = []
     real = fitmod._inert_parameters
     monkeypatch.setattr(fitmod, "_inert_parameters",
@@ -123,6 +156,7 @@ def test_a_round_without_errors_but_a_lower_residual_is_diagnosed_again(monkeypa
     """Round 1 of the covariance pass is made to return no errors, a lower
     residual and a width on its bound: round 2 must start from there with
     that width held as well, and report both."""
+    monkeypatch.setattr(fitmod, "HOLD_INERT_IN_FIRST_PASS", False)
     real = fitmod.lmfit.minimize
     seen = []
 
@@ -150,6 +184,7 @@ def test_a_round_without_errors_but_a_lower_residual_is_diagnosed_again(monkeypa
 def test_rounds_stop_when_the_residual_does_not_go_down(monkeypatch):
     """No errors and no progress: one round, and the first pass stands with
     nothing reported as held (there is no error estimate to qualify)."""
+    monkeypatch.setattr(fitmod, "HOLD_INERT_IN_FIRST_PASS", False)
     real = fitmod.lmfit.minimize
     methods = []
 
@@ -170,6 +205,8 @@ def test_rounds_stop_when_the_residual_does_not_go_down(monkeypatch):
 
 
 def test_rounds_are_bounded(monkeypatch):
+
+    monkeypatch.setattr(fitmod, "HOLD_INERT_IN_FIRST_PASS", False)
     real = fitmod.lmfit.minimize
     methods = []
 
