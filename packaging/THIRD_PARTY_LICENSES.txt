@@ -1,4 +1,4 @@
-THIRD-PARTY LICENCES -- LARMOR 0.16.0, Windows build
+THIRD-PARTY LICENCES -- LARMOR 0.16.1, Windows build
 ====================================================
 
 Generated from the frozen-build environment (packaging/.buildenv, Python
@@ -763,7 +763,7 @@ to indicate the copyright and license terms:
 
 
 larmor
-0.16.0
+0.16.1
 MIT License
 https://github.com/sams808/LARMOR
 MIT License
@@ -790,7 +790,7 @@ SOFTWARE.
 
 
 larmor
-0.16.0
+0.16.1
 MIT License
 https://github.com/sams808/LARMOR
 MIT License
