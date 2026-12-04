@@ -177,7 +177,7 @@ ppm, amp, rec, meta, warnings = loader.load_any("examples/pCABS2-4_27Al.recipe.j
 r = Recipe.from_dict(rec)                 # or Recipe.load(path)
 
 res = fit.fit(r, ppm, amp, window_ppm=(150, -80))   # modifies r in place
-res.rmsd, res.report, res.at_bounds, res.frozen_sites
+res.rmsd, res.report, res.at_bounds, res.frozen_sites, res.inert_params
 r.save("my_fit.recipe.json")
 
 best = autofit.auto_fit(r, ppm, amp, window_ppm=(150, -80), n_starts=12, seed=0)
@@ -231,6 +231,7 @@ baseline.
    are within a few percent of each other, the decomposition is not unique:
    report that, not one of them.
 7. **Read the diagnostics, not only the values**: `res.at_bounds`,
+   `res.inert_params`,
    `res.frozen_sites`, the recipe `notes`, and the correlation matrix
    (`res.lmfit_result`). A pair with |r| ≥ 0.95 cannot be separated by the
    data; its two values and their errors are not individually meaningful.
@@ -257,9 +258,23 @@ baseline.
   compare fits of the same spectrum and mean nothing as absolute numbers.
   The reported "normalized RMSD" is the residual RMS over the fitted points
   divided by the maximum of the experimental spectrum over those points.
-- **The covariance can be missing.** A fit that starts at its minimum, or
-  one pinned at a bound, may return no `stderr`. Use the profile or the
-  Monte-Carlo run.
+- **The covariance can be missing.** A fit pinned at a bound, or one with
+  two parameters the data cannot separate, may return no `stderr`. Use the
+  profile or the Monte-Carlo run.
+- **Free parameters can be without effect.** A line broadening narrower
+  than the point spacing, or a distribution width narrower than the step of
+  the simulation grid, does not change the model: it has no derivative and
+  would leave the whole fit without errors. Since 0.16.1 the fit holds such
+  parameters for the error estimate and lists them in `res.inert_params` and
+  in the recipe `notes` ("parameters with no effect on the model"). They
+  carry no `stderr`; do not report them as fitted, and state that the other
+  errors are conditional on them. In the shipped ¹¹B example six of 19 free
+  parameters are in that case.
+- **A χ² profile can be narrower than the covariance error.** Near the
+  minimum the refit at each scan point may leave the other parameters almost
+  where they were, and the interval is then the error with everything else
+  held: 0.0014 ppm against 0.0027 ppm for the BO₄ position of the ¹¹B
+  example (Tutorial 6 §7). When the two disagree, quote the larger.
 - **Monte-Carlo errors assume the model is right** and treat a structured
   residual as noise. For a degenerate parameter the Monte-Carlo σ is not a
   confidence interval.

@@ -321,48 +321,76 @@ larmor fit copy_11B.recipe.json --window 30 -30
 
 ```
 [[Fit Statistics]]
-    # fitting method   = least_squares
-    # function evals   = 40
+    # fitting method   = leastsq
+    # function evals   = 21
     # data points      = 663
-    # variables        = 19
+    # variables        = 12
     …
-##  Warning: uncertainties could not be estimated:
-    s0_pos:   at initial value
-    s0_deta:  at initial value
+[[Variables]]
+    s0_eta:   1.75252e-07 (fixed)
+    s0_dcq:   0.01080455 (fixed)
+    s0_deta:  0.08510883 (fixed)
+    s0_lb:    0.1376186 (fixed)
     …
-normalized RMSD: 0.0037
+    s2_pos:  -0.31409555 +/- 0.00265409 (0.84%) (init = -0.3140956)
+    s2_fwhm:  2.85039046 +/- 0.00591546 (0.21%) (init = 2.85039)
+    …
+normalized RMSD: 0.0035
+finished at a bound (held for the errors): s0.eta
+no effect on the model (held for the errors, no error of their own): s0.line_fwhm_ppm, s1.Cq_fwhm_MHz, s1.eta_fwhm, s1.line_fwhm_ppm, s0.Cq_fwhm_MHz, s0.eta_fwhm
 ```
-<!-- measured v0.13.0, 2026-09-22: `larmor fit copy_11B.recipe.json --window 30 -30` on a fresh copy of the shipped recipe -->
+<!-- measured v0.16.1, 2026-12-03: `larmor fit copy_11B.recipe.json --window 30 -30` on a fresh copy of the shipped recipe -->
 
-The fit is excellent (RMSD 0.0037, against 0.0062 for the ²⁷Al one) and
-the recipe was already converged, so the optimizer barely moves — and lmfit
-cannot form a covariance from a Jacobian at the starting point. The
-`± error` column stays empty, and **Fit > Errors > Parameter correlations…**
-answers `No covariance available — run a fit first (a fit pinned at bounds or
-with fixed parameters may not report one).` LARMOR retries the covariance
-with a second algorithm before giving up; when that fails too, the two other
-estimators still work.
+The recipe leaves 19 parameters free and the report counts 12. The last
+two lines say where the other seven went, and the recipe records the same
+two facts in its notes.
 
-The χ² profile does: **Fit > Errors > χ² profile…**, site
-`s2 — BO$_4$`, parameter `isotropic_chemical_shift_ppm`, **Scan**. With no
-standard error to set the range, the scan spans ±25 % of the value
-(−0.54 … −0.08 ppm), and the profile is a clean parabola that rises to 40
-times its minimum at the edges:
+**Six widths have no effect on the model.** They are the line broadening
+of both BO₃ lines and the widths of three of their four C_Q and η
+distributions, all below the resolution of the simulation: a broadening
+narrower than the spacing of the points (0.09 ppm here), a distribution
+narrower than the step of the grid the lineshape is computed on. Changing
+one of them by the step the solver uses leaves the simulated spectrum
+exactly unchanged. A parameter without effect has no derivative, the
+covariance matrix cannot be inverted, and then **no** parameter of the fit
+gets an error — which is what this fit returned up to version 0.16.0. Since
+0.16.1 the fit looks for such parameters when the covariance does not come
+out, holds them, and fits again. They stay free in the recipe and carry no
+error: the data says nothing about them.
+
+**One parameter finished on its bound.** With the four widths found at the
+starting point held, the second pass moved on to a lower residual (RMSD
+0.0037 → 0.0035). There the asymmetry parameter of the first BO₃ line sits
+at 0, its lower bound, and two more widths have stopped mattering. A third
+pass, with those held too, returned the errors.
+
+Every error printed is therefore conditional on seven held values. With
+that said, they are informative: the BO₄ line is at −0.3141 ± 0.0027 ppm
+with a width of 2.850 ± 0.006 ppm, and the two BO₃ lines have C_Q
+2.100 ± 0.014 and 2.600 ± 0.010 MHz. The strongest correlations are
+C(s0_pos, s0_cq) = +0.92 and C(s1_cq, s2_amp) = −0.89, below the 0.95 of §3.
+
+The χ² profile of the BO₄ position (**Fit > Errors > χ² profile…**, site
+`s2 — BO$_4$`, parameter `isotropic_chemical_shift_ppm`, **Scan**) now takes
+its range from that error, ±3σ:
 
 ```
-scanned δiso (ppm):  -0.537  -0.504  -0.471  -0.438  -0.405  -0.373  -0.340  -0.307  -0.274  -0.241  -0.208  -0.175  -0.142  -0.110  -0.077
-χ² / χ²min:          40.16   29.64   21.37   13.92    8.13    4.15    1.80    1.00    1.77    4.06    7.86   13.18   20.03   28.34   38.12
+scanned δiso (ppm):  -0.3221  -0.3209  -0.3198  -0.3186  -0.3175  -0.3164  -0.3152  -0.3141  -0.3130  -0.3118  -0.3107  -0.3095  -0.3084  -0.3073  -0.3061
+χ² / χ²min:           1.0440   1.0324   1.0225   1.0144   1.0081   1.0035   1.0009   1.0000   1.0011   1.0026   1.0079   1.0139   1.0217   1.0311   1.0417
 ```
-<!-- measured v0.13.0, 2026-09-22: autofit.error_profile(recipe, ppm, amp, site=2, param="isotropic_chemical_shift_ppm", window_ppm=(30, -30)) on the fit above -->
+<!-- measured v0.16.1, 2026-12-03: autofit.error_profile(recipe, ppm, amp, site=2, param="isotropic_chemical_shift_ppm", window_ppm=(30, -30)) on the fit above -->
 
-With ν = 663 − 19 = 644 the 1σ level lies 0.16 % above the minimum, and the
-readout is `-0.3068 [1σ: -0.3069 … -0.3068]` with the same "narrower than the
-scan step" note as in §4 — this time for the opposite reason: the parabola is
-so steep that the interval is a few thousandths of a ppm wide. Rerun with
-`span` 0.02 to trace it. The BO₄ position is a well-conditioned parameter,
-even though the covariance could not say so. The Monte-Carlo estimate for this
-fit was not run for this tutorial; on a well-determined, unbounded parameter
-it agrees with the profile.
+With ν = 663 − 19 = 644 the 1σ level lies 0.16 % above the minimum and the
+readout is `-0.3141 [1σ: -0.3155 … -0.3126]`: a half-width of 0.0014 ppm,
+about half the covariance error. The two estimators do not agree here, and
+the covariance matrix says why. From it, the error of the BO₄ position with
+every other parameter held where it is comes to 0.0013 ppm, against 0.0027
+with the others free to follow. The profile sits at the first value: so close
+to the minimum, the refit at each scan point leaves the other parameters
+almost where they were. On this fit the profile is a lower limit of the
+error and the covariance value is the one to quote. The Monte-Carlo
+estimate was not run for this tutorial.
+<!-- measured v0.16.1, 2026-12-03: marginal sqrt(C_ii) = 0.002654 and conditional 1/sqrt((C^-1)_ii) = 0.001312 for s2_pos, from the covariance of the fit above -->
 
 ## 8. Constraints, bounds and populations
 

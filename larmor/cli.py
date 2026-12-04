@@ -291,6 +291,14 @@ def cmd_fit(args: argparse.Namespace) -> int:
 
     print(result.report)
     print(f"\nnormalized RMSD: {result.rmsd:.4f}")
+    # why some parameters read "(fixed)" in the report above although the
+    # recipe leaves them free: the same facts the recipe's notes record
+    if result.at_bounds:
+        print("finished at a bound (held for the errors): "
+              + ", ".join(result.at_bounds))
+    if result.inert_params:
+        print("no effect on the model (held for the errors, no error of their own): "
+              + ", ".join(result.inert_params))
 
     out = Path(args.output or args.recipe)
     recipe.save(out)

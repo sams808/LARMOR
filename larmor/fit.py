@@ -191,10 +191,79 @@ class FitResult:
     #: the fit pinned at a min/max bound -- usually a sign that a constraint
     #: or starting model is fighting the data
     at_bounds: list[str] = None
+    #: user-facing names of free parameters the model did not respond to at
+    #: the solution (see ``_inert_parameters``): held for the covariance pass,
+    #: so they carry no stderr and every other stderr is conditional on them.
+    #: Empty when the covariance came out of the first pass.
+    inert_params: list[str] = None
 
     @property
     def report(self) -> str:
         return lmfit.fit_report(self.lmfit_result)
+
+
+#: the recipe note fit() writes (and prunes before rewriting) when free
+#: parameters had no effect on the model and were held for the error estimate
+INERT_NOTE_PREFIX = "parameters with no effect on the model"
+
+#: how many times the covariance pass may hold what it found and try again
+COVARIANCE_ROUNDS = 3
+
+
+def _inert_parameters(residual, params: lmfit.Parameters,
+                      diff_step: float | None) -> list[str]:
+    """Names of the free parameters of ``params`` whose finite-difference
+    step leaves the residual exactly unchanged, in both directions.
+
+    Such a parameter has a zero Jacobian column: the covariance matrix is
+    singular and the fit returns no error for ANY parameter. It happens when
+    a width is below the resolution of the simulation -- a line broadening
+    narrower than the point spacing, or a distribution width narrower than
+    the step of the (Cq, eta) kernel grid. Measured on the shipped 11B
+    example (0.16.1): four of 19 free parameters, unchanged model for
+    relative steps from 1e-4 to 5e-2.
+
+    The step is the solver's own (``diff_step`` relative to the value for
+    simulated models, scipy's sqrt(eps) * max(1, |x|) for analytic ones), so
+    "inert" means exactly "the solver sees no derivative". A step that would
+    leave the bounds is clipped; a parameter that cannot move either way is
+    not reported here (the at-bound rule owns it). ``residual`` is evaluated
+    twice per free parameter and once at the solution.
+    """
+    free = [n for n, p in params.items() if p.vary and not p.expr]
+    if not free:
+        return []
+    probe = params.copy()
+    base = np.asarray(residual(probe), dtype=float).copy()
+    inert: list[str] = []
+    for name in free:
+        p = probe[name]
+        x0 = float(p.value)
+        if diff_step is None:
+            h = float(np.sqrt(np.finfo(float).eps)) * max(1.0, abs(x0))
+        else:
+            h = diff_step * abs(x0)
+            if h == 0.0:
+                h = diff_step
+        moved = False
+        changed = False
+        for trial in (x0 + h, x0 - h):
+            trial = min(max(trial, p.min), p.max)
+            if trial == x0:
+                continue
+            moved = True
+            p.value = trial
+            probe.update_constraints()
+            if not np.array_equal(np.asarray(residual(probe), dtype=float), base):
+                changed = True
+                break
+        p.value = x0
+        probe.update_constraints()
+        if moved and not changed:
+            inert.append(name)
+    # leave the residual's own bookkeeping (last evaluated point) at the solution
+    residual(probe)
+    return inert
 
 
 def _make_params(recipe: Recipe) -> lmfit.Parameters:
@@ -442,28 +511,15 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
         return names
 
     at_bounds_internal = _at_bounds(result)
+    inert_internal: list[str] = []
     # an interrupted fit gets no error-bar rescue: the retry is a whole
     # second optimisation, and the point it would start from is the one the
     # user just stopped at
     if compute_errorbars and not result.errorbars and not _stop["hit"]:
         # covariance didn't come out of least_squares; Levenberg-Marquardt from
         # the solution usually recovers it
-        retry_params = result.params.copy()
-        # parameters pinned at a bound have a one-sided derivative that breaks
-        # the covariance -- hold them and report errors conditional on that
-        for n in at_bounds_internal:
-            retry_params[n].vary = False
-        # a site whose amplitude collapsed to ~zero leaves its remaining
-        # parameters without any influence on the residual: pin the whole
-        # site for the covariance pass
         amp_names = [_lmfit_name(i, s, "amplitude")
                      for i, s in enumerate(recipe.sites)]
-        amp_scale = max((abs(retry_params[n].value) for n in amp_names),
-                        default=1.0)
-        for i, site in enumerate(recipe.sites):
-            if abs(retry_params[amp_names[i]].value) <= 1e-6 * amp_scale:
-                for pname in site.params:
-                    retry_params[_lmfit_name(i, site, pname)].vary = False
         # MINPACK probes its Jacobian with a relative step of sqrt(epsfcn) --
         # lmfit's default 1e-10 is a 1e-5 step, pure grid noise on a
         # kernel-simulated model (the reason the primary pass uses
@@ -476,10 +532,70 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
         # own 1e-7 is unreachable on a grid-quantised residual, so it too ran
         # to maxfev (270 s on the same case after the step fix alone).
         _retry_kws = {} if _ds is None else {"epsfcn": _ds ** 2}
-        retry = lmfit.minimize(residual, retry_params, method="leastsq",
-                               iter_cb=iter_cb, **_retry_kws, **_tol_kws(tol))
-        if retry.errorbars:
-            result = retry
+        best = result
+        held_bounds = list(at_bounds_internal)
+        held_inert: list[str] = []
+        # One round was the whole rescue until 0.16.1. A round that returns no
+        # covariance but a lower residual has moved to a new point, where other
+        # parameters may sit on a bound or have stopped mattering: diagnose
+        # again from there, COVARIANCE_ROUNDS times at most. Measured on the
+        # shipped 11B example: round 1 holds four widths below the resolution
+        # of the simulation and walks to a lower residual with an asymmetry
+        # parameter on its bound; round 2 holds that too and returns the errors.
+        for _round in range(COVARIANCE_ROUNDS):
+            retry_params = best.params.copy()
+            # parameters pinned at a bound have a one-sided derivative that
+            # breaks the covariance -- hold them and report errors conditional
+            # on that
+            for n in _at_bounds(best):
+                if n not in held_bounds:
+                    held_bounds.append(n)
+            for n in held_bounds:
+                retry_params[n].vary = False
+            # a site whose amplitude collapsed to ~zero leaves its remaining
+            # parameters without any influence on the residual: pin the whole
+            # site for the covariance pass
+            amp_scale = max((abs(retry_params[n].value) for n in amp_names),
+                            default=1.0)
+            for i, site in enumerate(recipe.sites):
+                if abs(retry_params[amp_names[i]].value) <= 1e-6 * amp_scale:
+                    for pname in site.params:
+                        retry_params[_lmfit_name(i, site, pname)].vary = False
+            # a free parameter the model does not respond to at the solver's
+            # own step has a zero Jacobian column: the covariance is singular
+            # and NO parameter gets an error. Hold those too, and say which
+            # (see _inert_parameters).
+            for n in held_inert:
+                retry_params[n].vary = False
+            new_inert = _inert_parameters(residual, retry_params, _ds)
+            if _stop["hit"]:
+                break
+            for n in new_inert:
+                retry_params[n].vary = False
+                held_inert.append(n)
+            if not any(p.vary for p in retry_params.values()):
+                break
+            retry = lmfit.minimize(residual, retry_params, method="leastsq",
+                                   iter_cb=iter_cb, **_retry_kws, **_tol_kws(tol))
+            if _stop["hit"]:
+                break
+            if retry.errorbars:
+                best = retry
+                break
+            # an aborted pass (a Stop through iter_cb) carries no chisqr
+            rc, bc = getattr(retry, "chisqr", None), getattr(best, "chisqr", None)
+            if (getattr(retry, "aborted", False) or rc is None or bc is None
+                    or not (rc < (1.0 - 1e-6) * bc)):
+                break
+            best = retry
+        if best.errorbars and not _stop["hit"]:
+            result = best
+            # the covariance pass is itself an optimisation and may end on a
+            # bound: report those as well as the ones it was started with
+            at_bounds_internal = list(dict.fromkeys(held_bounds + _at_bounds(best)))
+            inert_internal = held_inert
+        # otherwise no covariance came out: the first pass stands, as before,
+        # and nothing was held for an error estimate that does not exist
     _apply_params(recipe, result.params)
 
     # user-facing names, e.g. "s0.sigma_Cq_MHz"
@@ -488,10 +604,19 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
         for pname in site.params:
             key_to_name[_lmfit_name(i, site, pname)] = f"s{i}.{pname}"
     at_bounds = [key_to_name.get(n, n) for n in at_bounds_internal]
+    inert = [key_to_name.get(n, n) for n in inert_internal]
 
     # the returned curve always spans the FULL experimental axis, whether or
     # not the optimisation itself ran on a restricted grid
     y_fit, per_site = _model(recipe, result.params, ctx_full)
+    # (after the last _model call, which rewrites every stderr)
+    # lmfit writes stderr 0 on a parameter held for the covariance pass; for
+    # one that was held because the model ignores it, "+- 0" would read as
+    # "known exactly": it has no error estimate at all
+    for i, site in enumerate(recipe.sites):
+        for pname in site.params:
+            if _lmfit_name(i, site, pname) in inert_internal:
+                site.params[pname].stderr = None
     y_fit_w = np.interp(xw, ctx_full.x_ppm, y_fit)
     rmsd = float(np.sqrt(np.mean((y_fit_w - yw) ** 2)) / (yw.max() or 1.0))
 
@@ -512,6 +637,14 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
                 "model; uncertainties are conditional on them): " + ", ".join(at_bounds))
         if note not in recipe.notes:
             recipe.notes.append(note)
+    # same rule for the no-effect note: it describes THIS fit only
+    recipe.notes = [n for n in recipe.notes if not n.startswith(INERT_NOTE_PREFIX)]
+    if inert:
+        recipe.notes.append(
+            INERT_NOTE_PREFIX + " (below the resolution of the simulation: held "
+            "for the error estimate, no uncertainty of their own; the other "
+            "uncertainties are conditional on them): " + ", ".join(inert))
     return FitResult(recipe=recipe, lmfit_result=result, x_ppm=ctx_full.x_ppm,
                      y_exp=exp_amp, y_fit=y_fit, per_site=per_site, rmsd=rmsd,
-                     frozen_sites=frozen, at_bounds=at_bounds)
+                     frozen_sites=frozen, at_bounds=at_bounds,
+                     inert_params=inert)
