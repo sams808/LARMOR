@@ -221,7 +221,9 @@ shows it:
 
 > Soudani, S. *LARMOR: Lineshape Analysis and Refinement for
 > Magnetic-resonance Of solids*, version 0.16.1; Washington State University,
-> 2026. https://github.com/sams808/LARMOR
+> 2026. doi:[10.5281/zenodo.24838030](https://doi.org/10.5281/zenodo.24838030)
+
+Each release is archived on Zenodo with its own DOI. [10.5281/zenodo.24838029](https://doi.org/10.5281/zenodo.24838029) always resolves to the latest version; cite the DOI of the version you used, listed on that page.
 
 [CITATION.cff](CITATION.cff) holds the same entry in machine-readable form;
 GitHub's "Cite this repository" button exports it as BibTeX or APA. Please
