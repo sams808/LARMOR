@@ -275,6 +275,17 @@ baseline.
   where they were, and the interval is then the error with everything else
   held: 0.0014 ppm against 0.0027 ppm for the BO₄ position of the ¹¹B
   example (Tutorial 6 §7). When the two disagree, quote the larger.
+- **Monte-Carlo errors can be far too small on a fit with held parameters,
+  with no warning.** Each trial refits every free parameter of the recipe
+  with the first pass of the fit alone. On the ¹¹B example, whose fit holds
+  seven parameters (six without effect, one on a bound), the line positions
+  did not move in 196 of 200 trials and the errors came out 2.7 to 116 times
+  below the covariance ones. With those seven fixed in the recipe the same
+  run agrees with the covariance (0.85 to 1.23 times it). Before
+  `autofit.monte_carlo_errors` on a recipe whose fit reports
+  `res.inert_params` or `res.at_bounds`, set `vary` to false on those
+  parameters, and do not quote a Monte-Carlo error that is well below the
+  covariance error. Measured on that one fit (Tutorial 6 §7).
 - **Monte-Carlo errors assume the model is right** and treat a structured
   residual as noise. For a degenerate parameter the Monte-Carlo σ is not a
   confidence interval.

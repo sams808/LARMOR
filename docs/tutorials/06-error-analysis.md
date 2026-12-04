@@ -356,7 +356,11 @@ covariance matrix cannot be inverted, and then **no** parameter of the fit
 gets an error — which is what this fit returned up to version 0.16.0. Since
 0.16.1 the fit looks for such parameters when the covariance does not come
 out, holds them, and fits again. They stay free in the recipe and carry no
-error: the data says nothing about them.
+error. "No effect" is a statement about small changes: made 1.5 to 5 times
+larger, each of the four found at the starting point does change the
+simulated spectrum. From where they are, the fit cannot refine them.
+<!-- measured v0.16.1, 2026-12-03: relative change of the model in the window when the value is multiplied by 1.5, 2, 3, 5 — s0.line_fwhm_ppm 0, 2.95e-3, …; s1.Cq_fwhm_MHz 5.85e-4, …; s1.eta_fwhm 0, 0, 9.0e-4, …; s1.line_fwhm_ppm 0, 0, 0, 5.68e-3 -->
+
 
 **One parameter finished on its bound.** With the four widths found at the
 starting point held, the second pass moved on to a lower residual (RMSD
@@ -388,9 +392,28 @@ every other parameter held where it is comes to 0.0013 ppm, against 0.0027
 with the others free to follow. The profile sits at the first value: so close
 to the minimum, the refit at each scan point leaves the other parameters
 almost where they were. On this fit the profile is a lower limit of the
-error and the covariance value is the one to quote. The Monte-Carlo
-estimate was not run for this tutorial.
+error and the covariance value is the one to quote.
 <!-- measured v0.16.1, 2026-12-03: marginal sqrt(C_ii) = 0.002654 and conditional 1/sqrt((C^-1)_ii) = 0.001312 for s2_pos, from the covariance of the fit above -->
+
+The Monte-Carlo run of §5 goes wrong on this fit, and gives no sign of it.
+With all 19 parameters of the recipe free, 200 trials return
+`-0.314081 ± 0.000191` for the BO₄ position: fourteen times below the
+covariance error, and below the error with everything else held, which a
+correct estimate cannot be. Counting the trials shows why: in 196 of the
+200 the position came back at the value it started from. Each trial refits
+with the first pass of the fit alone, and with the seven held parameters
+free again that pass does not move the line positions.
+<!-- measured v0.16.1, 2026-12-03: autofit.monte_carlo_errors(recipe, ppm, amp, window_ppm=(30, -30), n_trials=200, seed=0) on the fit above; a trial counts as not moved within 1e-6 of its start. Not moved: the three positions 197, 197 and 196 of 200; the three shift widths 82, 91 and 75 of 200. Monte-Carlo errors 2.7 to 116 times below the covariance ones -->
+
+Fix those seven in the recipe (the two closing lines of the fit name them)
+and run it again. The same 200 synthetic spectra now give
+`-0.313829 ± 0.002694`, the covariance error, and in none of them is the
+position left at its starting value. The twelve Monte-Carlo errors are then
+between 0.85 and 1.23 times the covariance ones. Until the trials do this
+themselves, fix the parameters a fit reports as held before a Monte-Carlo
+run, and read a Monte-Carlo error far below the covariance one as a sign
+that the trials did not move.
+<!-- measured v0.16.1, 2026-12-03: the same call with vary = false on the seven parameters the fit listed; noise level 3.086e4 in both runs; covariance error of the BO4 position in that fit 0.002711 -->
 
 ## 8. Constraints, bounds and populations
 
