@@ -67,7 +67,22 @@ pytest tests/test_qcpmg.py -q      # one file
 python -m pyflakes larmor tests    # the linter; must print nothing
 ```
 
-There is **no linter config** (no ruff/flake8/black/pre-commit) and **no CI**.
+There is **no linter config** (no ruff/flake8/black/pre-commit).
+
+**Continuous integration** (`.github/workflows/ci.yml`, since 0.16.1) runs on
+every push to master, on pull requests, and on any branch named `ci-*` (the
+way to try a change on the hosted machines before it reaches master). Three
+jobs: the suite on Windows, Linux and macOS with Python 3.11 and the versions
+of `packaging/ci-constraints.txt`, and on Linux with Python 3.10 and 3.12
+unpinned, each in four shards (`LARMOR_TEST_SHARD=k/n`, `tests/conftest.py`:
+whole test files, every n-th of the sorted list); `python -m larmor.distcheck
+--gui --quick` from source on the three platforms; and `packaging/build.bat`
+in a clean environment followed by the frozen exe's `--selftest` and
+`--distcheck --gui --quick`. The hosted machines have none of the instrument
+data: the real-data layer skips there and still has to run here before a
+release. `LARMOR_QT_FATAL_LOG=<file>` makes the suite record Qt's critical
+and fatal messages, which otherwise die with the interpreter. What its first
+runs found is entry 26 of section 8.
 pyflakes must report nothing: `tests/test_pyflakes_gate.py` runs it over both
 trees and fails on the first finding (the sixty cosmetic findings were curated
 once in 0.12.x, and two of them were real). Deliberate re-exports are declared
@@ -517,10 +532,12 @@ Ordered by how likely they are to mislead someone.
 24. **The distribution check runs each GUI group in a child process.** In one process, after the thirty GUI stages before it, the menu sweep's text-size switch died in `QApplication.setFont` (access violation), and deleting the main window a dialog stage had shown made Qt warn "shared QObject was deleted directly" and abort. Neither reproduces outside the harness: a realistic session (one window, the error tools opened and closed, every text size and four themes, twice), a shown main window deleted mid-session, and LARMOR's own exit through `app.main()` all go through cleanly. The cause inside the harness (dozens of closed windows kept alive in one process) is not pinned down; the isolation makes it irrelevant to the check, and a crash in a group is reported as that group's failure.
 25. **Known limitations the 0.16 audit measured and left**: window integration loses up to one grid step at each edge that cuts a line (−1.6 % of a line cut at 20 ppm; a fix would shift every windowed integral); `redor.GAMMA_MHZ_T` differs from the nuclide table (mrsimulator's) for ²⁰⁷Pb by 2.5 % and ³¹P by 0.1 % (published compilations disagree at that level for ²⁰⁷Pb; < 1 % on a distance); DFT-derived C_Q uses mrsimulator's quadrupole moments (²⁷Al 0.150 b, 2.3 % above Pyykkö 2018's 0.1466 b); `twod.fit_2d` with β free can stall when started far from the peaks (the code asks for δiso near the ridges first).
 
-Genuinely open work is in `docs/roadmap.md`. The largest structural item left
-is that there is no CI — so every "suite green" claim is one machine, one
-environment, with the real-data tests present. (The 6.7k-line `app.py`
-monolith was split in G5; see §11.)
+26. **What the first hosted runs found (0.16.1)**, none of it visible on the development machine: `staticct` returned sampling ripples as the eta = 0 horns, different ones on a different processor (the end bins of the histogram, where the singularities are, were never candidates); `multifit.fit_cofit` lacked the single fit's `diff_step` and `x_scale` and stopped on slopes (C_Q left at its start value at RMSD 0.106), so whether the two-field test converged depended on the processor; `seriesmode.proc_number` did not read a Windows path on POSIX; the import manifest's resource order was the platform's; and six tests assumed Windows shortcuts or case-insensitive paths, compared a float with `==`, or depended on a process pool or a covariance an earlier test or the processor's rounding left behind. One crash was seen once and not again: "Fatal Python error: Aborted" on the Windows runner during garbage collection in `test_series_mode_ui`, a fit thread running; `LARMOR_QT_FATAL_LOG` is there for the next occurrence. `twod.fit_2d` has the same missing solver settings as the multi-dataset fit had and was left alone: changing it moves the Tutorial 5 numbers.
+
+Genuinely open work is in `docs/roadmap.md`. A "suite green" claim now has two
+halves: the hosted runs (clean machines, three platforms, no instrument data)
+and the development machine (one environment, the real-data tests present).
+(The 6.7k-line `app.py` monolith was split in G5; see §11.)
 
 ---
 

@@ -180,8 +180,13 @@ The desktop app is the primary interface and where all development happens.
 About 70k lines of Python, of which the fitting core is Qt-free and usable as a
 library. Known gaps are tracked in [docs/roadmap.md](docs/roadmap.md). The
 Windows builds come from `packaging/build.bat` (PyInstaller + Inno Setup) and
-are not code-signed; there is no CI yet. A FastAPI web variant exists in the
-tree (`larmor app`) but is unmaintained and is not part of the Windows build.
+are not code-signed. Every push runs the test suite on Windows, Linux and
+macOS (Python 3.10 to 3.12), the distribution check from source on the three
+platforms and the Windows build with its own self-checks
+([.github/workflows/ci.yml](.github/workflows/ci.yml)); the published-value
+tests that need instrument data run on the development machine only. A
+FastAPI web variant exists in the tree (`larmor app`) but is unmaintained and
+is not part of the Windows build.
 
 Anyone modifying the code should start with
 [docs/development-notes.md](docs/development-notes.md): the conventions the

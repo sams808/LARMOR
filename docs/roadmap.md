@@ -13,7 +13,6 @@ The weak points are engineering and onboarding. The main window is a facade over
 
 ## Next
 
-- Put continuous integration in place, so the test suite runs on every push in a clean environment (the main-window split it was waiting on is done).
 - Build the Windows installer from the existing PyInstaller spec, verify it end to end on a machine without a development setup, and publish it as a release.
 - Bring the documentation up to the app: example datasets beyond the single glass — a composition series and a relaxation set — so that every tutorial can be run from the repository alone.
 - A peak-pick assignment table: pickable, labelable peaks (AlIV / AlV / AlVI and the like) that export and double as fit starting points.
