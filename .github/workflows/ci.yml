@@ -10,6 +10,8 @@ name: ci
 #   build-windows  packaging\build.bat in a clean environment (PyInstaller + Inno Setup + zip), then the frozen
 #                  LARMOR.exe checks itself (--selftest, --distcheck --gui --quick); the installer and the zip are
 #                  kept as artifacts
+#   all-checks     "all checks pass": succeeds only when every job above succeeded; the one check that branch
+#                  protection of master requires, so the matrix can change without touching the protection rule
 # No instrument data is in the repository: the published-value acceptance tests that need it skip here, and the
 # test summary says so ("real-data layer: INCOMPLETE"). A green run here proves the code installs and passes on a
 # clean machine; the real-data layer still runs on the development machine before a release.
@@ -160,3 +162,18 @@ jobs:
             dist/LARMOR-${{ steps.v.outputs.version }}-setup.exe
             dist/LARMOR-${{ steps.v.outputs.version }}-win64.zip
           if-no-files-found: error
+
+  all-checks:
+    name: all checks pass
+    if: always()
+    needs: [tests, distcheck, build-windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job above succeeded
+        shell: bash
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "job results: $RESULTS"
+          for r in $RESULTS; do [ "$r" = success ] || { echo "not all jobs succeeded"; exit 1; }; done
