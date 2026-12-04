@@ -1,2 +1,5 @@
+# Text files are stored with LF line endings whatever the contributor's platform
+* text=auto
+
 # Bruker example data ships byte-identical -- never newline-convert it
 examples/pCABS2-4/** -text
