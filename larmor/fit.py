@@ -570,6 +570,7 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
         _retry_kws = {} if _ds is None else {"epsfcn": _ds ** 2}
         best = result
         held_bounds = list(at_bounds_internal)
+        best_held: list[str] = []
         held_inert: list[str] = []
         # One round was the whole rescue until 0.16.1. A round that returns no
         # covariance but a lower residual has moved to a new point, where other
@@ -616,7 +617,21 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
             if _stop["hit"]:
                 break
             if retry.errorbars:
-                best = retry
+                best, best_held = retry, list(held_bounds)
+                # the covariance pass is itself an optimisation and may end
+                # with a parameter on a bound: its error, and its
+                # correlations with the others, were then computed with it
+                # free at a one-sided minimum. Hold it and take the
+                # covariance again from there (next round). Measured on the
+                # shipped 11B example (0.17): the pass walked s0.eta_fwhm to
+                # its bound 1, where it came out +-10.1 with correlations of
+                # 0.96 inflating the errors of its site.
+                if not [n for n in _at_bounds(retry) if n not in held_bounds]:
+                    break
+                continue
+            # a round after one that returned errors only replaces it with
+            # errors of its own
+            if best.errorbars:
                 break
             # an aborted pass (a Stop through iter_cb) carries no chisqr
             rc, bc = getattr(retry, "chisqr", None), getattr(best, "chisqr", None)
@@ -626,9 +641,9 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
             best = retry
         if best.errorbars and not _stop["hit"]:
             result = best
-            # the covariance pass is itself an optimisation and may end on a
-            # bound: report those as well as the ones it was started with
-            at_bounds_internal = list(dict.fromkeys(held_bounds + _at_bounds(best)))
+            # held for the pass that gave the errors, and any it left on a
+            # bound after the last round
+            at_bounds_internal = list(dict.fromkeys(best_held + _at_bounds(best)))
             inert_internal = list(dict.fromkeys(inert_internal + held_inert))
         # otherwise no covariance came out: the first pass stands, as before,
         # and nothing was held for an error estimate that does not exist

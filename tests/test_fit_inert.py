@@ -181,6 +181,35 @@ def test_a_round_without_errors_but_a_lower_residual_is_diagnosed_again(monkeypa
     assert r.sites[0].params["b"].stderr is not None
 
 
+def test_a_covariance_pass_that_ends_on_a_bound_is_taken_again_with_it_held(monkeypatch):
+    """Round 1 returns errors but leaves c on its lower bound (as the 11B
+    example did with an eta width): its error was computed with c free at a
+    one-sided minimum, so round 2 must run with c held, and the errors
+    reported are round 2's."""
+    monkeypatch.setattr(fitmod, "HOLD_INERT_IN_FIRST_PASS", False)
+    real = fitmod.lmfit.minimize
+    seen = []
+
+    def spy(fcn, params, **k):
+        free = sorted(n for n, q in params.items() if q.vary)
+        out = real(fcn, params, **k)
+        seen.append((k.get("method"), free))
+        if k.get("method") == "leastsq" and sum(m == "leastsq" for m, _ in seen) == 1:
+            assert out.errorbars
+            out.params["s0_c"].value = 0.1          # its lower bound
+        return out
+
+    monkeypatch.setattr(fitmod.lmfit, "minimize", spy)
+    r, x, y = _unused_parameter_case()
+    res = fitmod.fit(r, x, y, window_ppm=WINDOW)
+    assert [m for m, _ in seen] == ["least_squares", "leastsq", "leastsq"]
+    assert seen[2][1] == ["s0_amp", "s0_b"]              # c held in round 2
+    assert res.at_bounds == ["s0.c"] and res.inert_params == ["s0.d"]
+    assert res.lmfit_result is not None and res.lmfit_result.errorbars
+    assert "s0_c" not in res.lmfit_result.var_names      # its error is not reported
+    assert r.sites[0].params["b"].stderr is not None
+
+
 def test_rounds_stop_when_the_residual_does_not_go_down(monkeypatch):
     """No errors and no progress: one round, and the first pass stands with
     nothing reported as held (there is no error estimate to qualify)."""
