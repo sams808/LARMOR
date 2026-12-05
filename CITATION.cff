@@ -16,6 +16,9 @@ authors:
     affiliation: >-
       Nuclear, Optical, Magnetic, and Electronic Materials Laboratory (NOME),
       School of Mechanical and Materials Engineering, Washington State University
+  - family-names: McCloy
+    given-names: John S.
+    affiliation: Washington State University
 version: 0.16.1
 date-released: "2026-12-04"
 license: MIT

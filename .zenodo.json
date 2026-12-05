@@ -1,0 +1,63 @@
+{
+  "title": "LARMOR: Lineshape Analysis and Refinement for Magnetic-resonance Of solids",
+  "upload_type": "software",
+  "description": "<p>A desktop application for fitting solid-state NMR spectra, written as an open successor to dmfit. It reports an uncertainty on every fitted number and saves each fit as a plain-text recipe that references the data by path and hash, so a fit can be re-run and checked later. Lineshapes are computed with mrsimulator; please cite dmfit and mrsimulator alongside LARMOR.</p>",
+  "creators": [
+    {
+      "name": "Soudani, Sami",
+      "orcid": "0009-0001-9301-2566",
+      "affiliation": "Nuclear, Optical, Magnetic, and Electronic Materials Laboratory (NOME), School of Mechanical and Materials Engineering, Washington State University"
+    },
+    {
+      "name": "McCloy, John S.",
+      "affiliation": "Nuclear, Optical, Magnetic, and Electronic Materials Laboratory (NOME), School of Mechanical and Materials Engineering, Washington State University"
+    }
+  ],
+  "contributors": [
+    {
+      "name": "Bussey, John",
+      "affiliation": "Washington State University",
+      "orcid": "0000-0002-3760-5914",
+      "type": "ProjectMember"
+    },
+    {
+      "name": "Washington State University",
+      "type": "HostingInstitution"
+    },
+    {
+      "name": "U.S. Department of Energy",
+      "type": "Sponsor"
+    }
+  ],
+  "license": "MIT",
+  "access_right": "open",
+  "keywords": [
+    "solid-state NMR",
+    "lineshape fitting",
+    "quadrupolar nuclei",
+    "Czjzek distribution",
+    "MQMAS",
+    "glass"
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "https://github.com/sams808/LARMOR",
+      "relation": "isSupplementTo",
+      "resource_type": "software",
+      "scheme": "url"
+    },
+    {
+      "identifier": "10.1002/mrc.984",
+      "relation": "references",
+      "resource_type": "publication-article",
+      "scheme": "doi"
+    },
+    {
+      "identifier": "10.1063/5.0237608",
+      "relation": "requires",
+      "resource_type": "publication-article",
+      "scheme": "doi"
+    }
+  ],
+  "notes": "Developed in the Nuclear, Optical, Magnetic, and Electronic Materials Laboratory (NOME) of Prof. John S. McCloy, School of Mechanical and Materials Engineering, Washington State University, with support from the U.S. Department of Energy (DOE). Funding was provided by the U.S. Department of Energy (DOE) under contracts 89304022CEM000015 and 89303925CEM000059."
+}

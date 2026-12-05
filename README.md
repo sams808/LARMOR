@@ -219,7 +219,7 @@ If LARMOR produced a number or a figure in published work, cite the version
 that produced it — every recipe records it under `software`, and Help ▸ About
 shows it:
 
-> Soudani, S. *LARMOR: Lineshape Analysis and Refinement for
+> Soudani, S.; McCloy, J. S. *LARMOR: Lineshape Analysis and Refinement for
 > Magnetic-resonance Of solids*, version 0.16.1; Washington State University,
 > 2026. doi:[10.5281/zenodo.24838030](https://doi.org/10.5281/zenodo.24838030)
 
@@ -256,3 +256,5 @@ LARMOR is developed by Sami Soudani in the Nuclear, Optical, Magnetic, and
 Electronic Materials Laboratory (NOME) of Prof. John McCloy, School of
 Mechanical and Materials Engineering, Washington State University, with
 support from the U.S. Department of Energy (DOE).
+Contributor: John Bussey (Washington State University).
+Funding was provided by the U.S. Department of Energy (DOE) under contracts 89304022CEM000015 and 89303925CEM000059.

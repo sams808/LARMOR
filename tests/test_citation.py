@@ -1,6 +1,8 @@
-"""CITATION.cff is what GitHub's "Cite this repository" button and the
-Zenodo archive read: it must name the version that pyproject.toml ships, and
-no .zenodo.json may sit beside it (Zenodo would then ignore CITATION.cff).
+"""CITATION.cff is what GitHub's "Cite this repository" button reads: it must
+name the version that pyproject.toml ships.  The Zenodo archive reads
+.zenodo.json instead when that file exists (it carries contributor roles,
+which CITATION.cff cannot express), so the two must name the same title,
+licence and authors, in the same order, with the same ORCIDs.
 Also here: `larmor fit` fits the spectrum the recipe describes, processing
 included -- the property a cited fit is reproduced by."""
 import json
@@ -28,8 +30,40 @@ def test_citation_file_names_the_shipped_version():
     assert f"version {version};" in (ROOT / "README.md").read_text(encoding="utf-8")
 
 
-def test_one_metadata_file_only():
-    assert not (ROOT / ".zenodo.json").exists()
+def _cff_authors(cff: str) -> list[tuple[str, str]]:
+    """(name as "Family, Given", ORCID id or "") of each entry under `authors:`."""
+    block = re.search(r"^authors:\r?\n((?:[ \t]+.*\r?\n|\r?\n)+)", cff, re.M)
+    assert block, "authors"
+    out = []
+    for entry in re.split(r"^[ \t]*-[ \t]+", block.group(1), flags=re.M)[1:]:
+        fam = re.search(r'family-names:[ \t]*"?([^"\r\n]+?)"?[ \t]*$', entry, re.M)
+        giv = re.search(r'given-names:[ \t]*"?([^"\r\n]+?)"?[ \t]*$', entry, re.M)
+        orc = re.search(r"orcid:[ \t]*\"?(?:https://orcid\.org/)?([0-9X-]+)", entry)
+        assert fam and giv, entry
+        out.append((f"{fam.group(1)}, {giv.group(1)}", orc.group(1) if orc else ""))
+    return out
+
+
+def test_zenodo_metadata_agrees_with_the_citation_file():
+    zpath = ROOT / ".zenodo.json"
+    if not zpath.exists():
+        pytest.skip("no .zenodo.json: Zenodo reads CITATION.cff")
+    z = json.loads(zpath.read_text(encoding="utf-8"))
+    cff = (ROOT / "CITATION.cff").read_text(encoding="utf-8")
+    assert z["title"] == _field(cff, "title")
+    assert z["license"] == _field(cff, "license")
+    # the version comes from the GitHub release on Zenodo; a stale one here would override it
+    assert "version" not in z
+    zen = [(c["name"], c.get("orcid", "")) for c in z["creators"]]
+    assert zen == _cff_authors(cff)
+
+
+def test_cff_author_parser_reads_a_known_block():
+    """The parser above, on a block written out by hand."""
+    cff = ("title: T\nauthors:\n  - family-names: A\n    given-names: B\n"
+           '    orcid: "https://orcid.org/0000-0001-2345-678X"\n'
+           "  - family-names: C\n    given-names: D E.\n    affiliation: >-\n      X\nversion: 1\n")
+    assert _cff_authors(cff) == [("A, B", "0000-0001-2345-678X"), ("C, D E.", "")]
 
 
 def test_cli_fit_replays_the_recipes_processing(tmp_path, monkeypatch):
