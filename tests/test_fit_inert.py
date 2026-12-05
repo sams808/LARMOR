@@ -3,7 +3,9 @@
 Such a parameter has a zero Jacobian column, so the covariance is singular
 and no parameter of the fit gets an error. The covariance pass holds it,
 names it, and tries again -- up to fit.COVARIANCE_ROUNDS times when a round
-ends on a lower residual without errors.
+ends on a lower residual without errors. When the covariance pass ends lower
+than the first pass, the first pass starts again from there, up to
+fit.CONVERGENCE_RESTARTS times.
 """
 import os
 
@@ -157,6 +159,7 @@ def test_a_round_without_errors_but_a_lower_residual_is_diagnosed_again(monkeypa
     residual and a width on its bound: round 2 must start from there with
     that width held as well, and report both."""
     monkeypatch.setattr(fitmod, "HOLD_INERT_IN_FIRST_PASS", False)
+    monkeypatch.setattr(fitmod, "CONVERGENCE_RESTARTS", 0)   # the rounds alone
     real = fitmod.lmfit.minimize
     seen = []
 
@@ -187,6 +190,7 @@ def test_a_covariance_pass_that_ends_on_a_bound_is_taken_again_with_it_held(monk
     one-sided minimum, so round 2 must run with c held, and the errors
     reported are round 2's."""
     monkeypatch.setattr(fitmod, "HOLD_INERT_IN_FIRST_PASS", False)
+    monkeypatch.setattr(fitmod, "CONVERGENCE_RESTARTS", 0)   # the rounds alone
     real = fitmod.lmfit.minimize
     seen = []
 
@@ -214,6 +218,7 @@ def test_rounds_stop_when_the_residual_does_not_go_down(monkeypatch):
     """No errors and no progress: one round, and the first pass stands with
     nothing reported as held (there is no error estimate to qualify)."""
     monkeypatch.setattr(fitmod, "HOLD_INERT_IN_FIRST_PASS", False)
+    monkeypatch.setattr(fitmod, "CONVERGENCE_RESTARTS", 0)   # the rounds alone
     real = fitmod.lmfit.minimize
     methods = []
 
@@ -236,6 +241,7 @@ def test_rounds_stop_when_the_residual_does_not_go_down(monkeypatch):
 def test_rounds_are_bounded(monkeypatch):
 
     monkeypatch.setattr(fitmod, "HOLD_INERT_IN_FIRST_PASS", False)
+    monkeypatch.setattr(fitmod, "CONVERGENCE_RESTARTS", 0)   # the rounds alone
     real = fitmod.lmfit.minimize
     methods = []
 
@@ -254,3 +260,84 @@ def test_rounds_are_bounded(monkeypatch):
     r, x, y = _unused_parameter_case()
     fitmod.fit(r, x, y, window_ppm=WINDOW)
     assert methods == ["least_squares"] + ["leastsq"] * fitmod.COVARIANCE_ROUNDS
+
+
+def test_a_lower_point_found_by_the_covariance_pass_restarts_the_first_pass(monkeypatch):
+    """Round 1 (Levenberg-Marquardt) is made to end lower than the first pass,
+    with c moved onto its bound: the first pass must run again from that
+    point with the user's free parameters free (c included), and the fit
+    must report that pass, not the covariance round."""
+    monkeypatch.setattr(fitmod, "HOLD_INERT_IN_FIRST_PASS", False)
+    real = fitmod.lmfit.minimize
+    seen = []
+
+    def spy(fcn, params, **k):
+        free = sorted(n for n, q in params.items() if q.vary)
+        start_c = params["s0_c"].value
+        out = real(fcn, params, **k)
+        seen.append((k.get("method"), free, start_c))
+        if k.get("method") == "leastsq" and sum(m == "leastsq" for m, _, _ in seen) == 1:
+            out.errorbars = False
+            out.chisqr = 0.5 * out.chisqr
+            out.params["s0_c"].value = 0.1          # its lower bound
+        return out
+
+    monkeypatch.setattr(fitmod.lmfit, "minimize", spy)
+    r, x, y = _unused_parameter_case()
+    res = fitmod.fit(r, x, y, window_ppm=WINDOW)
+    methods = [m for m, _, _ in seen]
+    # the covariance rounds finish first (round 2 holds c), then the restart
+    assert methods[:3] == ["least_squares", "leastsq", "leastsq"]
+    assert methods.count("least_squares") >= 2
+    restart = seen[methods.index("least_squares", 1)]
+    assert restart[2] == pytest.approx(0.1)              # started where round 1 ended
+    assert "s0_c" in restart[1]                          # c free again, not held
+    # the restarted pass leaves the bound and finds the truth again
+    p = r.sites[0].params
+    assert p["c"].value == pytest.approx(6.0, abs=0.01) and res.at_bounds == []
+    assert p["b"].value == pytest.approx(10.0, abs=0.01)
+
+
+def test_restarts_are_bounded(monkeypatch):
+    """A covariance pass that always claims a lower point: the first pass
+    starts again CONVERGENCE_RESTARTS times, then the fit ends."""
+    monkeypatch.setattr(fitmod, "HOLD_INERT_IN_FIRST_PASS", False)
+    real = fitmod.lmfit.minimize
+    methods = []
+
+    def spy(fcn, params, **k):
+        out = real(fcn, params, **k)
+        methods.append(k.get("method"))
+        if k.get("method") == "leastsq":
+            out.errorbars = False
+            out.chisqr = 0.5 * out.chisqr
+        return out
+
+    monkeypatch.setattr(fitmod.lmfit, "minimize", spy)
+    r, x, y = _unused_parameter_case()
+    fitmod.fit(r, x, y, window_ppm=WINDOW)
+    assert methods.count("least_squares") == 1 + fitmod.CONVERGENCE_RESTARTS
+
+
+@pytest.mark.slow
+def test_the_11b_example_fit_is_a_fixed_point():
+    """Independent of how the fit gets there: fitting the fitted recipe again,
+    from its own result, must not find a lower residual. On 0.17 before the
+    restart it did (RMSD 0.003502 -> 0.003151, chi2 -24 %), which made the
+    chi2 profiles of this fit jagged."""
+    import copy
+    from pathlib import Path
+
+    from larmor import loader
+
+    root = Path(__file__).resolve().parents[1]
+    src = root / "examples" / "pCABS2-4_11B.recipe.json"
+    if not src.exists():
+        pytest.skip("example recipe not present")
+    ppm, amp, rec, _meta, _w = loader.load_any(str(src))
+    r = Recipe.from_dict(copy.deepcopy(rec))
+    first = fitmod.fit(r, ppm, amp, window_ppm=(30, -30))
+    again = fitmod.fit(r, ppm, amp, window_ppm=(30, -30))
+    c1, c2 = first.lmfit_result.chisqr, again.lmfit_result.chisqr
+    assert c2 >= (1 - 1e-4) * c1
+    assert again.rmsd == pytest.approx(first.rmsd, rel=1e-4)

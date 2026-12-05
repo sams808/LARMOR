@@ -209,6 +209,10 @@ INERT_NOTE_PREFIX = "parameters with no effect on the model"
 #: how many times the covariance pass may hold what it found and try again
 COVARIANCE_ROUNDS = 3
 
+#: how many times the first pass may be started again from a lower point
+#: the covariance pass found (see fit())
+CONVERGENCE_RESTARTS = 2
+
 #: hold free parameters without effect (see _inert_parameters) in the first
 #: pass too, not only for the error estimate. False restores 0.16.1.
 HOLD_INERT_IN_FIRST_PASS = True
@@ -469,7 +473,25 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
                 pass
         return iter_cb(p, it, resid, *a, **k) if iter_cb is not None else None
 
-    with warnings.catch_warnings():
+    _ds = diff_step_for(recipe)
+    _step_kws = {} if _ds is None else {"diff_step": _ds}
+    _cb = (_main_cb if (frame_cb or iter_cb or cancel_registered())
+           else None)
+
+    def _first_pass(start: lmfit.Parameters):
+        """least_squares from `start` (copied, never modified); returns the
+        result and the free parameters held because the model ignores them."""
+        p = start.copy()
+        with warnings.catch_warnings():
+            res, held = _first_pass_quiet(p)
+        if _stop["hit"] and _stop["last_good"]:
+            # back to the last point that was fully evaluated (see _stop above)
+            for name, val in _stop["last_good"].items():
+                res.params[name].value = val
+            res.params.update_constraints()
+        return res, held
+
+    def _first_pass_quiet(params):
         # lmfit computes a covariance-based stderr for every free parameter
         # INSIDE minimize() itself, unconditionally -- with several
         # correlated/near-degenerate parameters (routine for overlapping
@@ -490,10 +512,6 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
         warnings.filterwarnings("ignore",
                                 message="invalid value encountered in scalar divide",
                                 category=RuntimeWarning)
-        _ds = diff_step_for(recipe)
-        _step_kws = {} if _ds is None else {"diff_step": _ds}
-        _cb = (_main_cb if (frame_cb or iter_cb or cancel_registered())
-               else None)
         # A free parameter the model does not respond to stalls the first
         # pass as well as the error estimate: measured on the shipped 11B
         # example (0.16.1), the Monte-Carlo refits, which are this pass alone,
@@ -528,11 +546,9 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
                                         iter_cb=_cb, **_step_kws, **_tol_kws(tol),
                                         **_scale_kws())
             pre_inert = list(still)
-    if _stop["hit"] and _stop["last_good"]:
-        # back to the last point that was fully evaluated (see _stop above)
-        for name, val in _stop["last_good"].items():
-            result.params[name].value = val
-        result.params.update_constraints()
+        return result, pre_inert
+
+    result, pre_inert = _first_pass(params)
 
     def _at_bounds(res) -> list[str]:
         names = []
@@ -545,108 +561,139 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
                 names.append(n)
         return names
 
-    at_bounds_internal = _at_bounds(result)
-    # held in the first pass: they were not fitted, whatever the error pass does
-    inert_internal: list[str] = list(pre_inert)
-    # an interrupted fit gets no error-bar rescue: the retry is a whole
-    # second optimisation, and the point it would start from is the one the
-    # user just stopped at
-    if compute_errorbars and not result.errorbars and not _stop["hit"]:
-        # covariance didn't come out of least_squares; Levenberg-Marquardt from
-        # the solution usually recovers it
-        amp_names = [_lmfit_name(i, s, "amplitude")
-                     for i, s in enumerate(recipe.sites)]
-        # MINPACK probes its Jacobian with a relative step of sqrt(epsfcn) --
-        # lmfit's default 1e-10 is a 1e-5 step, pure grid noise on a
-        # kernel-simulated model (the reason the primary pass uses
-        # SIMULATED_DIFF_STEP). Measured on the 27Al example, czjzek_corr
-        # with five linked sidebands: the rescue dithered the amplitude by
-        # +-35 (1.2e-5 relative) for 22 000 evaluations (maxfev) -- ten
-        # minutes after the actual fit had converged in seconds. The same
-        # step as the primary pass (epsfcn = diff_step^2) lets it converge.
-        # ... and the SAME completion tolerances as the primary pass: MINPACK's
-        # own 1e-7 is unreachable on a grid-quantised residual, so it too ran
-        # to maxfev (270 s on the same case after the step fix alone).
-        _retry_kws = {} if _ds is None else {"epsfcn": _ds ** 2}
-        best = result
-        held_bounds = list(at_bounds_internal)
-        best_held: list[str] = []
-        held_inert: list[str] = []
-        # One round was the whole rescue until 0.16.1. A round that returns no
-        # covariance but a lower residual has moved to a new point, where other
-        # parameters may sit on a bound or have stopped mattering: diagnose
-        # again from there, COVARIANCE_ROUNDS times at most. Measured on the
-        # shipped 11B example: round 1 holds four widths below the resolution
-        # of the simulation and walks to a lower residual with an asymmetry
-        # parameter on its bound; round 2 holds that too and returns the errors.
-        for _round in range(COVARIANCE_ROUNDS):
-            retry_params = best.params.copy()
-            # parameters pinned at a bound have a one-sided derivative that
-            # breaks the covariance -- hold them and report errors conditional
-            # on that
-            for n in _at_bounds(best):
-                if n not in held_bounds:
-                    held_bounds.append(n)
-            for n in held_bounds:
-                retry_params[n].vary = False
-            # a site whose amplitude collapsed to ~zero leaves its remaining
-            # parameters without any influence on the residual: pin the whole
-            # site for the covariance pass
-            amp_scale = max((abs(retry_params[n].value) for n in amp_names),
-                            default=1.0)
-            for i, site in enumerate(recipe.sites):
-                if abs(retry_params[amp_names[i]].value) <= 1e-6 * amp_scale:
-                    for pname in site.params:
-                        retry_params[_lmfit_name(i, site, pname)].vary = False
-            # a free parameter the model does not respond to at the solver's
-            # own step has a zero Jacobian column: the covariance is singular
-            # and NO parameter gets an error. Hold those too, and say which
-            # (see _inert_parameters).
-            for n in held_inert:
-                retry_params[n].vary = False
-            new_inert = _inert_parameters(residual, retry_params, _ds)
-            if _stop["hit"]:
-                break
-            for n in new_inert:
-                retry_params[n].vary = False
-                held_inert.append(n)
-            if not any(p.vary for p in retry_params.values()):
-                break
-            retry = lmfit.minimize(residual, retry_params, method="leastsq",
-                                   iter_cb=iter_cb, **_retry_kws, **_tol_kws(tol))
-            if _stop["hit"]:
-                break
-            if retry.errorbars:
-                best, best_held = retry, list(held_bounds)
-                # the covariance pass is itself an optimisation and may end
-                # with a parameter on a bound: its error, and its
-                # correlations with the others, were then computed with it
-                # free at a one-sided minimum. Hold it and take the
-                # covariance again from there (next round). Measured on the
-                # shipped 11B example (0.17): the pass walked s0.eta_fwhm to
-                # its bound 1, where it came out +-10.1 with correlations of
-                # 0.96 inflating the errors of its site.
-                if not [n for n in _at_bounds(retry) if n not in held_bounds]:
+    # The covariance pass (Levenberg-Marquardt) is itself an optimisation.
+    # When it ends lower than the first pass, the first pass had not
+    # converged, and LM's bound transformation (zero gradient at a bound)
+    # cannot be trusted to finish the job: a parameter it walks onto a bound
+    # stays there. Measured on the shipped 11B example (0.17, 2953b3b): the
+    # pass lowered chi2 by 6.2 % and left s0.eta and s0.eta_fwhm on their
+    # bounds; least_squares started again from that point went down to
+    # RMSD 0.003151 from 0.003502, and the chi2 profiles of the fit were
+    # jagged because some profile refits escaped to that lower point and
+    # others did not. So start the first pass again from the lowest point,
+    # with the user's free parameters free again, and take the errors
+    # there; CONVERGENCE_RESTARTS times at most. "Lower" is the round
+    # loop's own test below: chi2 down by more than 1 part in 1e6.
+    for _restart in range(CONVERGENCE_RESTARTS + 1):
+        first_chisqr = getattr(result, "chisqr", None)
+        lowest = None
+        at_bounds_internal = _at_bounds(result)
+        # held in the first pass: they were not fitted, whatever the error pass does
+        inert_internal: list[str] = list(pre_inert)
+        # an interrupted fit gets no error-bar rescue: the retry is a whole
+        # second optimisation, and the point it would start from is the one the
+        # user just stopped at
+        if compute_errorbars and not result.errorbars and not _stop["hit"]:
+            # covariance didn't come out of least_squares; Levenberg-Marquardt from
+            # the solution usually recovers it
+            amp_names = [_lmfit_name(i, s, "amplitude")
+                         for i, s in enumerate(recipe.sites)]
+            # MINPACK probes its Jacobian with a relative step of sqrt(epsfcn) --
+            # lmfit's default 1e-10 is a 1e-5 step, pure grid noise on a
+            # kernel-simulated model (the reason the primary pass uses
+            # SIMULATED_DIFF_STEP). Measured on the 27Al example, czjzek_corr
+            # with five linked sidebands: the rescue dithered the amplitude by
+            # +-35 (1.2e-5 relative) for 22 000 evaluations (maxfev) -- ten
+            # minutes after the actual fit had converged in seconds. The same
+            # step as the primary pass (epsfcn = diff_step^2) lets it converge.
+            # ... and the SAME completion tolerances as the primary pass: MINPACK's
+            # own 1e-7 is unreachable on a grid-quantised residual, so it too ran
+            # to maxfev (270 s on the same case after the step fix alone).
+            _retry_kws = {} if _ds is None else {"epsfcn": _ds ** 2}
+            best = result
+            held_bounds = list(at_bounds_internal)
+            best_held: list[str] = []
+            held_inert: list[str] = []
+            # One round was the whole rescue until 0.16.1. A round that returns no
+            # covariance but a lower residual has moved to a new point, where other
+            # parameters may sit on a bound or have stopped mattering: diagnose
+            # again from there, COVARIANCE_ROUNDS times at most. Measured on the
+            # shipped 11B example: round 1 holds four widths below the resolution
+            # of the simulation and walks to a lower residual with an asymmetry
+            # parameter on its bound; round 2 holds that too and returns the errors.
+            for _round in range(COVARIANCE_ROUNDS):
+                retry_params = best.params.copy()
+                # parameters pinned at a bound have a one-sided derivative that
+                # breaks the covariance -- hold them and report errors conditional
+                # on that
+                for n in _at_bounds(best):
+                    if n not in held_bounds:
+                        held_bounds.append(n)
+                for n in held_bounds:
+                    retry_params[n].vary = False
+                # a site whose amplitude collapsed to ~zero leaves its remaining
+                # parameters without any influence on the residual: pin the whole
+                # site for the covariance pass
+                amp_scale = max((abs(retry_params[n].value) for n in amp_names),
+                                default=1.0)
+                for i, site in enumerate(recipe.sites):
+                    if abs(retry_params[amp_names[i]].value) <= 1e-6 * amp_scale:
+                        for pname in site.params:
+                            retry_params[_lmfit_name(i, site, pname)].vary = False
+                # a free parameter the model does not respond to at the solver's
+                # own step has a zero Jacobian column: the covariance is singular
+                # and NO parameter gets an error. Hold those too, and say which
+                # (see _inert_parameters).
+                for n in held_inert:
+                    retry_params[n].vary = False
+                new_inert = _inert_parameters(residual, retry_params, _ds)
+                if _stop["hit"]:
                     break
-                continue
-            # a round after one that returned errors only replaces it with
-            # errors of its own
-            if best.errorbars:
-                break
-            # an aborted pass (a Stop through iter_cb) carries no chisqr
-            rc, bc = getattr(retry, "chisqr", None), getattr(best, "chisqr", None)
-            if (getattr(retry, "aborted", False) or rc is None or bc is None
-                    or not (rc < (1.0 - 1e-6) * bc)):
-                break
-            best = retry
-        if best.errorbars and not _stop["hit"]:
-            result = best
-            # held for the pass that gave the errors, and any it left on a
-            # bound after the last round
-            at_bounds_internal = list(dict.fromkeys(best_held + _at_bounds(best)))
-            inert_internal = list(dict.fromkeys(inert_internal + held_inert))
-        # otherwise no covariance came out: the first pass stands, as before,
-        # and nothing was held for an error estimate that does not exist
+                for n in new_inert:
+                    retry_params[n].vary = False
+                    held_inert.append(n)
+                if not any(p.vary for p in retry_params.values()):
+                    break
+                retry = lmfit.minimize(residual, retry_params, method="leastsq",
+                                       iter_cb=iter_cb, **_retry_kws, **_tol_kws(tol))
+                if _stop["hit"]:
+                    break
+                rc = getattr(retry, "chisqr", None)
+                if (not getattr(retry, "aborted", False) and rc is not None
+                        and (lowest is None or rc < lowest.chisqr)):
+                    lowest = retry
+                if retry.errorbars:
+                    best, best_held = retry, list(held_bounds)
+                    # the covariance pass is itself an optimisation and may end
+                    # with a parameter on a bound: its error, and its
+                    # correlations with the others, were then computed with it
+                    # free at a one-sided minimum. Hold it and take the
+                    # covariance again from there (next round). Measured on the
+                    # shipped 11B example (0.17): the pass walked s0.eta_fwhm to
+                    # its bound 1, where it came out +-10.1 with correlations of
+                    # 0.96 inflating the errors of its site.
+                    if not [n for n in _at_bounds(retry) if n not in held_bounds]:
+                        break
+                    continue
+                # a round after one that returned errors only replaces it with
+                # errors of its own
+                if best.errorbars:
+                    break
+                # an aborted pass (a Stop through iter_cb) carries no chisqr
+                rc, bc = getattr(retry, "chisqr", None), getattr(best, "chisqr", None)
+                if (getattr(retry, "aborted", False) or rc is None or bc is None
+                        or not (rc < (1.0 - 1e-6) * bc)):
+                    break
+                best = retry
+            if best.errorbars and not _stop["hit"]:
+                result = best
+                # held for the pass that gave the errors, and any it left on a
+                # bound after the last round
+                at_bounds_internal = list(dict.fromkeys(best_held + _at_bounds(best)))
+                inert_internal = list(dict.fromkeys(inert_internal + held_inert))
+            # otherwise no covariance came out: the first pass stands, as before,
+            # and nothing was held for an error estimate that does not exist
+        if (lowest is not None and first_chisqr is not None and not _stop["hit"]
+                and _restart < CONVERGENCE_RESTARTS
+                and lowest.chisqr < (1.0 - 1e-6) * first_chisqr):
+            restart_from = params.copy()
+            for n, q in lowest.params.items():
+                if not restart_from[n].expr:
+                    restart_from[n].value = q.value
+            restart_from.update_constraints()
+            result, pre_inert = _first_pass(restart_from)
+            continue
+        break
     _apply_params(recipe, result.params)
 
     # user-facing names, e.g. "s0.sigma_Cq_MHz"
