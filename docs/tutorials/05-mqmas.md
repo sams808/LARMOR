@@ -130,16 +130,27 @@ with the 1D, quantify from `3616`, not from the map (§10).
    contours are drawn over the data in the colours of the table; toggle
    `contours` between positive and both to see the residual sign.
 
-No fitted values are quoted here: the 2D fit was not re-run for this
-tutorial. Two references exist for comparison. Tutorial 1's 1D fit gives
-δiso = 63.5 / 23.7 / 5.7 ppm for AlO₄ / AlO₅ / AlO₆ (with ±62 ppm on the
-middle one — the 1D decomposition is degenerate, and a second 1D minimum of
-the same quality sits at 62.3 / 29 / 4.1 ppm: Tutorial 6, §4). The validation report (`docs/validation.md`) records that a fit of
-this map reproduced the dmfit MQMAS analysis to about 0.5 ppm:
-62.2 / 29.7 / −1.1 ppm against dmfit's 62.7 / 30 / −0.35 ppm. A fit started
+The click-started fit was not re-run for this tutorial. Two references
+exist for comparison. Tutorial 1's 1D fit gives δiso = 63.5 / 23.7 / 5.7 ppm
+for AlO₄ / AlO₅ / AlO₆ (with ±62 ppm on the middle one — the 1D
+decomposition is degenerate, and a second 1D minimum of the same quality
+sits at 62.3 / 29 / 4.1 ppm: Tutorial 6, §4). The same 2D fit run through
+the Python core, started from a dmfit fit of this map (three Czjzek lines),
+ends at δiso = 63.0 / 30.0 / −0.2 ppm, RMSD 0.01704, F1 ref −0.58 ppm; dmfit,
+refitting its own model of the map, ends at 62.7 / 29.9 / −0.3 ppm. Started
+instead 2 ppm higher on every site with every shift FWHM × 1.2, the core fit
+ends at 63.0 / 31.2 / +0.4 ppm, RMSD 0.01707: the map sets AlO₄ to a few
+hundredths of a ppm, but AlO₅ and AlO₆ only to about 1 ppm. A fit started
 from the three ridge clicks should land within a few ppm of those values for
 the two strong sites; the AlO₆ position is set far better by the 2D than by
 the 1D because the ridge is resolved in F1.
+
+<!-- measured commit 6eff40f, 2026-12-05: twod.read_bruker_2d(examples/pCABS2-4/3620)
+.region(f2_range=(-80, 150)); recipe = larmor.io.fxmla.to_recipe of dmfit's 2022 fit of this
+map (2rr.fxml, not shipped; three CzSimple lines) with line_fwhm_ppm = 4 fixed (dmfit's wid);
+twod.fit_2d with the default kernel. Second start: every δiso + 2 ppm, every shift_fwhm_ppm x 1.2.
+dmfit 20230120: Optimize from the same 2rr.fxml, stopped by itself, Sdev 1105.95 -> 1105.83. -->
+
 
 The kernel resolution is under **Fit > Fit settings > Computing
 parameters…**: the *MQMAS kernel* block defaults to 192 F2 points, 96 F1

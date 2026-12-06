@@ -203,8 +203,13 @@ automated, in `tests/test_physics_validation.py`:
 `docs/figures/make_report_figures.py`, and easy to invalidate without noticing:
 CT centroid vs δ₂ to < 0.03 ppm; Czjzek kernel vs a direct ensemble ≤ 0.64 %
 RMSD; MQMAS δiso recovery 59.8 vs 60.0 ppm; two-field extrapolation recovering
-δiso 57.8 ± 0.5 (true 58.0) and C_Q 4.16 (true 4.2); pCABS ²⁷Al 3QMAS
-62.2 / 29.7 / −1.1 vs dmfit 62.7 / 30 / −0.35.
+δiso 57.8 ± 0.5 (true 58.0) and C_Q 4.16 (true 4.2); pCABS2-4 ²⁷Al 3QMAS
+(`examples/pCABS2-4/3620`, `twod.fit_2d` from dmfit's 2022 fit through
+`fxmla.to_recipe`, wid 4 ppm fixed) 63.0 / 30.0 / −0.2 ppm at RMSD 0.017042,
+vs dmfit 20230120 refitting the same file 62.7 / 29.9 / −0.3; a start 2 ppm
+higher ends at 63.0 / 31.2 / +0.4, RMSD 0.017073 (commit 6eff40f). The dmfit
+file is not shipped, so this check needs the author's data archive. (The
+62.2 / 29.7 / −1.1 quoted before 0.17 came from a fit no script reproduced.)
 
 **The strongest regression net is real data.** `tests/test_qcpmg.py` reproduces
 published ssNake T₂ values for **12 ³⁵Cl samples within 7 %**, with period 293
@@ -215,7 +220,7 @@ the peak height; the same model on the uncorrected spectrum sat at 0.04580,
 the Jacobian-scaled solver's minimum since 0.15.1, and at 0.04676 before
 that. The corrected fit gives 63.5 / 23.7 / 5.7 ppm and a 12-start Auto fit
 a second minimum at RMSD 0.00617, 62.3 / 29 / 4.1 ppm, against the 2D MQMAS
-fit's 62.2 / 29.7 / −1.1: the 1D decomposition is not unique, and the
+fit's 63.0 / 30.0 / −0.2: the 1D decomposition is not unique, and the
 shipped recipe keeps the minimum a plain refit reproduces exactly). Run
 these before believing any change to the engine, the kernel or the fit is
 harmless.

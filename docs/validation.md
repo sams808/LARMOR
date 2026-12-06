@@ -48,9 +48,23 @@ Two independent cross-validations do most of the work:
 | Simulated central-transition (CT) centroid vs the analytic 2nd-order quadrupolar shift $\delta_2$ (`convert.ct_second_order_shift_ppm`) | agreement to < 0.03 ppm across realistic $C_Q$/$\eta$ for $^{27}$Al and $^{11}$B | [Fig. 1](#fig1) |
 | LARMOR Czjzek kernel reweighting vs a direct mrsimulator Czjzek ensemble simulation | ≤ 0.64 % peak-normalised RMSD | [Fig. 2](#fig2) |
 
-On real data, LARMOR's fitted MQMAS $\delta_\text{iso}$ reproduced dmfit to
-~0.5 ppm (pCABS glasses, $^{27}$Al 3QMAS: 62.2 / 29.7 / −1.1 ppm vs dmfit
-62.7 / 30 / −0.35 ppm for the AlIV/AlV/AlVI sites).
+On real data, LARMOR's fitted MQMAS $\delta_\text{iso}$ agrees with dmfit to
+~0.3 ppm for the AlIV and AlVI sites (pCABS2-4, $^{27}$Al 3QMAS,
+`examples/pCABS2-4/3620`, both programs started from the same dmfit fit:
+63.0 / 30.0 / −0.2 ppm against dmfit 62.7 / 29.9 / −0.3 ppm for
+AlIV/AlV/AlVI). The AlV position is set only to about 1 ppm by this map: a
+start 2 ppm higher ends at 31.2 ppm in LARMOR at an RMSD 0.2 % higher.
+LARMOR fits the map in 2.5 s and dmfit 20230120 in 133 s on the same laptop.
+Scored with LARMOR's model, dmfit's final shapes give an RMSD 2.7 % above
+LARMOR's own minimum.
+
+<!-- measured commit 6eff40f, 2026-12-05, Acer laptop on Performance, machine idle by its
+per-minute log: twod.fit_2d from larmor.io.fxmla.to_recipe of dmfit's 2022 2rr.fxml (wid 4 ppm
+fixed, default kernel, cached; median of 3, 2.469 s); dmfit Optimize from the same file (median of
+3, 133.2 s, one call, stopped by itself). The second start: every δiso + 2 ppm, every shift FWHM
+x 1.2, RMSD 0.017073 against 0.017042. dmfit's shapes scored: δiso, σCq, shift FWHM fixed,
+amplitudes and F1 ref refitted by twod.fit_2d, RMSD 0.017499. -->
+
 
 A broader real-data check ([§5.7](#fig7)) imports 20 published dmfit fits from
 a peer-reviewed paper (Soudani *et al.* 2024, $^{11}$B pressure series) with
