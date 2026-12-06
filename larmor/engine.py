@@ -277,8 +277,17 @@ def build_kernel(nucleus: str, larmor_MHz: float, spin_rate_Hz: float,
                  cq_max_MHz: float = 25.0, n_cq: int = 80, n_eta: int = 11,
                  ) -> CzjzekKernel:
     """Simulate the (Cq, eta) basis once with mrsimulator (cached per process)."""
-    key = (nucleus, round(larmor_MHz, 3), round(spin_rate_Hz), round(sw_Hz),
-           npts, round(ref_offset_ppm, 1), round(cq_max_MHz, 1), n_cq, n_eta)
+    # The key holds the exact values the kernel is simulated from. It used to
+    # round them (Larmor frequency to 1 kHz, sw to 1 Hz, reference to 0.1 ppm),
+    # so two spectra a few 1e-7 apart shared one entry and got the kernel of
+    # whichever came first -- in this process, or ever, through the disk
+    # cache -- which made a fit depend on what had been simulated before it.
+    # Measured on the shipped 11B example (160.4606499 MHz) after a 160.4606
+    # MHz line had built the shared kernel: the model moved by 2.4e-7 of its
+    # maximum and the fit ended in another minimum (chi2 6.58e11, not
+    # 5.42e11). Files on disk written under the rounded keys are not reused.
+    key = (nucleus, float(larmor_MHz), float(spin_rate_Hz), float(sw_Hz),
+           int(npts), float(ref_offset_ppm), float(cq_max_MHz), int(n_cq), int(n_eta))
     if key in _KERNEL_CACHE:
         _KERNEL_CACHE.move_to_end(key)             # LRU freshness
         return _KERNEL_CACHE[key]

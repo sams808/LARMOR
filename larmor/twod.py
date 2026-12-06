@@ -327,7 +327,7 @@ def f1_cs_scale(nucleus: str, larmor_MHz: float, method: str = "3QMAS") -> float
     isotropic dimension and is spin- and coherence-order dependent; measuring it
     once from a reference simulation keeps it correct for every nucleus/method.
     """
-    key = (nucleus, round(larmor_MHz, 3), method)
+    key = (nucleus, float(larmor_MHz), method)   # exact: see build_mqmas_kernel
     if key in _CS_SCALE_CACHE:
         return _CS_SCALE_CACHE[key]
     from mrsimulator import Simulator
@@ -366,7 +366,7 @@ def qis_slope(nucleus: str, larmor_MHz: float, method: str = "3QMAS") -> float:
     δiso. The chemical-shift (CS) axis is the diagonal (slope 1); the QIS axis
     slope is spin/coherence dependent (≈ -0.58 for ²⁷Al 3QMAS). Measured from two
     reference simulations so it is correct for any nucleus/method."""
-    key = (nucleus, round(larmor_MHz, 3), method)
+    key = (nucleus, float(larmor_MHz), method)   # exact: see build_mqmas_kernel
     if key in _QIS_SLOPE_CACHE:
         return _QIS_SLOPE_CACHE[key]
     from mrsimulator import Simulator
@@ -454,9 +454,11 @@ def build_mqmas_kernel(nucleus: str, larmor_MHz: float,
     the infinite-spinning limit by design (sidebands are not modelled in
     MQMAS), and reject any other value.
     """
-    key = (nucleus, round(larmor_MHz, 3), tuple(np.round(f2_window, 2)),
-           tuple(np.round(f1_window, 2)), n2, n1, method,
-           round(cq_max_MHz, 2), n_cq, n_eta)
+    # Exact values, as in engine.build_kernel: a rounded key let two maps a
+    # few 1e-7 apart share the kernel built from the first one's values.
+    key = (nucleus, float(larmor_MHz), tuple(float(v) for v in f2_window),
+           tuple(float(v) for v in f1_window), int(n2), int(n1), method,
+           float(cq_max_MHz), int(n_cq), int(n_eta))
     if key in _KERNEL2D_CACHE:
         return _KERNEL2D_CACHE[key]
 

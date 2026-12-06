@@ -181,7 +181,7 @@ within 6 ppm on the low side, while on the high side it is flat to within
 interval at this minimum is about 23–27 ppm — four ppm wide rather than the
 ±62 ppm of §2 or the ±0.03 ppm of the first scan. A flat or lopsided profile
 is the signature of an undetermined parameter; a determined one gives a
-parabola (§7).
+parabola.
 
 Widen the scan once more, `span` 0.3 (±18 ppm):
 
@@ -322,98 +322,152 @@ larmor fit copy_11B.recipe.json --window 30 -30
 ```
 [[Fit Statistics]]
     # fitting method   = leastsq
-    # function evals   = 21
+    # function evals   = 17
     # data points      = 663
-    # variables        = 12
+    # variables        = 13
+    chi-square         = 5.4188e+11
+    reduced chi-square = 8.3365e+08
     …
 [[Variables]]
-    s0_eta:   1.75252e-07 (fixed)
-    s0_dcq:   0.01080455 (fixed)
-    s0_deta:  0.08510883 (fixed)
-    s0_lb:    0.1376186 (fixed)
+    s0_pos:   17.2434084 +/- 0.02730425 (0.16%) (init = 17.24341)
+    s0_cq:    2.15377356 +/- 0.00822426 (0.38%) (init = 2.153774)
+    s0_eta:   0.76552527 +/- 0.02517958 (3.29%) (init = 0.7655253)
+    s0_dcq:   0.02130381 (fixed)
+    s0_deta:  1 (fixed)
     …
-    s2_pos:  -0.31409555 +/- 0.00265409 (0.84%) (init = -0.3140956)
-    s2_fwhm:  2.85039046 +/- 0.00591546 (0.21%) (init = 2.85039)
+    s2_pos:  -0.32232908 +/- 0.00289432 (0.90%) (init = -0.3223291)
+    s2_fwhm:  2.83536594 +/- 0.00506270 (0.18%) (init = 2.835366)
     …
-normalized RMSD: 0.0035
-finished at a bound (held for the errors): s0.eta
-no effect on the model (held for the errors, no error of their own): s0.line_fwhm_ppm, s1.Cq_fwhm_MHz, s1.eta_fwhm, s1.line_fwhm_ppm, s0.Cq_fwhm_MHz, s0.eta_fwhm
+normalized RMSD: 0.0032
+finished at a bound (held for the errors): s0.eta_fwhm
+no effect on the model (held for the errors, no error of their own): s0.Cq_fwhm_MHz, s0.line_fwhm_ppm, s1.Cq_fwhm_MHz, s1.eta_fwhm, s1.line_fwhm_ppm
 ```
-<!-- measured v0.16.1, 2026-12-03: `larmor fit copy_11B.recipe.json --window 30 -30` on a fresh copy of the shipped recipe -->
+<!-- measured 0.17 development (ci-0.17-dev after 2619545, with the at-bound hold of the first pass), 2026-12-05: `larmor fit copy_11B.recipe.json --window 30 -30` on a fresh copy of the shipped recipe -->
 
-The recipe leaves 19 parameters free and the report counts 12. The last
-two lines say where the other seven went, and the recipe records the same
+The recipe leaves 19 parameters free and the report counts 13. The last
+two lines say where the other six went, and the recipe records the same
 two facts in its notes.
 
-**Six widths have no effect on the model.** They are the line broadening
-of both BO₃ lines and the widths of three of their four C_Q and η
-distributions, all below the resolution of the simulation: a broadening
-narrower than the spacing of the points (0.09 ppm here), a distribution
-narrower than the step of the grid the lineshape is computed on. Changing
-one of them by the step the solver uses leaves the simulated spectrum
-exactly unchanged. A parameter without effect has no derivative, the
-covariance matrix cannot be inverted, and then **no** parameter of the fit
-gets an error — which is what this fit returned up to version 0.16.0. Since
-0.16.1 the fit looks for such parameters when the covariance does not come
-out, holds them, and fits again. They stay free in the recipe and carry no
-error. "No effect" is a statement about small changes: made 1.5 to 5 times
-larger, each of the four found at the starting point does change the
-simulated spectrum. From where they are, the fit cannot refine them.
-<!-- measured v0.16.1, 2026-12-03: relative change of the model in the window when the value is multiplied by 1.5, 2, 3, 5 — s0.line_fwhm_ppm 0, 2.95e-3, …; s1.Cq_fwhm_MHz 5.85e-4, …; s1.eta_fwhm 0, 0, 9.0e-4, …; s1.line_fwhm_ppm 0, 0, 0, 5.68e-3 -->
+**Five widths have no effect on the model.** They are the line broadening
+of both BO₃ lines and three of their four C_Q and η distribution widths,
+all below the resolution of the simulation: a broadening narrower than the
+spacing of the points (0.09 ppm here), a distribution narrower than the step
+of the grid the lineshape is computed on. Changing one of them by the step
+the solver uses leaves the simulated spectrum exactly unchanged. A
+parameter without effect has no derivative, the covariance matrix cannot be
+inverted, and then **no** parameter of the fit gets an error — which is what
+this fit returned up to version 0.16.0. Since 0.16.1 the fit looks for such
+parameters, holds them, and fits again. They stay free in the recipe and
+carry no error. "No effect" is a statement about small changes: made 3 to 5
+times larger, each of the five changes the simulated spectrum. From where
+they are, the fit cannot refine them.
+<!-- measured 0.17 development, 2026-12-05: rms change of the model in the window over the rms of the model, each parameter alone multiplied by 1.5, 2, 3, 5 — s0.Cq_fwhm_MHz 0, 0, 4.1e-4, 1.2e-3; s0.line_fwhm_ppm 0, 3.3e-3, 7.8e-3, 1.8e-2; s1.Cq_fwhm_MHz 2.1e-4, 7.8e-4, 2.4e-3, 7.1e-3; s1.eta_fwhm 0, 0, 8.5e-4, 4.4e-3; s1.line_fwhm_ppm 0, 0, 0, 7.8e-3 -->
 
+**One width finished on its bound.** The η distribution of the first BO₃
+line went to 1, the largest value the parameter allows. It is held at 1 for
+the errors, so every error printed is conditional on six held values.
 
-**One parameter finished on its bound.** With the four widths found at the
-starting point held, the second pass moved on to a lower residual (RMSD
-0.0037 → 0.0035). There the asymmetry parameter of the first BO₃ line sits
-at 0, its lower bound, and two more widths have stopped mattering. A third
-pass, with those held too, returned the errors.
+### The lowest residual is not the answer
 
-Every error printed is therefore conditional on seven held values. With
-that said, they are informative: the BO₄ line is at −0.3141 ± 0.0027 ppm
-with a width of 2.850 ± 0.006 ppm, and the two BO₃ lines have C_Q
-2.100 ± 0.014 and 2.600 ± 0.010 MHz. The strongest correlations are
-C(s0_pos, s0_cq) = +0.92 and C(s1_cq, s2_amp) = −0.89, below the 0.95 of §3.
+The fit lowered the RMSD from 0.0035 to 0.0032 by changing the first BO₃
+line. The shipped recipe starts that line at η = 0.07 with an η distribution
+0.16 wide, close to the published fit it was imported from. The fit moved
+it to η = 0.77 with a distribution as wide as η itself can go.
+
+This is one of several minima. Fitted from other starts of that η, and with
+**Fit > Auto fit** (12 restarts, seed 0) from one of them, the same recipe
+ends in three different places:
+
+| | A | B (the fit above) | C |
+|---|---|---|---|
+| reached from | η start 0 or 0.05 | η start 0.07 (shipped), 0.2, 0.4 | Auto fit from η start 0.05 |
+| RMSD | 0.0035 | 0.0032 | 0.0027 |
+| χ² | 6.64 × 10¹¹ | 5.42 × 10¹¹ | 3.98 × 10¹¹ |
+| first line: δiso, C_Q, η | 16.35 ppm, 2.10 MHz, 0 | 17.24 ppm, 2.15 MHz, 0.77 | 4.68 ppm, 1.48 MHz, 1 (bound) |
+| second line: δiso, C_Q, η | 11.59 ppm, 2.60 MHz, 0.34 | 11.44 ppm, 2.57 MHz, 0.26 | 17.58 ppm, 2.66 MHz, 0.46 |
+| BO₄ position (ppm) | −0.3140 ± 0.0027 | −0.3223 ± 0.0029 | −0.3461 ± 0.0043 |
+<!-- measured 0.17 development, 2026-12-05: A = the fit with s0 eta and eta_fwhm fixed at 0 (the free fits started at eta 0 and 0.05 end within 2e-3 of it in eta and at chi2 6.641e11 and 6.642e11); B = the fit above; C = autofit.auto_fit(recipe, ppm, amp, window_ppm=(30, -30), n_starts=12, seed=0) on the shipped recipe with s0.eta = 0.05 ("best RMSD 0.00270 over 13 starts (1 beat the plain fit)"); from the shipped recipe as is, the same call returns B ("0 beat the plain fit"). Started at eta 0.1 the fit stops at chi2 7.38e11 with the BO4 position at -0.3068, its starting value -->
+
+Each step down in χ² is large: B is 18 % below A, C 26.5 % below B. On χ²
+alone C is the answer. Now compare each line with what is known about
+boron in borate and borosilicate glasses: BO₃ at δiso 10–20 ppm with C_Q
+2.4–2.8 MHz, η near 0 without non-bridging oxygens and 0.4–0.8 with one or
+two; BO₄ near 0 ppm with a small C_Q (Edén 2023, §5.2 and §6.3.1, quoted in
+the manual page *Literature shift ranges — data & sources*).
+
+- **C**: the first line is at 4.7 ppm with C_Q 1.5 MHz. That is neither a
+  BO₃ nor a BO₄ by those ranges. The lowest residual comes from a line that
+  stands for no boron species the model was built to describe. The second
+  line moved from 11.4 to 17.6 ppm, and no line is left near 11.4 ppm.
+- **B**: the η of the first line fits BO₃ with non-bridging oxygens, but its
+  η distribution is spread over the whole range, which describes no single
+  kind of site. The same freedom could be absorbing what a two-line model
+  misses.
+- **A**: the closest to the published fit, with the highest χ².
+
+In A and B, C_Q of the 16–17 ppm line (2.10 and 2.15 MHz) sits below the
+BO₃ range. Only C puts it inside (2.66 MHz), at the price of a first line
+that is no BO₃.
+
+A smaller residual says that the model reproduces the points better. It
+does not say that the parameters describe the glass. Here, the fit with the
+lowest residual is the one least like the glass. The BO₄ line, which has no
+quadrupolar parameters, moves by 0.032 ppm across the three: 7 to 12 times
+the error each of them quotes. No error bar in this tutorial contains that
+spread, because every one of them is computed inside one minimum of one
+model. The choice of model and minimum is a separate uncertainty.
+
+Settle it with information from outside the spectrum: bounds that keep
+each line inside the range of the species it stands for, a ¹¹B MQMAS map
+that separates the BO₃ environments, a second magnetic field, or the
+composition. Until then, report the fits that remain plausible and the
+spread between them.
+
+### The three error estimates on this fit
 
 The χ² profile of the BO₄ position (**Fit > Errors > χ² profile…**, site
-`s2 — BO$_4$`, parameter `isotropic_chemical_shift_ppm`, **Scan**) now takes
-its range from that error, ±3σ:
+`s2 — BO$_4$`, parameter `isotropic_chemical_shift_ppm`, **Scan**) takes its
+range from the covariance error, ±3σ:
 
 ```
-scanned δiso (ppm):  -0.3221  -0.3209  -0.3198  -0.3186  -0.3175  -0.3164  -0.3152  -0.3141  -0.3130  -0.3118  -0.3107  -0.3095  -0.3084  -0.3073  -0.3061
-χ² / χ²min:           1.0440   1.0324   1.0225   1.0144   1.0081   1.0035   1.0009   1.0000   1.0011   1.0026   1.0079   1.0139   1.0217   1.0311   1.0417
+scanned δiso (ppm):  -0.3310  -0.3298  -0.3285  -0.3273  -0.3261  -0.3248  -0.3236  -0.3223  -0.3211  -0.3198  -0.3186  -0.3174  -0.3161  -0.3149  -0.3136
+χ² / χ²min:           1.0094   1.0068   1.0047   1.0030   1.0015   1.0006   1.0001   1.0000   1.0001   1.0002   1.0004   1.0005   1.0023   1.0053   1.0105
 ```
-<!-- measured v0.16.1, 2026-12-03: autofit.error_profile(recipe, ppm, amp, site=2, param="isotropic_chemical_shift_ppm", window_ppm=(30, -30)) on the fit above -->
+<!-- measured 0.17 development, 2026-12-05: autofit.error_profile(recipe, ppm, amp, site=2, param="isotropic_chemical_shift_ppm", window_ppm=(30, -30)) on the fit above -->
 
 With ν = 663 − 19 = 644 the 1σ level lies 0.16 % above the minimum and the
-readout is `-0.3141 [1σ: -0.3155 … -0.3126]`: a half-width of 0.0014 ppm,
-about half the covariance error. The two estimators do not agree here, and
-the covariance matrix says why. From it, the error of the BO₄ position with
-every other parameter held where it is comes to 0.0013 ppm, against 0.0027
-with the others free to follow. The profile sits at the first value: so close
-to the minimum, the refit at each scan point leaves the other parameters
-almost where they were. On this fit the profile is a lower limit of the
-error and the covariance value is the one to quote.
-<!-- measured v0.16.1, 2026-12-03: marginal sqrt(C_ii) = 0.002654 and conditional 1/sqrt((C^-1)_ii) = 0.001312 for s2_pos, from the covariance of the fit above -->
+readout is `-0.3223 [1σ: -0.3261 … -0.3166]`: 0.0038 ppm on the low side
+and 0.0057 ppm on the high side, where the curve stays within 0.05 % of
+its minimum for 0.005 ppm before rising. Both halves are wider than the
+covariance error of 0.0029. The two do not measure the same thing. The
+covariance holds the six parameters listed above. Each refit of the profile
+fits the recipe as written, and leaves those parameters free, including the
+η width held at its bound.
 
-The Monte-Carlo run of §5 goes wrong on this fit, and gives no sign of it.
-With all 19 parameters of the recipe free, 200 trials return
-`-0.314081 ± 0.000191` for the BO₄ position: fourteen times below the
-covariance error, and below the error with everything else held, which a
-correct estimate cannot be. Counting the trials shows why: in 196 of the
-200 the position came back at the value it started from. Each trial refits
-with the first pass of the fit alone, and with the seven held parameters
-free again that pass does not move the line positions.
-<!-- measured v0.16.1, 2026-12-03: autofit.monte_carlo_errors(recipe, ppm, amp, window_ppm=(30, -30), n_trials=200, seed=0) on the fit above; a trial counts as not moved within 1e-6 of its start. Not moved: the three positions 197, 197 and 196 of 200; the three shift widths 82, 91 and 75 of 200. Monte-Carlo errors 2.7 to 116 times below the covariance ones -->
+The Monte-Carlo run of §5 measures the same freedom. With all 19
+parameters of the recipe free, 200 trials give `-0.322278 ± 0.003073` for
+the BO₄ position, 1.06 times the covariance error, and the position moves
+in every trial. The first BO₃ line is another matter. The η width leaves
+its bound in 119 of the 200 trials, and the errors of that line's position,
+C_Q, η and shift width come out 1.7 to 2.9 times the covariance ones
+(position 0.057 against 0.027 ppm, C_Q 0.019 against 0.008 MHz, η 0.072
+against 0.025). Fix the six held
+parameters in the recipe and run it again. The same 200 synthetic spectra
+then give errors between 0.98 and 1.10 times the covariance ones, for all
+13 parameters.
+<!-- measured 0.17 development, 2026-12-05: autofit.monte_carlo_errors(recipe, ppm, amp, window_ppm=(30, -30), n_trials=200, seed=0), first on the fitted recipe as is, then with vary = false on the six parameters the fit listed; a trial counts as not moved within 1e-6 of its start; not moved, first run: the five no-effect parameters in 200 of 200, s0.eta_fwhm in 81, every other parameter in at most 1 -->
 
-Fix those seven in the recipe (the two closing lines of the fit name them)
-and run it again. The same 200 synthetic spectra now give
-`-0.313829 ± 0.002694`, the covariance error, and in none of them is the
-position left at its starting value. The twelve Monte-Carlo errors are then
-between 0.85 and 1.23 times the covariance ones. Until the trials do this
-themselves, fix the parameters a fit reports as held before a Monte-Carlo
-run, and read a Monte-Carlo error far below the covariance one as a sign
-that the trials did not move.
-<!-- measured v0.16.1, 2026-12-03: the same call with vary = false on the seven parameters the fit listed; noise level 3.086e4 in both runs; covariance error of the BO4 position in that fit 0.002711 -->
+The covariance error is therefore the error *with those six parameters
+where they are*. The η of the first BO₃ line reads 0.766 ± 0.025 there: a
+precise number for a value that the previous section could not interpret.
+With the η width free, the profile and the Monte-Carlo run give the larger
+errors. Quote the larger, and name what was held.
+
+Up to version 0.16.1 this section described a Monte-Carlo run whose trials
+did not move: the BO₄ position came back at its starting value in 196 of
+200 trials. That was the first pass of the fit stopping before the minimum.
+Since 0.17 the fit starts that pass again when the covariance pass finds a
+lower point, and the trials move.
 
 ## 8. Constraints, bounds and populations
 

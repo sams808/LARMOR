@@ -214,6 +214,51 @@ def test_a_covariance_pass_that_ends_on_a_bound_is_taken_again_with_it_held(monk
     assert r.sites[0].params["b"].stderr is not None
 
 
+def _width_capped_case(c_free=True):
+    """The Gaussian of _unused_parameter_case without d, with the width c capped
+    at 5 below its true 6: a fit that ends with c on its upper bound."""
+    x = np.linspace(-50, 50, 600)
+    y = 2.5 * np.exp(-((x - 10) / 6) ** 2)
+    y = y + np.random.default_rng(0).normal(0, 0.01, x.size)
+    r = Recipe(nucleus="1H", larmor_frequency_MHz=100.0, sites=[SiteModel(
+        model="function", label="fn", func="exp(-((x - b) / c)**2)", params={
+            "amplitude": Param(1.0, min=0.0), "a": Param(0.0, vary=False),
+            "b": Param(8.0), "c": Param(4.0 if c_free else 5.0, min=0.1, max=5.0, vary=c_free)})])
+    return r, x, y
+
+
+def test_first_pass_errors_with_a_parameter_on_a_bound_are_taken_again_with_it_held(monkeypatch):
+    """least_squares returns errors with c on its bound: that error was taken with
+    c free at a one-sided minimum. The covariance pass must hold c and give the
+    errors a user gets by fixing c at the bound by hand (independent fit)."""
+    monkeypatch.setattr(fitmod, "CONVERGENCE_RESTARTS", 0)
+    real = fitmod.lmfit.minimize
+    seen = []
+
+    def spy(fcn, params, **k):
+        out = real(fcn, params, **k)
+        seen.append((k.get("method"), out.errorbars))
+        return out
+
+    monkeypatch.setattr(fitmod.lmfit, "minimize", spy)
+    r, x, y = _width_capped_case()
+    res = fitmod.fit(r, x, y, window_ppm=WINDOW)
+    assert seen[0] == ("least_squares", True)            # errors already came out ...
+    assert [m for m, _ in seen] == ["least_squares", "leastsq"]   # ... and were taken again
+    assert res.at_bounds == ["s0.c"]
+    assert r.sites[0].params["c"].value == pytest.approx(5.0)
+    assert "s0_c" not in res.lmfit_result.var_names
+
+    monkeypatch.setattr(fitmod.lmfit, "minimize", real)
+    r2, x, y = _width_capped_case(c_free=False)
+    res2 = fitmod.fit(r2, x, y, window_ppm=WINDOW)
+    assert res2.at_bounds == []
+    for name in ("amplitude", "b"):
+        q, q2 = r.sites[0].params[name], r2.sites[0].params[name]
+        assert q.value == pytest.approx(q2.value, rel=1e-4)
+        assert q.stderr == pytest.approx(q2.stderr, rel=1e-2)
+
+
 def test_rounds_stop_when_the_residual_does_not_go_down(monkeypatch):
     """No errors and no progress: one round, and the first pass stands with
     nothing reported as held (there is no error estimate to qualify)."""

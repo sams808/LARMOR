@@ -645,3 +645,25 @@ def test_stop_between_site_renders_returns_within_a_second_and_keeps_the_last_po
             if key in last:
                 assert p.value == pytest.approx(last[key], rel=1e-12)
     assert np.isfinite(res.y_fit).all() and res.rmsd < 1.0
+
+
+def test_a_kernel_does_not_depend_on_what_was_built_before(monkeypatch):
+    """Two spectra 4e-7 MHz apart must not share a kernel. The cache key used to
+    round the Larmor frequency to 1 kHz, so the second got the first one's
+    kernel, and a fit depended on what had been simulated before it (the
+    shipped 11B example ended in another minimum after a 160.4606 MHz line,
+    while its own frequency is 160.4606499). Independent check: each kernel
+    equals the one built for the same arguments in an empty cache."""
+    from collections import OrderedDict
+
+    kw = dict(sw_Hz=150000.0, npts=256, ref_offset_ppm=30.0, cq_max_MHz=6.0, n_cq=4, n_eta=3)
+    alone = {}
+    for lar in (130.3200004, 130.32):
+        monkeypatch.setattr(engine, "_KERNEL_CACHE", OrderedDict())
+        alone[lar] = engine.build_kernel("27Al", lar, 12500.0, **kw).K.copy()
+    monkeypatch.setattr(engine, "_KERNEL_CACHE", OrderedDict())
+    first = engine.build_kernel("27Al", 130.32, 12500.0, **kw)
+    second = engine.build_kernel("27Al", 130.3200004, 12500.0, **kw)
+    assert second is not first
+    assert np.array_equal(first.K, alone[130.32])
+    assert np.array_equal(second.K, alone[130.3200004])

@@ -268,24 +268,31 @@ baseline.
   parameters for the error estimate and lists them in `res.inert_params` and
   in the recipe `notes` ("parameters with no effect on the model"). They
   carry no `stderr`; do not report them as fitted, and state that the other
-  errors are conditional on them. In the shipped ¹¹B example six of 19 free
+  errors are conditional on them. In the shipped ¹¹B example five of 19 free
   parameters are in that case.
-- **A χ² profile can be narrower than the covariance error.** Near the
-  minimum the refit at each scan point may leave the other parameters almost
-  where they were, and the interval is then the error with everything else
-  held: 0.0014 ppm against 0.0027 ppm for the BO₄ position of the ¹¹B
-  example (Tutorial 6 §7). When the two disagree, quote the larger.
-- **Monte-Carlo errors can be far too small on a fit with held parameters,
-  with no warning.** Each trial refits every free parameter of the recipe
-  with the first pass of the fit alone. On the ¹¹B example, whose fit holds
-  seven parameters (six without effect, one on a bound), the line positions
-  did not move in 196 of 200 trials and the errors came out 2.7 to 116 times
-  below the covariance ones. With those seven fixed in the recipe the same
-  run agrees with the covariance (0.85 to 1.23 times it). Before
-  `autofit.monte_carlo_errors` on a recipe whose fit reports
-  `res.inert_params` or `res.at_bounds`, set `vary` to false on those
-  parameters, and do not quote a Monte-Carlo error that is well below the
-  covariance error. Measured on that one fit (Tutorial 6 §7).
+- **Covariance errors are conditional on what the fit held.** A parameter
+  on a bound (`res.at_bounds`) or without effect (`res.inert_params`) is held
+  for the covariance pass. A χ² profile and a Monte-Carlo run refit the
+  recipe as written, with those parameters free, and can give larger
+  errors. On the ¹¹B example (Tutorial 6 §7), with one η width held at its
+  bound: BO₄ position 0.0029 ppm from the covariance, 0.0038–0.0057 ppm from
+  the profile; for the first BO₃ line, Monte-Carlo errors 1.7 to 2.9 times
+  the covariance ones, which agree with it (0.98 to 1.10 times) once the six
+  held parameters are fixed in the recipe. Quote the larger, and name what
+  was held.
+- **The lowest residual is not the physical answer by itself.** The ¹¹B
+  example has at least three minima, reached from different starts of one
+  η (Tutorial 6 §7). The fit from the shipped recipe lowers χ² by 18 % from
+  the η ≈ 0 one, with the η distribution of the first BO₃ line at its
+  bound 1. **Fit > Auto fit** finds one 26.5 % lower still (RMSD 0.0027)
+  whose first line sits at 4.7 ppm with C_Q 1.5 MHz, outside the BO₃ and
+  BO₄ ranges: the lowest residual is the least physical fit. The BO₄
+  position spreads over 0.032 ppm across the three, 7 to 12 times each
+  quoted error; no error bar contains the choice of minimum. Check fitted
+  parameters against what is known of the material (literature ranges in
+  `larmor/help/shift-ranges.md`, other experiments such as MQMAS), bound
+  each line to its species' range, say when the spectrum cannot decide, and
+  report the plausible fits and their spread.
 - **Monte-Carlo errors assume the model is right** and treat a structured
   residual as noise. For a degenerate parameter the Monte-Carlo σ is not a
   confidence interval.

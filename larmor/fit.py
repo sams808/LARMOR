@@ -583,7 +583,14 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
         # an interrupted fit gets no error-bar rescue: the retry is a whole
         # second optimisation, and the point it would start from is the one the
         # user just stopped at
-        if compute_errorbars and not result.errorbars and not _stop["hit"]:
+        # ... and also when it did, but with a parameter on a bound: that error
+        # was taken with the parameter free at a one-sided minimum, which the
+        # rounds below never accept from their own pass either. Measured on the
+        # shipped 11B example (2619545): least_squares returned errors with
+        # s0.eta_fwhm at its bound 1 (+-1.24, correlation 0.9988 with s0.eta)
+        # while the at-bound note said it had been held.
+        if (compute_errorbars and (not result.errorbars or at_bounds_internal)
+                and not _stop["hit"]):
             # covariance didn't come out of least_squares; Levenberg-Marquardt from
             # the solution usually recovers it
             amp_names = [_lmfit_name(i, s, "amplitude")
