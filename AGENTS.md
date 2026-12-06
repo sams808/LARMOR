@@ -51,7 +51,7 @@ repository root: run from there.
 | `info PATH` | Identify a source (Bruker EXPNO, pdata, `1r`, dmfit `.fxml`/`.fxmla`): nucleus, frequency, pulse program, MAS rate, lines of a dmfit fit. Run this first. |
 | `import FILE.fxml -o OUT.recipe.json` | Convert a dmfit fit to a recipe (Czjzek `sigma = sCZ_CQ / 2`). |
 | `fit RECIPE [--window HI LO] [-o OUT] [--plot PNG]` | Refine a recipe against its source data. Without `-o` the recipe is rewritten **in place**. |
-| `multifit R1 R2 … [--share NAMES]` | One simultaneous fit of several datasets (e.g. two fields) sharing physical parameters. Rewrites the recipes in place. |
+| `multifit R1 R2 … [--share NAMES] [--weighting max\|equal]` | One simultaneous fit of several datasets (e.g. two fields) sharing physical parameters. `--weighting max` (default) scales each spectrum to its maximum, so it weighs by its number of points; `equal` makes each contribute its mean square residual. Rewrites the recipes in place. |
 | `batchfit SPECTRA… [--model R] [--window HI LO] [--release P] [--release-frac F] [--tol T] [-o DIR] [--curves]` | Same model on many spectra, parameters released within ±frac. |
 | `seqfit SPECTRA… [--model R] [--passes N] [--start first\|last] [--smooth W] [-o DIR] [--curves]` | Sequential forward–backward fit of an ordered series. |
 | `satrec EXPNO [--kind satrec\|invrec\|cpmg\|t1rho\|decay] [--window HI LO] [--lb LB] [--stretched] [--magnitude]` | Relaxation (T1, T2, T1ρ) from an arrayed experiment. |

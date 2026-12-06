@@ -163,7 +163,7 @@ def test_cofit_mixed_1d_and_2d_mqmas():
     """Co-fit a 1D spectrum and a 2D MQMAS map of the SAME czjzek site with a
     shared sigma_Cq; recover it from a wrong start."""
     from larmor import engine, twod
-    from larmor.multifit import fit_cofit
+    from larmor.multifit import DEFAULT_SHARE, fit_cofit
 
     def czjzek(sigma):
         return Recipe(nucleus="27Al", larmor_frequency_MHz=195.5,
@@ -181,7 +181,9 @@ def test_cofit_mixed_1d_and_2d_mqmas():
     d2 = twod.Data2D(f2_ppm=k.f2_ppm, f1_ppm=k.f1_ppm, z=zt, nucleus="27Al",
                      larmor_MHz=195.5)
 
-    res = fit_cofit([(czjzek(1.5), (x, y1)), (czjzek(1.5), d2)])
+    # both simulated from the same distribution, so sigma_Cq is tied on purpose
+    # (a 1D + 2D co-fit leaves it per dataset by default: multifit.MQMAS_UNSHARED)
+    res = fit_cofit([(czjzek(1.5), (x, y1)), (czjzek(1.5), d2)], share=DEFAULT_SHARE)
     assert [pd["kind"] for pd in res.per_dataset] == ["1d", "2d"]
     s0 = res.recipes[0].sites[0].params["sigma_Cq_MHz"].value
     assert s0 == pytest.approx(3.0, abs=0.1)

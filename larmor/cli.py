@@ -553,8 +553,11 @@ def cmd_multifit(args: argparse.Namespace) -> int:
         entries.append((recipe, ppm[order], amp[order]))
 
     share = tuple(args.share.split(",")) if args.share else DEFAULT_SHARE
-    print(f"fitting {len(entries)} datasets, sharing: {', '.join(share)}")
-    result = fit_multi(entries, share=share)
+    weighting = getattr(args, "weighting", "max") or "max"
+    print(f"fitting {len(entries)} datasets, sharing: {', '.join(share)}; "
+          f"weighting: {weighting}")
+    result = fit_multi(entries, share=share, weighting=weighting)
+    print("residual points per dataset: " + " / ".join(str(n) for n in result.points))
     print(result.report)
     for k, (recipe, rp) in enumerate(zip(result.recipes, args.recipes)):
         print(f"dataset {k}: RMSD {result.rmsd[k]:.4f}  "
@@ -860,6 +863,10 @@ def main(argv: list[str] | None = None) -> int:
     p_mf.add_argument("recipes", nargs="+", help="two or more .recipe.json")
     p_mf.add_argument("--share", help="comma-separated parameter names "
                                       "(default: physical set)")
+    p_mf.add_argument("--weighting", choices=["max", "equal"], default="max",
+                      help="max: each spectrum scaled to its maximum, so it weighs "
+                           "by its number of points (default); equal: every "
+                           "spectrum contributes its mean square residual")
     p_mf.set_defaults(func=cmd_multifit)
 
     p_bf = sub.add_parser("batchfit", help="batch fit many 1D spectra with one "

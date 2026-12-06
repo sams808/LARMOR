@@ -32,6 +32,27 @@ DEFAULT_SHARE = ("isotropic_chemical_shift_ppm", "sigma_Cq_MHz", "Cq_MHz",
                  "czjzek_d", "shift_slope_ppm_per_MHz", "split_ppm", "pop_a",
                  "k_ex_hz")
 
+#: distribution widths an MQMAS map and a 1D MAS spectrum need not share: the
+#: multiple-quantum excitation and conversion favour small C_Q, and the 2D
+#: kernel has no such efficiency, so the map sees a narrower or shifted part of
+#: each distribution than the 1D. Measured on the shipped pCABS2-4 27Al data
+#: (3QMAS 3620 + 1D 3616, three Czjzek sites): shared, these widths put the 1D
+#: RMSD at 4.3x its own fit's (0.0266 against 0.0062); per dataset, with equal
+#: weights, both datasets end within 2 % of their single fits, and the AlO6
+#: sigma_Cq is 0.80 MHz in the map against 1.63 MHz in the 1D.
+MQMAS_UNSHARED = ("sigma_Cq_MHz", "eps", "shift_fwhm_ppm")
+#: the default share of a co-fit that mixes 1D spectra and 2D (MQMAS) maps
+MQMAS_1D_SHARE = tuple(p for p in DEFAULT_SHARE if p not in MQMAS_UNSHARED)
+#: how datasets are weighted against each other (see fit_cofit)
+WEIGHTINGS = ("max", "equal")
+
+
+def default_share(kinds) -> tuple[str, ...]:
+    """The default shared parameters for datasets of these kinds ("1d"/"2d"):
+    MQMAS_1D_SHARE when 1D and 2D are mixed, DEFAULT_SHARE otherwise."""
+    kinds = set(kinds)
+    return MQMAS_1D_SHARE if {"1d", "2d"} <= kinds else DEFAULT_SHARE
+
 
 @dataclass
 class MultiFitResult:
@@ -39,6 +60,9 @@ class MultiFitResult:
     lmfit_result: lmfit.minimizer.MinimizerResult
     rmsd: list[float]
     per_dataset: list[dict]          # {"x":..., "y_fit":..., "per_site":...}
+    share: tuple[str, ...] = ()      # the parameter names that were tied
+    weighting: str = "max"           # see fit_cofit
+    points: list[int] | None = None  # residual points per dataset
 
     @property
     def report(self) -> str:
@@ -56,13 +80,14 @@ def _pname(k: int, i: int, site, pname: str) -> str:
 def fit_multi(entries: list[tuple[Recipe, np.ndarray, np.ndarray]],
               share: tuple[str, ...] = DEFAULT_SHARE,
               windows: list[tuple[float, float] | None] | None = None,
+              weighting: str = "max",
               ) -> MultiFitResult:
     """Simultaneously fit several 1D (recipe, ppm, amp) datasets.
 
     Backward-compatible wrapper around :func:`fit_cofit`.
     """
     conv = [(r, (np.asarray(ppm), np.asarray(amp))) for r, ppm, amp in entries]
-    return fit_cofit(conv, share=share, windows=windows)
+    return fit_cofit(conv, share=share, windows=windows, weighting=weighting)
 
 
 def _prepare_1d(rec: Recipe, ppm, amp, window):
@@ -102,9 +127,10 @@ def _prepare_2d(rec: Recipe, data2d, method: str):
             "z_exp": z0, "w": 1.0 / (np.abs(z0).max() or 1.0)}
 
 
-def fit_cofit(entries: list[tuple], share: tuple[str, ...] = DEFAULT_SHARE,
+def fit_cofit(entries: list[tuple], share: tuple[str, ...] | None = None,
               windows: list | None = None, method: str = "3QMAS",
               iter_cb=None, tol=None, compute_errorbars: bool = True,
+              weighting: str = "max",
               ) -> MultiFitResult:
     """Co-fit a mix of 1D and 2D (MQMAS) datasets with shared physical model.
 
@@ -113,11 +139,25 @@ def fit_cofit(entries: list[tuple], share: tuple[str, ...] = DEFAULT_SHARE,
     recipe is the same physical site; parameters in ``share`` are tied to
     dataset 0, so e.g. an MQMAS 2D and a 1D MAS spectrum of the same sample are
     fit together with a common Cq/eta/delta while amplitudes stay independent.
+
+    ``share=None`` takes :func:`default_share` of the datasets' kinds: when 1D
+    and 2D are mixed, the distribution widths (MQMAS_UNSHARED) stay per
+    dataset. ``weighting``: ``"max"`` divides each dataset's residual by its
+    largest |experiment| value, so a dataset weighs in proportion to its number
+    of residual points (an MQMAS map's kernel grid usually outnumbers a 1D
+    window 30 to 1); ``"equal"`` also divides by the square root of that
+    number, so every dataset contributes its mean square residual and none
+    dominates by point count.
     """
     from larmor import twod
 
     if len(entries) < 2:
         raise ValueError("co-fit needs at least two datasets")
+    if weighting not in WEIGHTINGS:
+        raise ValueError(f"weighting must be one of {WEIGHTINGS}, got {weighting!r}")
+    if share is None:
+        share = default_share("2d" if hasattr(spec, "z") else "1d" for _, spec in entries)
+    share = tuple(share)
     recipes = [rec for rec, _ in entries]
     n_sites = len(recipes[0].sites)
     for r in recipes[1:]:
@@ -138,6 +178,11 @@ def fit_cofit(entries: list[tuple], share: tuple[str, ...] = DEFAULT_SHARE,
             ppm, amp = spec
             prep.append(_prepare_1d(rec, np.asarray(ppm, float),
                                     np.asarray(amp, float), win))
+    points = [int(np.prod(e["kernel"].shape)) if e["kind"] == "2d" else int(e["sel"].sum())
+              for e in prep]
+    if weighting == "equal":
+        for e, n in zip(prep, points):
+            e["w"] /= np.sqrt(max(n, 1))
 
     # ---------------- parameters
     params = lmfit.Parameters()
@@ -288,4 +333,5 @@ def fit_cofit(entries: list[tuple], share: tuple[str, ...] = DEFAULT_SHARE,
                                 "f1": e["kernel"].f1_ppm + r.mqmas_f1_ref_ppm,
                                 "z_fit": total, "per_site": per})
     return MultiFitResult(recipes=recipes, lmfit_result=result, rmsd=rmsds,
-                          per_dataset=per_dataset)
+                          per_dataset=per_dataset, share=share,
+                          weighting=weighting, points=points)

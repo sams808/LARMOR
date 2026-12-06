@@ -598,6 +598,16 @@ def test_cofit_two_recipes_tables_tie_and_fit(qapp, win):
     tie_keys = set(win._cofit_tie.keys())
     assert tie_keys == {"isotropic_chemical_shift_ppm", "sigma_Cq_MHz",
                         "shift_fwhm_ppm", "line_fwhm_ppm"}
+    # by default a 1D + 2D co-fit ties δiso but not the distribution widths
+    # (multifit.MQMAS_UNSHARED): the map sees a C_Q-selected part of each one
+    assert win._cofit["tie"] >= {"isotropic_chemical_shift_ppm"}
+    assert not win._cofit["tie"] & {"sigma_Cq_MHz", "shift_fwhm_ppm"}
+    assert not win._cofit_tie["sigma_Cq_MHz"].isChecked()
+    win._cofit["r1"]["sites"][0]["params"]["sigma_Cq_MHz"]["value"] = 2.4
+    win._cofit_on_edit(1)
+    assert win._cofit["r2"]["sites"][0]["params"]["sigma_Cq_MHz"]["value"] != 2.4
+    win._cofit_tie["sigma_Cq_MHz"].setChecked(True)      # tie it by hand
+    assert "sigma_Cq_MHz" in win._cofit["tie"]
     # two independent tables bound to r1 and r2
     assert win.cofit_table1d._recipe is win._cofit["r1"]
     assert win.cofit_table2d._recipe is win._cofit["r2"]

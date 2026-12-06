@@ -115,15 +115,27 @@ choose, parameter by parameter, what is **tied**:
   independently.
 - A **tied** parameter is optimised as one shared value (lmfit `expr` linkage);
   an **untied** one is free in each dataset.
+- **Default ties of a 1D + MQMAS co-fit:** δ_iso and the single-valued
+  quadrupolar parameters are tied; the **distribution widths** — σ(Cq), dCS
+  (`shift_fwhm_ppm`) and the ext. Czjzek `eps` — are **not**. Their boxes carry a
+  tooltip saying why; tick them to tie them anyway.
 - Sites keep the **same colour** across the 1D and 2D panels, so Al⁽⁴⁾ is the same
   colour everywhere.
 
 ### Two common cases
 
-- **1D + MQMAS of one sample.** Tie $\delta_\text{iso}$ and the Czjzek widths you
-  trust from the high-resolution MQMAS, but let the 1D keep its own line
-  broadening. This anchors the isotropic shifts while respecting that the 1D MAS
-  envelope is broader.
+- **1D + MQMAS of one sample.** Tie $\delta_\text{iso}$, which the map resolves,
+  and let each dataset keep its own distribution widths. The 3Q excitation and
+  the 3Q→1Q conversion favour small $C_Q$, so the map shows the small-$C_Q$ part
+  of each distribution more strongly than the 1D does; the 2D kernel does not
+  model that efficiency. On the shipped pCABS2-4 ²⁷Al data (3QMAS `3620` with the
+  1D `3616`, three Czjzek sites), tying σ(Cq) and dCS as well leaves the 1D at
+  4.3 × the RMSD of its own fit (0.0266 against 0.0062); untied, with equal
+  weights, both datasets end within 2 % of their single fits, and the AlO₆
+  σ(Cq) comes out at 0.80 MHz in the map against 1.63 MHz in the 1D. The ext.
+  Czjzek mean $C_Q$ and $\eta$ share their names with the single-valued
+  crystalline parameters and stay tied by default; untie them by hand for a
+  glass.
 - **Multi-field (same nucleus, two B₀).** The **quadrupolar** parameters ($C_Q$,
   $\eta$, $P_Q$) are field-independent and *should* be tied; the second-order
   quadrupolar shift scales as $1/\nu_0^2$, so tying $C_Q$ across fields is a
@@ -138,6 +150,21 @@ choose, parameter by parameter, what is **tied**:
   **pre-scaled** per dataset (a 1D in raw counts and a normalised 2D map start on
   very different scales), and a **progress bar** shows iteration and RMS. Fitted
   values, with errors, are written back into each panel's table.
+- **Equal weight** (control bar). Each dataset's residual is divided by its
+  largest data value, so both are on a 0–1 scale — but a dataset still weighs in
+  proportion to its number of points, and an MQMAS kernel grid (18 432 points by
+  default) outweighs a 1D window (614 points on the shipped example) about 30 to
+  1: the map then decides the tied parameters and the 1D takes the misfit.
+  Ticked, each residual is also divided by the square root of its number of
+  points, so each dataset contributes its mean square residual and neither
+  dominates. The status bar says which weighting ran, with the point counts.
+  The weighting can move a site the data barely determine: on the shipped
+  example the AlO₆ δ_iso comes out at 0.6 ppm weighted by points and at 4.7 ppm
+  with equal weights, while the map's RMSD changes by 0.7 % (the 1D's drops
+  from 0.0083 to 0.0063, as the 1D gains weight). Report such a site with that
+  spread.
+  From the command line: `larmor multifit … --weighting equal`; in Python:
+  `multifit.fit_cofit(..., weighting="equal")`.
 - **Close** adopts the 1D recipe as the main-window model.
 
 Show/hide, bounds, `Fix`, links and paddles all work in the co-fit tables exactly

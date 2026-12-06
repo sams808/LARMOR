@@ -51,6 +51,12 @@ class _CofitMixin:
         for b in (self.btnCofitAdd, self.btnCofitPrev, self.btnCofitRun,
                   self.btnCofitClose):
             ctl.addWidget(b)
+        self.cbCofitEqual = QCheckBox("Equal weight")
+        self.cbCofitEqual.setToolTip(
+            "Weigh the 1D and the 2D equally: each contributes its mean square "
+            "residual.\nUnticked, each dataset weighs by its number of points, "
+            "and the 2D map's grid usually outnumbers the 1D about 30 to 1.")
+        ctl.addWidget(self.cbCofitEqual)
         ctl.addStretch(1)
         self.cofit_rmsd = QLabel("")
         self.cofit_rmsd.setStyleSheet("font-weight:600;")   # theme palette colour
@@ -150,10 +156,17 @@ class _CofitMixin:
                 w.setParent(None)
         self._cofit_tie = {}
         lay.addWidget(QLabel("Tie 1D↔2D:"))
+        from larmor.multifit import MQMAS_UNSHARED
+
         tie = (self._cofit or {}).get("tie", set())
         for p in self._cofit_tieable():
             cb = QCheckBox(self._COFIT_LABEL.get(p, p))
             cb.setChecked(p in tie)
+            if p in MQMAS_UNSHARED:
+                cb.setToolTip(
+                    "A distribution width: not tied by default. The MQMAS map sees "
+                    "the small-C_Q part of each distribution more strongly than the "
+                    "1D does, so the two usually need their own value.")
             cb.toggled.connect(lambda on, name=p: self._cofit_tie_toggled(name, on))
             self._cofit_tie[p] = cb; lay.addWidget(cb)
         lay.addStretch(1)
@@ -230,9 +243,11 @@ class _CofitMixin:
 
     @staticmethod
     def _default_tie(recipe) -> list:
-        from larmor.multifit import DEFAULT_SHARE
+        # the page always co-fits a 1D with a 2D map: the distribution widths
+        # stay per dataset (multifit.MQMAS_UNSHARED)
+        from larmor.multifit import MQMAS_1D_SHARE
         present = {p for s in recipe.get("sites", []) for p in s.get("params", {})}
-        return [p for p in DEFAULT_SHARE if p in present]
+        return [p for p in MQMAS_1D_SHARE if p in present]
 
     def _on_central_changed(self, *_):
         """Leaving the co-fit page (loading data, switching workspace, …) exits
@@ -440,8 +455,10 @@ class _CofitMixin:
                 rms = float("nan")
             self._progress_tick(it if isinstance(it, int) else 0, rms)
             QApplication.processEvents()
+        weighting = "equal" if self.cbCofitEqual.isChecked() else "max"
         try:
-            result = fit_cofit(entries, share=share, iter_cb=_cb, tol=_fit_tol())
+            result = fit_cofit(entries, share=share, iter_cb=_cb, tol=_fit_tol(),
+                               weighting=weighting)
         except Exception as exc:
             self._progress_end(False)
             self.btnCofitRun.setEnabled(True)
@@ -457,7 +474,9 @@ class _CofitMixin:
             "RMSD  " + " · ".join(f"{k} {r:.4f}" for k, r in
                                   zip(("1D", "2D"), result.rmsd)))
         self.statusBar().showMessage(
-            "co-fit done — tied parameters shared, untied ones fit independently")
+            "co-fit done — tied parameters shared, untied ones fit independently"
+            + (" · equal weight per dataset" if weighting == "equal" else
+               f" · weighted by points ({' / '.join(str(n) for n in result.points)})"))
 
     def _cofit_apply_to_main(self):
         """Adopt the 1D recipe as the main fit when closing (so the workbench
