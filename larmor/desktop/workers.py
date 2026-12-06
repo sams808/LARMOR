@@ -18,6 +18,47 @@ from PySide6.QtCore import QThread, Signal
 from larmor.recipe import Recipe
 from larmor.desktop.prefs import settings as _settings
 
+# Every started worker, held until its thread has ended. A QThread whose
+# Python wrapper is freed while the thread still runs is destroyed under it:
+# Qt aborts ("QThread: Destroyed while thread is still running") or the
+# process segfaults. Without this list a worker lives only as long as the
+# object that holds it, and a window that is closed and dropped (a test
+# fixture, a tool window) goes to the cyclic garbage collector with its
+# workers, which then free a thread that may still be running -- the
+# intermittent "Fatal Python error: Aborted / Segmentation fault ...
+# Garbage-collecting" of the series-mode tests in CI (Windows and Linux,
+# PySide6 6.11.2), reproduced outside LARMOR by collecting a running QThread.
+_LIVE_THREADS: list = []
+
+
+def _thread_ended(t) -> bool:
+    """True once ``t`` may be freed: never started, or run() and Qt's own
+    finish are both over. ``isRunning()`` is not enough -- it turns False when
+    the finish phase begins, before the thread has ended; ``wait(0)`` returns
+    True only after it."""
+    try:
+        return bool(t.wait(0))
+    except RuntimeError:                 # the C++ side is already gone
+        return True
+
+
+def live_threads() -> list:
+    """The started workers whose threads have not ended yet (prunes the
+    others)."""
+    _LIVE_THREADS[:] = [t for t in _LIVE_THREADS if not _thread_ended(t)]
+    return list(_LIVE_THREADS)
+
+
+class WorkerThread(QThread):
+    """A QThread that cannot be freed while it runs: ``start()`` registers
+    it in a module list that keeps it until its thread has ended (pruned at
+    the next start). Every LARMOR worker derives from it."""
+
+    def start(self, *args):
+        live_threads()
+        _LIVE_THREADS.append(self)
+        super().start(*args)
+
 
 def _emit_progress(sig, should_stop=None, converge_frac=None):
     """An lmfit iter_cb that reports (evaluation, residual stdev) to a Qt signal.
@@ -102,7 +143,7 @@ class _StoppableFit:
         self._stop = True
 
 
-class FitWorker(QThread, _StoppableFit):
+class FitWorker(WorkerThread, _StoppableFit):
     done = Signal(object, str)          # (result, stop_mode)
     failed = Signal(str)
     progress = Signal(int, float)                # (iteration, residual rms)
@@ -143,7 +184,7 @@ class FitWorker(QThread, _StoppableFit):
             self.failed.emit(str(exc))
 
 
-class Fit2DWorker(QThread, _StoppableFit):
+class Fit2DWorker(WorkerThread, _StoppableFit):
     done = Signal(object, str)
     failed = Signal(str)
     progress = Signal(int, float)
@@ -169,7 +210,7 @@ class Fit2DWorker(QThread, _StoppableFit):
             self.failed.emit(str(exc))
 
 
-class SeqWorker(QThread, _StoppableFit):
+class SeqWorker(WorkerThread, _StoppableFit):
     """The series mode's auto sweep: ``larmor.seqfit.run_sequential`` over
     the members' ``(Recipe, ppm, amp, window)`` entries, off the GUI thread.
     ``step`` fires after every spectrum of every pass; the Stop (keep) /
@@ -211,7 +252,7 @@ class SeqWorker(QThread, _StoppableFit):
             self.failed.emit(str(exc))
 
 
-class KernelWarmWorker(QThread):
+class KernelWarmWorker(WorkerThread):
     """Pre-build the default Czjzek kernel in the background while the user
     is still placing lines. The nucleus, field, spin rate and window are all
     known the moment a spectrum opens; waiting until the first Simulate
@@ -251,7 +292,7 @@ class KernelWarmWorker(QThread):
             pass
 
 
-class SimWorker(QThread):
+class SimWorker(WorkerThread):
     done = Signal(object, object, object)
     failed = Signal(str)
     kernel_progress = Signal(int, int)           # (chunk done, chunks total)

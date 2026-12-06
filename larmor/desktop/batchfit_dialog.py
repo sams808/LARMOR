@@ -21,7 +21,7 @@ from pathlib import Path
 
 import numpy as np
 import pyqtgraph as pg
-from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QAction, QColor
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
@@ -43,6 +43,7 @@ from larmor.families import GROUP_PARAMS
 from larmor.io.scan import disambiguate, sample_label
 from larmor.series_table import SeriesTable
 from larmor.desktop.prefs import settings as _settings
+from larmor.desktop.workers import WorkerThread
 
 PER_TAB = 9        # 3×3 grid per tab
 
@@ -117,7 +118,7 @@ def baseline_processing_op(kind: str, order: int = 3) -> list[dict]:
     return [step]
 
 
-class _BatchWorker(QThread):
+class _BatchWorker(WorkerThread):
     done = Signal(object, str)          # (result, stop_mode)
     failed = Signal(str)
     progress = Signal(int, float)
@@ -156,7 +157,7 @@ class _BatchWorker(QThread):
             self.failed.emit(str(exc))
 
 
-class _ErrorWorker(QThread):
+class _ErrorWorker(WorkerThread):
     """Run a per-spectrum error analysis (covariance / Monte-Carlo / χ² profile)
     on a finished batch result, off the UI thread and interruptibly."""
     done = Signal(object)                       # the (mutated) result
