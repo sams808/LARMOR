@@ -1894,10 +1894,13 @@ def test_fit_worker_stop_and_cancel_return_within_a_second_mid_evaluation(qapp, 
 
     model = mbase.REGISTRY["gauss_lor"]
     orig = model.render
+    renders = []                        # perf_counter time at which each render ended
 
     def slow(values, ctx):
         time.sleep(0.08)
-        return orig(values, ctx)
+        out = orig(values, ctx)
+        renders.append(time.perf_counter())
+        return out
 
     monkeypatch.setitem(mbase.REGISTRY, "gauss_lor",
                         dataclasses.replace(model, render=slow))
@@ -1932,7 +1935,13 @@ def test_fit_worker_stop_and_cancel_return_within_a_second_mid_evaluation(qapp, 
         latency = time.perf_counter() - t_req
         fw.wait()
         qapp.processEvents()
-        assert latency < 1.0, latency
+        # one render to notice + the six of the kept point's final render: counted,
+        # not timed (hosted macOS runners stretch the sleeps: 1.02-1.21 s measured
+        # there for the same 7 renders that take 0.52-0.62 s locally, 2026-12-06);
+        # the loose time bound only catches a stop that is not honoured at all
+        after = [t for t in renders if t > t_req]
+        assert len(after) <= 7, (mode, len(after))
+        assert latency < 2.5, latency
         assert "failed" not in got, got
         assert got.get("mode") == mode
         assert got.get("res") is not None and got["res"].lmfit_result.aborted

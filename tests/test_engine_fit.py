@@ -580,7 +580,8 @@ def test_waiting_for_another_build_still_honours_stop(monkeypatch):
 
 def _six_slow_lines(sleep_s: float, monkeypatch):
     """Six gauss_lor sites whose render sleeps: one residual evaluation costs
-    6 x sleep_s, the unit of Stop latency before this change."""
+    6 x sleep_s, the unit of Stop latency before this change. Also returns the
+    perf_counter time at which each render ended."""
     import dataclasses
     import time
 
@@ -588,10 +589,13 @@ def _six_slow_lines(sleep_s: float, monkeypatch):
 
     model = mbase.REGISTRY["gauss_lor"]
     orig = model.render
+    renders: list[float] = []
 
     def slow(values, ctx):
         time.sleep(sleep_s)
-        return orig(values, ctx)
+        out = orig(values, ctx)
+        renders.append(time.perf_counter())
+        return out
 
     monkeypatch.setitem(mbase.REGISTRY, "gauss_lor",
                         dataclasses.replace(model, render=slow))
@@ -604,14 +608,14 @@ def _six_slow_lines(sleep_s: float, monkeypatch):
     r = Recipe(nucleus="27Al", larmor_frequency_MHz=130.3, sites=sites)
     ctx = engine.make_context(r, exp_ppm=x)
     y = np.sum([engine.simulate_site(s, ctx) for s in r.sites], axis=0)
-    return r, x, y * 1.3
+    return r, x, y * 1.3, renders
 
 
 def test_stop_between_site_renders_returns_within_a_second_and_keeps_the_last_point(monkeypatch):
     import threading
     import time
 
-    r, x, y = _six_slow_lines(0.08, monkeypatch)        # 0.48 s per evaluation
+    r, x, y, renders = _six_slow_lines(0.08, monkeypatch)   # 0.48 s per evaluation
     flag = {"stop": False, "t_req": None}
     seen = []
 
@@ -632,9 +636,15 @@ def test_stop_between_site_renders_returns_within_a_second_and_keeps_the_last_po
         res = fitmod.fit(r, x, y, window_ppm=(120.0, -20.0), iter_cb=cb)
     t_back = time.perf_counter()
     assert flag["t_req"] is not None
-    # one render (0.08 s) to notice + the final full-grid render of the kept
-    # point (six renders, 0.48 s); before, a whole evaluation had to finish
-    assert t_back - flag["t_req"] < 1.0
+    # one render to notice + the final full-grid render of the kept point (six
+    # renders); before, a whole evaluation had to finish (up to 5 + 6 = 11).
+    # Counted, not timed: the renders are sleeps, and hosted macOS runners
+    # stretch them (1.06 s measured there for these 7 renders, 0.60 s locally,
+    # the same 7 renders at both commits compared, 2026-12-06). The loose time
+    # bound only catches a stop that is not honoured at all.
+    after = [t for t in renders if t > flag["t_req"]]
+    assert len(after) <= 7, len(after)
+    assert t_back - flag["t_req"] < 2.5
     assert res.lmfit_result.aborted
     # the recipe holds the last COMPLETE evaluation's values, not the trial
     # point whose evaluation was abandoned
