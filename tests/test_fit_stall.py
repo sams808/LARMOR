@@ -1,0 +1,199 @@
+"""A first pass that stops on scipy's step test before the minimum.
+
+scipy's trf ends when a trial step is shorter than xtol * |x| on the raw
+parameter vector, which the amplitudes dominate: on a grid-simulated model a
+few rejected steps are enough to stop it on a slope (measured on the shipped
+11B example started at s0.eta = 0.1). fit.fit recognises the stop from the
+Jacobian scipy returns (fit._predicted_decrease), goes on with the step test
+off, sends a stalled pass through the covariance pass as well, and reports a
+fit it could not finish (FitResult.not_converged, a recipe note, a health chip).
+"""
+import os
+from types import SimpleNamespace
+
+import numpy as np
+
+os.environ.setdefault("LARMOR_NO_SESSION", "1")
+import pytest
+
+from larmor import fit as fitmod
+from larmor import fithealth
+from larmor.recipe import Param, Recipe, SiteModel
+
+WINDOW = (50.0, -50.0)
+TRUE = {"amplitude": 2.5, "b": 10.0, "c": 6.0}
+
+
+def _gauss_case(b=8.0, c=4.0):
+    x = np.linspace(-50, 50, 600)
+    y = TRUE["amplitude"] * np.exp(-((x - TRUE["b"]) / TRUE["c"]) ** 2)
+    y = y + np.random.default_rng(0).normal(0, 0.01, x.size)
+    r = Recipe(nucleus="1H", larmor_frequency_MHz=100.0, sites=[SiteModel(
+        model="function", label="fn", func="exp(-((x - b) / c)**2)", params={
+            "amplitude": Param(1.0, min=0.0), "a": Param(0.0, vary=False),
+            "b": Param(b), "c": Param(c, min=0.1)})])
+    return r, x, y
+
+
+def _stop_first_pass_early(monkeypatch, xtol=0.5):
+    """The first least_squares call gets a coarse xtol, so that it stops on the
+    step test after its first steps, as the 11B pass does; every call is
+    recorded as (method, xtol given, status)."""
+    real = fitmod.lmfit.minimize
+    calls = []
+
+    def spy(fcn, params, **k):
+        if k.get("method") == "least_squares" and not calls:
+            k = dict(k, xtol=xtol)
+        out = real(fcn, params, **k)
+        calls.append((k.get("method"), k.get("xtol", "default"), getattr(out, "status", None)))
+        return out
+
+    monkeypatch.setattr(fitmod.lmfit, "minimize", spy)
+    return calls
+
+
+def _notes(recipe):
+    return [n for n in recipe.notes if n.startswith(fitmod.NOT_CONVERGED_NOTE_PREFIX)]
+
+
+# --------------------------------------------------------- the prediction
+def _linear(seed=1):
+    rng = np.random.default_rng(seed)
+    A = rng.normal(size=(50, 3))
+    y = A @ np.array([1.0, -2.0, 0.5]) + rng.normal(0, 0.1, 50)
+    return A, y
+
+
+def _fake(A, y, x):
+    return SimpleNamespace(jac=A, fun=A @ x - y, var_names=["p0", "p1", "p2"])
+
+
+def test_predicted_decrease_is_the_exact_decrease_of_a_linear_problem():
+    A, y = _linear()
+    x0 = np.array([0.0, 0.0, 0.0])
+    chi0 = float(np.sum((A @ x0 - y) ** 2))
+    xmin = np.linalg.lstsq(A, y, rcond=None)[0]
+    chimin = float(np.sum((A @ xmin - y) ** 2))
+    assert fitmod._predicted_decrease(_fake(A, y, x0)) == pytest.approx(
+        (chi0 - chimin) / chi0, rel=1e-10)
+    assert fitmod._predicted_decrease(_fake(A, y, xmin)) < 1e-20
+
+
+def test_predicted_decrease_leaves_out_the_parameters_it_is_told_to():
+    """With p2 skipped, the decrease available with p2 held where it is."""
+    A, y = _linear()
+    x0 = np.array([0.0, 0.0, 3.0])
+    chi0 = float(np.sum((A @ x0 - y) ** 2))
+    y2 = y - A[:, 2] * x0[2]
+    x01 = np.linalg.lstsq(A[:, :2], y2, rcond=None)[0]
+    chi_held = float(np.sum((A[:, :2] @ x01 - y2) ** 2))
+    assert fitmod._predicted_decrease(_fake(A, y, x0), skip=["p2"]) == pytest.approx(
+        (chi0 - chi_held) / chi0, rel=1e-10)
+
+
+def test_predicted_decrease_is_none_without_a_jacobian():
+    assert fitmod._predicted_decrease(SimpleNamespace(var_names=["a"])) is None
+    bad = SimpleNamespace(jac=np.ones((3, 2)), fun=np.ones(3), var_names=["a"])
+    assert fitmod._predicted_decrease(bad) is None
+
+
+# --------------------------------------------------------------- the fit
+def test_a_pass_stopped_on_a_slope_goes_on_to_the_minimum(monkeypatch):
+    calls = _stop_first_pass_early(monkeypatch)
+    r, x, y = _gauss_case()
+    res = fitmod.fit(r, x, y, window_ppm=WINDOW)
+    assert calls[0][0] == "least_squares" and calls[0][2] == 3      # stopped on the step test
+    assert calls[1][:2] == ("least_squares", None)                  # went on with it off
+    p = r.sites[0].params
+    for name, true in TRUE.items():
+        assert p[name].value == pytest.approx(true, abs=0.01)
+    assert res.converged and _notes(r) == []
+
+
+def test_without_the_continuation_the_covariance_pass_finds_the_minimum(monkeypatch):
+    """The second mechanism alone: the stalled pass goes through the covariance
+    pass, which ends lower, and the restarted first pass finishes the fit."""
+    monkeypatch.setattr(fitmod, "FIRST_PASS_CONTINUATIONS", 0)
+    calls = _stop_first_pass_early(monkeypatch)
+    r, x, y = _gauss_case()
+    res = fitmod.fit(r, x, y, window_ppm=WINDOW)
+    assert calls[1][0] == "leastsq"
+    p = r.sites[0].params
+    for name, true in TRUE.items():
+        assert p[name].value == pytest.approx(true, abs=0.01)
+    assert res.converged
+
+
+def test_a_stall_nothing_could_follow_is_reported(monkeypatch):
+    """No continuation, no covariance pass (as in a Monte-Carlo trial): the
+    fit ends on the slope, and says so in the result, the recipe and the
+    health verdict; the next fit that converges takes the note away."""
+    monkeypatch.setattr(fitmod, "FIRST_PASS_CONTINUATIONS", 0)
+    calls = _stop_first_pass_early(monkeypatch)
+    r, x, y = _gauss_case()
+    res = fitmod.fit(r, x, y, window_ppm=WINDOW, compute_errorbars=False)
+    assert [c[0] for c in calls] == ["least_squares"]
+    assert abs(r.sites[0].params["b"].value - TRUE["b"]) > 0.01      # really not there
+    assert not res.converged and "step size" in res.not_converged
+    assert len(_notes(r)) == 1
+    h = fithealth.assess(r, y, res.y_fit, lmfit_result=res.lmfit_result)
+    assert "unconverged" in h.kinds() and h.level == "check"
+
+    monkeypatch.undo()
+    res2 = fitmod.fit(r, x, y, window_ppm=WINDOW)
+    assert res2.converged and _notes(r) == []
+    h2 = fithealth.assess(r, y, res2.y_fit, lmfit_result=res2.lmfit_result)
+    assert "unconverged" not in h2.kinds()
+
+
+def test_a_pass_stopped_on_the_step_test_at_its_minimum_is_left_alone(monkeypatch):
+    """The 27Al example stops on the step test at its minimum: no continuation
+    and no extra pass may run (its evaluations, and the M1 timings, stand).
+    Started a hair off the minimum, so that the step test (and not the
+    gradient test, as from the minimum itself) ends the pass."""
+    r0, x, y = _gauss_case()
+    fitmod.fit(r0, x, y, window_ppm=WINDOW)
+    start = {k: q.value for k, q in r0.sites[0].params.items()}
+    calls = _stop_first_pass_early(monkeypatch)
+    r, x, y = _gauss_case(b=start["b"] + 0.003, c=start["c"])
+    r.sites[0].params["amplitude"].value = start["amplitude"]
+    res = fitmod.fit(r, x, y, window_ppm=WINDOW)
+    assert calls[0][2] == 3
+    assert [c[0] for c in calls] == ["least_squares"]
+    assert res.converged
+
+
+def test_a_health_verdict_before_any_fit_ignores_the_note():
+    r, x, y = _gauss_case()
+    r.notes.append(fitmod.NOT_CONVERGED_NOTE_PREFIX + ": left from somewhere")
+    h = fithealth.assess(r, None, None, fitted=False)
+    assert "unconverged" not in h.kinds()
+
+
+@pytest.mark.slow
+def test_the_11b_example_started_at_eta_01_reaches_a_minimum():
+    """Measured before the fix: from s0.eta = 0.1 the fit stopped at chi2
+    7.38e11 with the line positions unmoved and no warning; fitted again from
+    there it went on (5.47e11). Now its end point must be a fixed point:
+    fitting again from it finds nothing lower. Which minimum it reaches is not
+    pinned: this example has several within 1 % of each other near eta = 0
+    (6.641e11 and 6.694e11 were both measured, the first in a fresh process,
+    the second after one unrelated LAPACK call had changed the rounding of
+    the model at the 1e-7 level)."""
+    import copy
+    from pathlib import Path
+
+    from larmor import loader
+
+    src = Path(__file__).resolve().parents[1] / "examples" / "pCABS2-4_11B.recipe.json"
+    if not src.exists():
+        pytest.skip("example recipe not present")
+    ppm, amp, rec, _meta, _w = loader.load_any(str(src))
+    r = Recipe.from_dict(copy.deepcopy(rec))
+    r.sites[0].params["eta"].value = 0.1
+    first = fitmod.fit(r, ppm, amp, window_ppm=(30, -30))
+    assert first.converged
+    assert first.lmfit_result.chisqr < 0.95 * 7.377e11      # below where it used to stop
+    again = fitmod.fit(r, ppm, amp, window_ppm=(30, -30))
+    assert again.lmfit_result.chisqr >= (1 - 1e-4) * first.lmfit_result.chisqr

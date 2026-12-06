@@ -33,7 +33,7 @@ from larmor import models as model_registry
 from larmor.recipe import Recipe
 
 __all__ = [
-    "AT_BOUND_REL_TOL", "AT_BOUND_NOTE_PREFIX", "KINDS", "MARK", "LATEX",
+    "AT_BOUND_REL_TOL", "AT_BOUND_NOTE_PREFIX", "NOT_CONVERGED_NOTE_PREFIX", "KINDS", "MARK", "LATEX",
     "HELD_KINDS", "CSV_COLUMNS", "ParamStatus", "effective_bounds",
     "bound_side", "is_default_fixed", "at_model_default", "param_status",
     "recipe_statuses", "site_constraints", "csv_fields", "footnote", "summary",
@@ -44,6 +44,9 @@ AT_BOUND_REL_TOL = 1e-3
 #: the recipe note fit() writes (and prunes before rewriting) when
 #: parameters finished at a bound; the text after the prefix is unchanged
 AT_BOUND_NOTE_PREFIX = "parameters finished at a bound"
+#: the recipe note fit() writes (and prunes before rewriting) when the fit
+#: ended before a minimum; fithealth turns it into a chip
+NOT_CONVERGED_NOTE_PREFIX = "the fit stopped before a minimum"
 #: ``default`` is a parameter the model registry declares ``default_fixed``
 #: (the Czjzek family's lb, dmfit's greyed CzSimple Lb) still held at its
 #: model default: not fitted, but not a user constraint either -- no glyph,

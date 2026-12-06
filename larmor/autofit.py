@@ -137,7 +137,12 @@ def auto_fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
         trial = Recipe.from_dict(json.loads(base))
         _perturb(trial, rng, spread)
         try:
-            res = fitmod.fit(trial, exp_ppm, exp_amp, window_ppm=window_ppm)
+            # a scattered start that stalls is not followed here (fit's
+            # follow_stalls): following every one made the 12 starts of the
+            # 27Al example 3.4 times slower (35 124 evaluations, not 7 857) for
+            # the same winner. The winner is finished below if it stalled.
+            res = fitmod.fit(trial, exp_ppm, exp_amp, window_ppm=window_ppm,
+                             follow_stalls=False)
         except Exception:
             continue                     # a wild start can be unsimulatable
         trials.append(res.rmsd)
@@ -148,6 +153,19 @@ def auto_fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
             n_improved += 1
         if progress:
             progress(i + 2, n_starts + 1, best_rmsd)
+
+    # the winner stopped before its minimum: finish it with the full fit
+    if not getattr(best_result, "converged", True):
+        trial = Recipe.from_dict(json.loads(best_dict))
+        try:
+            res = fitmod.fit(trial, exp_ppm, exp_amp, window_ppm=window_ppm)
+        except Exception:
+            res = None
+        if res is not None and res.rmsd <= best_rmsd:
+            trials[trials.index(best_rmsd)] = res.rmsd    # the same start, finished
+            best_rmsd = res.rmsd
+            best_dict = json.dumps(trial.to_dict())
+            best_result = res
 
     # write the winner back into the caller's recipe object
     winner = json.loads(best_dict)
@@ -220,7 +238,7 @@ def _profile_point_worker(item):
         # error estimate), so skip the errorbar-rescue retry
         res = fitmod.fit(trial, exp_ppm, exp_amp, window_ppm=window_ppm,
                          compute_errorbars=False)
-        return float(res.lmfit_result.chisqr)
+        return float(res.lmfit_result.chisqr), bool(getattr(res, "converged", True))
     except Exception:
         return None
 
@@ -309,7 +327,14 @@ def error_profile(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
                                    max_workers=max_workers, should_stop=should_stop,
                                    on_result=_cb, executor=executor,
                                    heartbeat=heartbeat)
-    chi2 = np.array([np.nan if c is None else c for c in raw])
+    chi2 = np.array([np.nan if c is None else c[0] for c in raw])
+    # a scan point whose refit stopped before a minimum sits too high: the
+    # profile is jagged there and its interval too narrow
+    n_unconverged = sum(1 for c in raw if c is not None and not c[1])
+    if n_unconverged:
+        notes.append(f"{n_unconverged} of {len(raw)} scan refits stopped before a "
+                     "minimum: the profile is too high there and the interval "
+                     "may be too narrow")
     ok = np.isfinite(chi2)
     if ok.sum() < 3:
         raise RuntimeError("chi-square profile failed: too few valid points")
@@ -441,11 +466,18 @@ class MonteCarloResult:
     #: more than the Monte-Carlo σ: the fit on screen was not at the
     #: minimum the trials scatter around (labels)
     moved: list[str] = field(default_factory=list)
+    #: trials whose refit stopped before a minimum (fit.FitResult.converged
+    #: False): their values are points on a slope, and a σ that includes
+    #: them is too small (a stalled refit barely moves from its start)
+    n_unconverged: int = 0
 
     @property
     def summary(self) -> str:
         s = (f"Monte-Carlo errors from {self.n_ok}/{self.trials} synthetic "
              f"refits · noise σ = {self.noise:.4g}")
+        if self.n_unconverged:
+            s += (f" · {self.n_unconverged} refit(s) stopped before a minimum: "
+                  "σ may be too small")
         if self.moved:
             s += (" · the refit moved " + ", ".join(self.moved)
                   + " by more than σ: the fit on screen had not converged — "
@@ -476,8 +508,8 @@ def _mc_trial_worker(item):
         # the MC estimate IS the spread of .value across trials -- each
         # trial's own covariance/error bars are never read, so skip the
         # errorbar-rescue retry (worth up to 2x on every one of n_trials)
-        fitmod.fit(trial, exp_ppm, synth_amp, window_ppm=window_ppm,
-                  compute_errorbars=False)
+        res = fitmod.fit(trial, exp_ppm, synth_amp, window_ppm=window_ppm,
+                         compute_errorbars=False)
     except Exception:
         return None
     values = {(i, pn): float(trial.sites[i].params[pn].value)
@@ -487,7 +519,7 @@ def _mc_trial_worker(item):
         integrals = [float(v) for v in site_integrals(trial, window_ppm)[0]]
     except Exception:
         integrals = None            # disables the basis, not the run
-    return values, integrals
+    return values, integrals, bool(getattr(res, "converged", True))
 
 
 def monte_carlo_errors(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
@@ -582,11 +614,13 @@ def monte_carlo_errors(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
                                    on_result=_cb, executor=executor,
                                    heartbeat=heartbeat)
     n_ok = 0
+    n_unconverged = 0
     integral_rows: list = []
     for r in raw:
         if r is None:
             continue
-        values, ints = r
+        values, ints, conv = r
+        n_unconverged += not conv
         for key, val in values.items():
             collected[key].append(val)
         integral_rows.append(ints)
@@ -632,4 +666,4 @@ def monte_carlo_errors(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
     return MonteCarloResult(trials=n_trials, n_ok=n_ok, noise=sigma, seed=seed,
                             params=params, site_integrals=site_ints,
                             window_ppm=mc_window, ran_parallel=ran_parallel,
-                            moved=moved)
+                            moved=moved, n_unconverged=n_unconverged)

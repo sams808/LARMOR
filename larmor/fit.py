@@ -16,7 +16,8 @@ import numpy as np
 import lmfit
 
 from larmor import models as model_registry
-from larmor.paramstatus import AT_BOUND_NOTE_PREFIX, bound_side, effective_bounds
+from larmor.paramstatus import (AT_BOUND_NOTE_PREFIX, NOT_CONVERGED_NOTE_PREFIX,
+                                bound_side, effective_bounds)
 from larmor.engine import (KernelBuildCancelled, cancel_registered,
                            check_cancel, grid_restrictable, make_context,
                            simulate_site, site_width_margin)
@@ -196,6 +197,14 @@ class FitResult:
     #: so they carry no stderr and every other stderr is conditional on them.
     #: Empty when the covariance came out of the first pass.
     inert_params: list[str] = None
+    #: None when the fit ended at a minimum as far as it can tell; otherwise
+    #: why not (the same text as the recipe note, after
+    #: NOT_CONVERGED_NOTE_PREFIX). Never set on a fit the user stopped.
+    not_converged: str | None = None
+
+    @property
+    def converged(self) -> bool:
+        return self.not_converged is None
 
     @property
     def report(self) -> str:
@@ -216,6 +225,66 @@ CONVERGENCE_RESTARTS = 2
 #: hold free parameters without effect (see _inert_parameters) in the first
 #: pass too, not only for the error estimate. False restores 0.16.1.
 HOLD_INERT_IN_FIRST_PASS = True
+
+#: A first pass that stopped on scipy's step test (status 3) while one
+#: Gauss-Newton step from its end point still predicts at least this
+#: fraction of chi2 as a decrease, over the free parameters not on a bound,
+#: stopped on a slope (see _predicted_decrease and fit()). Measured
+#: (0.17, m2o_gn_predicted.py): the 11B example started at s0.eta = 0.1
+#: stops with 0.51 predicted and a second pass lowers chi2 by 8.7 %; at the
+#: minima of both shipped examples the prediction is 6e-9 to 1.4e-5, and at
+#: the end of 20 Monte-Carlo trials of the 27Al example at most 6.1e-3.
+STALL_PREDICTED_DECREASE = 1e-2
+
+#: how many times a stalled first pass goes on with the step test off, and
+#: for how many Jacobians' worth of evaluations at most each time (the 11B
+#: example from s0.eta = 0.1 needs ~17: 271 evaluations, 15 free parameters)
+FIRST_PASS_CONTINUATIONS = 2
+CONTINUATION_JACOBIANS = 20
+
+
+
+#: a residual whose norm is at most this fraction of the data's is at the
+#: rounding level (noise-free synthetic data; the kernels are float32, 1e-7
+#: relative), where a relative prediction means nothing: on an exact
+#: Gaussian (tests/test_fit_threshold.py) the first pass ends at chi2 3e-19
+#: with 72 % "predicted". Real spectra stay far above it (S/N < 1e6).
+RESIDUAL_FLOOR = 1e-6
+
+
+def _predicted_decrease(res, skip=(), floor: float = 0.0) -> float | None:
+    """Fraction of chi2 one Gauss-Newton step from the end point of a
+    least_squares pass predicts it can still remove, from the Jacobian and
+    residual scipy returns there (no new evaluation): |J dx|^2 / |f|^2 with
+    dx = lstsq(J, -f), over the free parameters not in ``skip`` (those on a
+    bound, whose step would leave it). ~0 at a minimum, 0 when |f|^2 <= ``floor``; None when the result
+    carries no Jacobian (another method, an aborted pass).
+
+    scipy's trf stops when a trial step, rejected or not, is shorter than
+    xtol * |x| on the RAW parameter vector, and |x| is the amplitudes
+    (1e6-1e7 counts on real data): once a few rejected steps on a
+    grid-simulated model have shrunk the trust region to ~0.1 count, it
+    "converges" on a slope. The Jacobian it returns still shows the slope."""
+    jac, fun = getattr(res, "jac", None), getattr(res, "fun", None)
+    names = list(getattr(res, "var_names", None) or [])
+    if jac is None or fun is None or not names:
+        return None
+    try:
+        J = np.asarray(jac, dtype=float)
+        f = np.asarray(fun, dtype=float).ravel()
+    except (TypeError, ValueError):
+        return None
+    if J.ndim != 2 or J.shape != (f.size, len(names)):
+        return None
+    keep = [k for k, n in enumerate(names) if n not in set(skip)]
+    ff = float(f @ f)
+    if not keep or ff <= max(floor, 0.0):
+        return 0.0
+    Jc = J[:, keep]
+    if not (np.all(np.isfinite(Jc)) and np.all(np.isfinite(f))):
+        return None
+    dx = np.linalg.lstsq(Jc, -f, rcond=None)[0]
+    return float(np.sum((Jc @ dx) ** 2) / ff)
 
 
 def _inert_parameters(residual, params: lmfit.Parameters,
@@ -346,7 +415,8 @@ def _model(recipe: Recipe, params: lmfit.Parameters, ctx,
 def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
         window_ppm: tuple[float, float] | None = None,
         kernel=None, iter_cb=None, tol=None, frame_cb=None,
-        frame_every: int = 10, compute_errorbars: bool = True) -> FitResult:
+        frame_every: int = 10, compute_errorbars: bool = True,
+        follow_stalls: bool = True) -> FitResult:
     """Refine `recipe` against (exp_ppm, exp_amp). Modifies recipe in place.
 
     `kernel` is accepted for backward compatibility and ignored; kernels are
@@ -363,6 +433,14 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
     cost of every caller that never reads the resulting stderr anyway (batch
     fit's initial pass, each Monte-Carlo trial, each chi-square-profile scan
     point) — pass False there.
+
+    `follow_stalls`: a first pass that stopped on scipy's step test with a
+    slope left (see ``_predicted_decrease``) goes on with that test off and
+    goes through the covariance pass as well (True, the default). False
+    skips both, so the fit takes exactly the path it took before 0.17, and
+    only reports the stall (``FitResult.not_converged``): for callers that
+    run many fits from scattered starts and keep the best (Auto fit), which
+    finish the winner themselves.
     """
     zones = [z for z in (recipe.fit_zones or []) if z and len(z) == 2]
     if zones:
@@ -379,6 +457,8 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
         hi, lo = max(window), min(window)
         sel = (exp_ppm >= lo) & (exp_ppm <= hi)
     xw, yw = exp_ppm[sel], exp_amp[sel]
+    # chi2 at or below this is the rounding level (see RESIDUAL_FLOOR)
+    _floor = float(RESIDUAL_FLOOR ** 2 * np.dot(yw, yw))
 
     # a full-grid context is always needed for the RETURNED model curve (so the
     # displayed fit still spans the whole experiment, not just the fit window
@@ -546,6 +626,50 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
                                         iter_cb=_cb, **_step_kws, **_tol_kws(tol),
                                         **_scale_kws())
             pre_inert = list(still)
+        # A pass that stopped on scipy's step test with a slope left (see
+        # _predicted_decrease) goes on from where it stopped with that test
+        # off: ftol and gtol, both about the residual, end it. Only such a
+        # pass: the 27Al example stops on the step test too, at its minimum,
+        # and keeps its 23 evaluations. Measured on the 11B example started
+        # at s0.eta = 0.1 (0.17): stopped at chi2 7.38e11 with 0.51
+        # predicted; with the test off from the start it reaches 6.64e11,
+        # the eta ~ 0 minimum the starts 0 and 0.05 reach.
+        # ... at most CONTINUATION_JACOBIANS Jacobians' worth of evaluations
+        # each time: on a noisy model the pass can creep on for thousands
+        # (measured on Auto fit starts of the 27Al example: ~6800 each). A
+        # pass cut there ends with an ordinary pass from its last point, so
+        # that the result carries a status and a Jacobian again.
+        for _cont in range(FIRST_PASS_CONTINUATIONS if follow_stalls else 0):
+            if _stop["hit"] or getattr(result, "status", None) != 3:
+                break
+            skip = [n for n, q in result.params.items()
+                    if q.vary and bound_side(q.value, q.min, q.max) is not None]
+            pred = _predicted_decrease(result, skip, _floor)
+            if pred is None or pred < STALL_PREDICTED_DECREASE:
+                break
+            n_free = sum(1 for q in result.params.values() if q.vary and not q.expr)
+            with warnings.catch_warnings():
+                # with the step test off, scipy's trust-region radius can
+                # shrink to 0 before ftol is met: its own divide/overflow
+                # warnings, harmless (the step is rejected and the pass ends)
+                warnings.filterwarnings("ignore", category=RuntimeWarning,
+                                        module=r"scipy\.optimize\._lsq")
+                more = lmfit.minimize(residual, result.params.copy(),
+                                      method="least_squares", iter_cb=_cb,
+                                      **_step_kws, **_tol_kws(tol),
+                                      **_scale_kws(), xtol=None,
+                                      max_nfev=CONTINUATION_JACOBIANS * (n_free + 1))
+            if _stop["hit"]:
+                break
+            if getattr(more, "aborted", False):          # the evaluation cap
+                more = lmfit.minimize(residual, more.params.copy(),
+                                      method="least_squares", iter_cb=_cb,
+                                      **_step_kws, **_tol_kws(tol), **_scale_kws())
+                if _stop["hit"] or getattr(more, "aborted", False):
+                    break
+            if not (more.chisqr < (1.0 - 1e-6) * result.chisqr):
+                break
+            result = more
         return result, pre_inert
 
     result, pre_inert = _first_pass(params)
@@ -574,10 +698,25 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
     # with the user's free parameters free again, and take the errors
     # there; CONVERGENCE_RESTARTS times at most. "Lower" is the round
     # loop's own test below: chi2 down by more than 1 part in 1e6.
+    not_converged: str | None = None
     for _restart in range(CONVERGENCE_RESTARTS + 1):
         first_chisqr = getattr(result, "chisqr", None)
+        # lmfit ends a pass at its evaluation limit by aborting it (no status)
+        first_capped = bool(getattr(result, "aborted", False))
         lowest = None
+        checked = False
         at_bounds_internal = _at_bounds(result)
+        # a first pass that stopped on the step test with a slope left (see
+        # STALL_PREDICTED_DECREASE) goes through the covariance pass below
+        # as well: it is the check that finds the lower point, and the
+        # restart follows it. Measured on the 11B example started at
+        # s0.eta = 0.1 (0.17): least_squares returned errors with nothing on
+        # a bound at chi2 7.38e11, the three line positions unmoved from
+        # their start (relative change < 1e-7), and nothing said so.
+        predicted = None
+        if getattr(result, "status", None) == 3 and not _stop["hit"]:
+            predicted = _predicted_decrease(result, at_bounds_internal, _floor)
+        stalled = predicted is not None and predicted >= STALL_PREDICTED_DECREASE
         # held in the first pass: they were not fitted, whatever the error pass does
         inert_internal: list[str] = list(pre_inert)
         # an interrupted fit gets no error-bar rescue: the retry is a whole
@@ -589,8 +728,11 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
         # shipped 11B example (2619545): least_squares returned errors with
         # s0.eta_fwhm at its bound 1 (+-1.24, correlation 0.9988 with s0.eta)
         # while the at-bound note said it had been held.
-        if (compute_errorbars and (not result.errorbars or at_bounds_internal)
+        if (compute_errorbars
+                and (not result.errorbars or at_bounds_internal
+                     or (stalled and follow_stalls))
                 and not _stop["hit"]):
+            checked = True
             # covariance didn't come out of least_squares; Levenberg-Marquardt from
             # the solution usually recovers it
             amp_names = [_lmfit_name(i, s, "amplitude")
@@ -700,6 +842,22 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
             restart_from.update_constraints()
             result, pre_inert = _first_pass(restart_from)
             continue
+        # leaving: did the fit end at a minimum, as far as it can tell?
+        if not _stop["hit"]:
+            end_chisqr = getattr(result, "chisqr", None)
+            if (lowest is not None and end_chisqr is not None
+                    and lowest.chisqr < (1.0 - 1e-6) * end_chisqr):
+                not_converged = (
+                    f"the error pass found a chi2 {1 - lowest.chisqr / end_chisqr:.1%} "
+                    f"lower after {CONVERGENCE_RESTARTS} restarts of the fit; "
+                    "fit again from here")
+            elif stalled and not checked:
+                not_converged = (
+                    f"the solver stopped on its step size with a chi2 decrease of "
+                    f"about {predicted:.0%} still predicted; fit again from here")
+            elif first_capped and not checked:
+                not_converged = ("the solver reached its limit on the number of "
+                                 "evaluations; fit again from here")
         break
     _apply_params(recipe, result.params)
 
@@ -749,7 +907,10 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
             INERT_NOTE_PREFIX + " (below the resolution of the simulation: held "
             "for the error estimate, no uncertainty of their own; the other "
             "uncertainties are conditional on them): " + ", ".join(inert))
+    recipe.notes = [n for n in recipe.notes if not n.startswith(NOT_CONVERGED_NOTE_PREFIX)]
+    if not_converged:
+        recipe.notes.append(NOT_CONVERGED_NOTE_PREFIX + ": " + not_converged)
     return FitResult(recipe=recipe, lmfit_result=result, x_ppm=ctx_full.x_ppm,
                      y_exp=exp_amp, y_fit=y_fit, per_site=per_site, rmsd=rmsd,
                      frozen_sites=frozen, at_bounds=at_bounds,
-                     inert_params=inert)
+                     inert_params=inert, not_converged=not_converged)

@@ -386,7 +386,12 @@ ends in three different places:
 | first line: δiso, C_Q, η | 16.35 ppm, 2.10 MHz, 0 | 17.24 ppm, 2.15 MHz, 0.77 | 4.68 ppm, 1.48 MHz, 1 (bound) |
 | second line: δiso, C_Q, η | 11.59 ppm, 2.60 MHz, 0.34 | 11.44 ppm, 2.57 MHz, 0.26 | 17.58 ppm, 2.66 MHz, 0.46 |
 | BO₄ position (ppm) | −0.3140 ± 0.0027 | −0.3223 ± 0.0029 | −0.3461 ± 0.0043 |
-<!-- measured 0.17 development, 2026-12-05: A = the fit with s0 eta and eta_fwhm fixed at 0 (the free fits started at eta 0 and 0.05 end within 2e-3 of it in eta and at chi2 6.641e11 and 6.642e11); B = the fit above; C = autofit.auto_fit(recipe, ppm, amp, window_ppm=(30, -30), n_starts=12, seed=0) on the shipped recipe with s0.eta = 0.05 ("best RMSD 0.00270 over 13 starts (1 beat the plain fit)"); from the shipped recipe as is, the same call returns B ("0 beat the plain fit"). Started at eta 0.1 the fit stops at chi2 7.38e11 with the BO4 position at -0.3068, its starting value -->
+<!-- measured 0.17 development (after f6b7a2b, with the stall check of the first pass), 2026-12-05: A = the fit with s0 eta and eta_fwhm fixed at 0 (the free fits started at eta 0 and 0.05 end within 2e-3 of it in eta and at chi2 6.642e11 and 6.641e11); B = the fit above; C = autofit.auto_fit(recipe, ppm, amp, window_ppm=(30, -30), n_starts=12, seed=0) on the shipped recipe with s0.eta = 0.05 ("best RMSD 0.00270 over 13 starts (1 beat the plain fit)"); from the shipped recipe as is, the same call returns B ("0 beat the plain fit"). The start at eta 0.1 lies between the two basins: run after the shipped start in one process (m2k_b11_starts.py) it ends at B, alone in a fresh process at A (6.641e11); before the stall check it stopped at 7.38e11 with the BO4 position at -0.3068, its starting value, and no warning -->
+
+A start between them, η = 0.1, ends in A, in B, or at a third minimum next
+to A (χ² 6.69 × 10¹¹), depending on details as small as the rounding of the
+model in its last digits.
+<!-- measured 0.17 development (after f6b7a2b), 2026-12-05: fit.fit from the shipped recipe with s0.eta = 0.1, window (30, -30): alone in a fresh process 6.641e11 (A); after the shipped start in the same process (m2k_b11_starts.py) 5.419e11 (B); after one unrelated np.linalg.lstsq call in a fresh process 6.694e11, which a refit from the result does not lower -->
 
 Each step down in χ² is large: B is 18 % below A, C 26.5 % below B. On χ²
 alone C is the answer. Now compare each line with what is known about
@@ -445,17 +450,17 @@ fits the recipe as written, and leaves those parameters free, including the
 η width held at its bound.
 
 The Monte-Carlo run of §5 measures the same freedom. With all 19
-parameters of the recipe free, 200 trials give `-0.322278 ± 0.003073` for
-the BO₄ position, 1.06 times the covariance error, and the position moves
+parameters of the recipe free, 200 trials give `-0.322264 ± 0.003095` for
+the BO₄ position, 1.07 times the covariance error, and the position moves
 in every trial. The first BO₃ line is another matter. The η width leaves
 its bound in 119 of the 200 trials, and the errors of that line's position,
 C_Q, η and shift width come out 1.7 to 2.9 times the covariance ones
-(position 0.057 against 0.027 ppm, C_Q 0.019 against 0.008 MHz, η 0.072
+(position 0.059 against 0.027 ppm, C_Q 0.019 against 0.008 MHz, η 0.073
 against 0.025). Fix the six held
 parameters in the recipe and run it again. The same 200 synthetic spectra
 then give errors between 0.98 and 1.10 times the covariance ones, for all
 13 parameters.
-<!-- measured 0.17 development, 2026-12-05: autofit.monte_carlo_errors(recipe, ppm, amp, window_ppm=(30, -30), n_trials=200, seed=0), first on the fitted recipe as is, then with vary = false on the six parameters the fit listed; a trial counts as not moved within 1e-6 of its start; not moved, first run: the five no-effect parameters in 200 of 200, s0.eta_fwhm in 81, every other parameter in at most 1 -->
+<!-- measured 0.17 development (after f6b7a2b, with the stall check of the first pass), 2026-12-05: autofit.monte_carlo_errors(recipe, ppm, amp, window_ppm=(30, -30), n_trials=200, seed=0), first on the fitted recipe as is, then with vary = false on the six parameters the fit listed; a trial counts as not moved within 1e-6 of its start; not moved, first run: the five no-effect parameters in 200 of 200, s0.eta_fwhm in 81, every other parameter in at most 1 -->
 
 The covariance error is therefore the error *with those six parameters
 where they are*. The η of the first BO₃ line reads 0.766 ± 0.025 there: a

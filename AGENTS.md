@@ -178,6 +178,7 @@ r = Recipe.from_dict(rec)                 # or Recipe.load(path)
 
 res = fit.fit(r, ppm, amp, window_ppm=(150, -80))   # modifies r in place
 res.rmsd, res.report, res.at_bounds, res.frozen_sites, res.inert_params
+res.converged, res.not_converged          # False / why: the fit ended on a slope
 r.save("my_fit.recipe.json")
 
 best = autofit.auto_fit(r, ppm, amp, window_ppm=(150, -80), n_starts=12, seed=0)
@@ -230,7 +231,9 @@ baseline.
    reaches a lower RMSD, the first fit was a local minimum. If two minima
    are within a few percent of each other, the decomposition is not unique:
    report that, not one of them.
-7. **Read the diagnostics, not only the values**: `res.at_bounds`,
+7. **Read the diagnostics, not only the values**: `res.converged` (False
+   when the fit stopped before a minimum it could not reach by itself:
+   `res.not_converged` says why; fit again from the result), `res.at_bounds`,
    `res.inert_params`,
    `res.frozen_sites`, the recipe `notes`, and the correlation matrix
    (`res.lmfit_result`). A pair with |r| ≥ 0.95 cannot be separated by the

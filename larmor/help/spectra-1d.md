@@ -325,13 +325,14 @@ called unphysical.
 |---|---|
 | `no fit yet — F5 fits the lines` | the model has not been fitted; only the values are checked while lines are placed |
 | `✓ Fit OK` (green) | every check passed — the pill's tooltip lists them, and names any acquisition fact that could not be judged |
-| `⚠ Fit: check` (amber) | something to look at: a structured residual, a parameter at a bound, a degenerate pair, a population the data do not support, a line outside the window, a short recycle delay or a long pulse. The values are readable as they stand |
+| `⚠ Fit: check` (amber) | something to look at: a fit that stopped before a minimum, a structured residual, a parameter at a bound, a degenerate pair, a population the data do not support, a line outside the window, a short recycle delay or a long pulse. The values are readable as they stand |
 | `✗ Fit: not physical` (red) | a value that cannot be physical — a negative amplitude, η outside [0, 1], a width of zero, a C_Q above 120 MHz. Only these turn the pill red |
 
 | Chip | What it measures | A click opens |
 |---|---|---|
 | `residual N.N× noise[, structured]` / `residual: structure left` | residual RMS in the signal region ÷ the noise of the spectrum edges, at or above 1.5×, and/or a Wald–Wolfowitz runs test with $\vert z\vert > 3$ or a lag-1 autocorrelation above 0.4. The tooltip names the usual causes — spinning sidebands not modelled, a phasing or baseline error, one component too few | the residual trace (View ▸ Residual) |
 | `unphysical ×n` (red) | η or the Gauss/Lorentz mix outside [0, 1], a width ≤ 0, a negative amplitude or C_Q, a C_Q above 120 MHz | the offending cell of the Fit-Parameters table |
+| `stopped before a minimum` | the fit ended on a slope: the solver stopped on the size of its step while one more Gauss–Newton step still predicted a χ² decrease of 1 % or more, or the error pass found a lower point after the fit had used its restarts. The fit first goes on by itself (with the step test off, then through the error pass); the chip stays only when that did not finish it. The values and errors describe a point on a slope | the Report; **F5** fits again from there |
 | `δiso outside the fit window: …` | a line whose centre the fit cannot see — widen the window or move the line | its δiso cell |
 | `degenerate pair: a↔b (r)` / `degenerate ×n: …` | a parameter pair with $\vert r\vert \geq 0.95$ in the covariance: the values are fine to read, their error bars are not | Parameter correlations |
 | `at a bound: A lb at its lower bound 0` | a free parameter that finished at its min/max bound, named as the table names it (letter + column). A parameter pinned since the fit, or held at its model default (the Czjzek lb), is never listed | its cell; the value is marked ‡ in every export |
@@ -380,6 +381,12 @@ the covariance failed:
   **histogram**. It captures correlations *and* non-linearity for all parameters
   at once. Press **Use as fit errors** to write the σ's into the table. It is the
   most honest error bar for a glass/overlapping fit — and the slowest (N refits).
+
+Both the profile and the Monte-Carlo run count their refits that stopped
+before a minimum (see the `stopped before a minimum` chip above). Such a refit
+barely moves from where it started: a profile point sits too high, a
+Monte-Carlo trial too close to the best fit, and the interval or σ comes out
+too small. The profile's notes and the Monte-Carlo summary name how many.
 
 ### Which lineshape?
 

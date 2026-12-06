@@ -38,6 +38,7 @@ from larmor import diagnostics, quantitativity, sanity
 from larmor.identifiability import IDENTIFIABILITY_THRESHOLD, unidentifiable_pairs
 from larmor.quantify import TAIL_LIMIT_PCT
 from larmor.quantitativity import RECOVERY_MIN
+from larmor.paramstatus import NOT_CONVERGED_NOTE_PREFIX
 from larmor.recipe import Recipe
 
 LEVELS = ("none", "ok", "check", "bad")
@@ -61,7 +62,7 @@ PILL = {"ok": "✓ Fit OK", "check": "⚠ Fit: check", "bad": "✗ Fit: not phys
 
 #: display order of the flags: what makes the numbers unreadable first, then
 #: the things to check, then information
-KIND_ORDER = ("physical", "degenerate", "nocov", "at_bounds", "outside",
+KIND_ORDER = ("physical", "unconverged", "degenerate", "nocov", "at_bounds", "outside",
               "residual", "population", "tail", "recovery", "excitation", "frozen")
 #: the flags derived from the quantify rows and the acquisition facts, the
 #: ones ``with_quantification`` rebuilds without a new fit
@@ -706,7 +707,20 @@ def assess(recipe, y_exp, y_fit, *, lmfit_result=None, at_bounds=(), frozen=(),
                         or getattr(lmfit_result, "covar", None) is None)
     quant, chk = _quant_flags(rec, quant_rows, acquisition, fitted)
 
+    # fit.fit writes this note when the fit ended before a minimum (a stalled
+    # solver it could not move on, or a lower point it had no restart left
+    # for); it describes the last fit, like the at-bound note
+    unconverged = ([n for n in rec.notes if n.startswith(NOT_CONVERGED_NOTE_PREFIX)]
+                   if fitted else [])
+
     flags = []
+    if unconverged:
+        flags.append(Flag(
+            kind="unconverged", level="check", text="stopped before a minimum",
+            detail=(unconverged[0][len(NOT_CONVERGED_NOTE_PREFIX):].lstrip(": ")
+                    + " — the values and errors describe a point on a slope, "
+                    "not a fit (F5 fits again from here)"),
+            target="report", covariance_based=True))
     if impossible:
         flags.append(Flag(
             kind="physical", level="bad", text=f"unphysical ×{len(impossible)}",

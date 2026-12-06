@@ -299,6 +299,8 @@ def cmd_fit(args: argparse.Namespace) -> int:
     if result.inert_params:
         print("no effect on the model (held for the errors, no error of their own): "
               + ", ".join(result.inert_params))
+    if result.not_converged:
+        print("WARNING: " + fitmod.NOT_CONVERGED_NOTE_PREFIX + ": " + result.not_converged)
 
     out = Path(args.output or args.recipe)
     recipe.save(out)

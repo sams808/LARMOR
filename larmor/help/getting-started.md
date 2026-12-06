@@ -146,8 +146,8 @@ builds the model, **Fit** runs and checks it, **Series** and **Tools** hold
 the experiment-specific machinery (see the menu map below).
 Under the spectrum, a **fit-health strip** states whether the last fit's
 numbers can be read as they stand: green `Fit OK`, amber `Fit: check` for
-things to look at (a structured residual — often sidebands or phasing —, a
-parameter at a bound, a degenerate pair, missing error bars, a line cut by the
+things to look at (a fit that stopped before a minimum, a structured
+residual — often sidebands or phasing —, a parameter at a bound, a degenerate pair, missing error bars, a line cut by the
 integration window, a measured under-relaxed recycle delay or too-long pulse),
 red `Fit: not physical` only for an impossible value (a negative amplitude, η
 outside 0–1, a zero width). Each chip opens the matching detail (**F7** lists
