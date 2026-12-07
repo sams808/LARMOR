@@ -103,29 +103,31 @@ with every error bar of §4 several times wider.
 Look at each site's `stderr` fields in the updated recipe, or read them from
 the fit report. On this dataset:
 
-- The AlO₄ site is determined: δiso = 63.5 ± 0.2 ppm,
-  σ(Cq) = 1.62 ± 0.05 MHz.
-- The AlO₅ site is not: δiso = 24 ± 62 ppm, σ(Cq) = 0.4 ± 11 MHz — the
-  errors are far larger than the values because this site trades off freely
-  against its two neighbours.
+- The AlO₄ site is determined: δiso = 63.5 ± 0.1 ppm,
+  σ(Cq) = 1.61 ± 0.03 MHz.
+- The AlO₅ site is not: δiso = 24 ± 21 ppm, σ(Cq) = 0.4 ± 3.8 MHz — the
+  errors are as large as the values or larger because this site trades off
+  freely against its two neighbours.
 - The AlO₆ site looks determined: δiso = 5.7 ± 0.3 ppm, σ(Cq) = 1.59 ±
   0.02 MHz.
 
-<!-- measured v0.16.1, 2026-12-03: larmor fit examples/pCABS2-4_27Al.recipe.json --window 150 -80
-on the shipped recipe, which since 0.16.1 removes the constant baseline
-offset first (0.15.1 fitted the uncorrected spectrum: RMSD 0.0458, AlO₄
-62.8 ± 1.0, AlO₅ 28 ± 113, AlO₆ −0.2 ± 4.3 ppm); the same fit with the
-processing step removed still gives RMSD 0.0458 -->
+<!-- measured 0.17 development (ci-0.17-dev after 4f62ec8, with the narrow-line Czjzek render), 2026-12-07: larmor fit on a copy of examples/pCABS2-4_27Al.recipe.json --window 150 -80
+(RMSD 0.006232; AlO₄ 63.514 ± 0.143, 1.614 ± 0.033; AlO₅ 23.63 ± 20.6,
+0.392 ± 3.78; AlO₆ 5.650 ± 0.281, 1.587 ± 0.017). The shipped recipe removes
+the constant baseline offset first (0.15.1 fitted the uncorrected spectrum:
+RMSD 0.0458, AlO₄ 62.8 ± 1.0, AlO₅ 28 ± 113, AlO₆ −0.2 ± 4.3 ppm); the same
+fit with the processing step removed still gives RMSD 0.0458. v0.16.1, before
+the narrow-line render, quoted AlO₄ 63.5 ± 0.2, AlO₅ 24 ± 62 / 0.4 ± 11 -->
 
 The AlO₅ errors are not a failure of the fit — they are the fit telling the
 truth about a line the spectrum cannot place: three overlapping Czjzek lines
 hold more parameters than one unresolved 1D lineshape can pin. The small
 errors on the other two sites need a caution of their own. An error bar from
 the fit describes the minimum the fit stopped in, and this spectrum has a
-second one of the same quality (RMSD 0.00617 against 0.00623, found by the
-multi-start **Fit > Auto fit…**) in which the AlO₅ line is a broad
-46 ppm Gaussian, AlO₄ sits at 62.3 ± 0.1 ppm and AlO₆ at 4.1 ± 0.1 ppm. The
-two answers differ by 1.2 and 1.6 ppm, several times either set of error
+second one of the same quality (RMSD 0.00618 against 0.00623, found by the
+multi-start **Fit > Auto fit…**) in which the AlO₅ line is broader (43 ppm)
+and sits at 39 ppm, AlO₄ at 62.2 ± 0.1 ppm and AlO₆ at 4.0 ± 0.2 ppm. The
+two answers differ by 1.3 and 1.6 ppm, several times either set of error
 bars. Tutorial 6 takes this apart.
 
 To quantify the minor sites you need more data — an MQMAS spectrum (one

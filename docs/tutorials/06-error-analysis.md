@@ -43,51 +43,53 @@ errors and the strongest correlations (abridged):
 
 ```
 [[Variables]]
-    s0_pos:    63.5239688 +/- 0.19704915 (0.31%) (init = 63.52397)
-    s0_sigma:  1.61678127 +/- 0.05281369 (3.27%) (init = 1.616781)
-    s0_dCS:    15.5935322 +/- 0.17424497 (1.12%) (init = 15.59353)
-    s0_amp:    4111775.03 +/- 34276.5718 (0.83%) (init = 4111775)
-    s1_pos:    23.7367201 +/- 61.5077086 (259.12%) (init = 23.73672)
-    s1_sigma:  0.41595295 +/- 10.6026478 (2549.00%) (init = 0.415953)
-    s1_dCS:    28.1195158 +/- 13.8067260 (49.10%) (init = 28.11952)
-    s1_amp:    1177473.43 +/- 101233.762 (8.60%) (init = 1177473)
-    s2_pos:    5.66497968 +/- 0.34618380 (6.11%) (init = 5.66498)
-    s2_sigma:  1.58587125 +/- 0.01801984 (1.14%) (init = 1.585871)
-    s2_dCS:    13.1207914 +/- 0.49292088 (3.76%) (init = 13.12079)
-    s2_amp:    786198.384 +/- 53095.6590 (6.75%) (init = 786198.4)
+    s0_pos:    63.5142688 +/- 0.14346213 (0.23%) (init = 63.52397)
+    s0_sigma:  1.61410988 +/- 0.03314059 (2.05%) (init = 1.616781)
+    s0_dCS:    15.6192028 +/- 0.14608833 (0.94%) (init = 15.59353)
+    s0_amp:    4108555.73 +/- 14134.1575 (0.34%) (init = 4111261)
+    s1_pos:    23.6301083 +/- 20.6165871 (87.25%) (init = 23.73672)
+    s1_sigma:  0.39181661 +/- 3.77553339 (963.60%) (init = 0.415953)
+    s1_dCS:    28.2481954 +/- 3.28107541 (11.62%) (init = 28.11952)
+    s1_amp:    1182115.49 +/- 59351.0320 (5.02%) (init = 1177326)
+    s2_pos:    5.65009370 +/- 0.28054964 (4.97%) (init = 5.66498)
+    s2_sigma:  1.58658906 +/- 0.01748572 (1.10%) (init = 1.585871)
+    s2_dCS:    13.1246154 +/- 0.48948757 (3.73%) (init = 13.12079)
+    s2_amp:    785705.705 +/- 17340.3197 (2.21%) (init = 786100.1)
 [[Correlations]] (unreported correlations are < 0.100)
-    C(s1_pos, s1_sigma)   = +1.0000
-    C(s0_sigma, s1_amp)   = -0.9968
-    C(s1_sigma, s1_dCS)   = -0.9961
-    C(s1_pos, s1_dCS)     = -0.9958
+    C(s1_pos, s1_sigma)   = +0.9999
+    C(s0_sigma, s1_amp)   = -0.9960
+    C(s0_pos, s0_sigma)   = +0.9793
+    C(s0_pos, s1_amp)     = -0.9671
     …
 
 normalized RMSD: 0.0062
 ```
-<!-- measured v0.16.1, 2026-12-03: `larmor fit copy_27Al.recipe.json --window 150 -80` on a fresh copy of the shipped recipe, which since 0.16.1 removes the spectrum's constant baseline offset before the fit (0.15.1 quoted RMSD 0.0458 on the uncorrected spectrum) -->
+<!-- measured 0.17 development (ci-0.17-dev after 4f62ec8, with the narrow-line Czjzek render), 2026-12-07: `larmor fit copy_27Al.recipe.json --window 150 -80` on a fresh copy of the shipped recipe, which since 0.16.1 removes the spectrum's constant baseline offset before the fit (0.15.1 quoted RMSD 0.0458 on the uncorrected spectrum); v0.16.1 gave RMSD 0.006234 with AlO₄ 63.52 ± 0.20, AlO₅ 24 ± 62 (σ(C_Q) 0.4 ± 11 MHz), AlO₆ 5.66 ± 0.35 ppm and nine pairs above |r| = 0.95 -->
 
 These are the covariance errors: the inverse of the curvature of χ² at the
 minimum, propagated through the correlations. They are honest about the AlO₅
-site (δiso = 24 ± 62 ppm, σ(C_Q) = 0.4 ± 11 MHz) but they say nothing about
+site (δiso = 24 ± 21 ppm, σ(C_Q) = 0.4 ± 3.8 MHz) but they say nothing about
 *why* — for that, §3. They also look reassuring for the other two sites
-(±0.2 ppm on AlO₄, ±0.35 ppm on AlO₆), and §4 shows what that reassurance
-is worth. The report is that of a refit of an already converged recipe: the
-values are the stored ones, digit for digit.
+(±0.14 ppm on AlO₄, ±0.28 ppm on AlO₆), and §4 shows what that reassurance
+is worth. The `init` values are the ones stored in the shipped recipe, which
+was fitted before LARMOR 0.17 changed how a narrow Czjzek line is rendered
+(the AlO₅ line, σ(C_Q) ≈ 0.4 MHz, is one); the refit moves every value by
+less than its error.
 
 In the app, load the same copy (**File > Open…**, Ctrl+O) and press **Fit**
 (F5). Each parameter shows its `± error` in the *Fit parameters* dock, and the
 fit-health strip under the spectrum reads, for this fit:
 
 ```
-⚠ Fit: check    RMSD 0.0062 · χ²ᵣ 676930850.59    degenerate ×9: s1.pos↔s1.sigma (+1.00)    residual: structure left    tail outside window: AlO$_4$ 2 %, AlO$_6$ 2 %
+⚠ Fit: check    RMSD 0.0062 · χ²ᵣ 676571988.26    degenerate ×4: s1.pos↔s1.sigma (+1.00)    residual: structure left    tail outside window: AlO$_4$ 2 %, AlO$_6$ 2 %
 ```
-<!-- measured v0.16.1, 2026-12-03: fithealth.assess on the fit result above, called as the main window calls it (chi_text, flags); the Report dock header reads "RMSD 0.0062 · χ²ᵣ 676930850.59 · residual within noise · ⚠ structured residual · ⚠ 9 unidentifiable pairs (see Correlations) · ⚠ tail outside window: AlO4 2 %, AlO6 2 %" (the labels are written AlO4 / AlO6 here: a dollar sign outside a code block is read as an equation) -->
+<!-- measured 0.17 development (ci-0.17-dev after 4f62ec8, with the narrow-line Czjzek render), 2026-12-07: fithealth.assess on the fit result above, called as the main window calls it (quantify rows over the fit window with the fit's amplitude covariance; chi_text, flags; paper/measurements/smallcq/m_tut06_health.py); the Report dock header reads "RMSD 0.0062 · χ²ᵣ 676571988.26 · residual within noise · ⚠ structured residual · ⚠ 4 unidentifiable pairs (see Correlations) · ⚠ tail outside window: AlO4 2 %, AlO6 2 %" (the labels are written AlO4 / AlO6 here: a dollar sign outside a code block is read as an equation) -->
 
 Read it left to right. The pill is the verdict: `✓ Fit OK`, `⚠ Fit: check`
 (something to look at — the values are readable as they stand) or `✗ Fit: not
 physical` (an impossible value, and only that). χ²ᵣ is in the spectrum's
 intensity² units (residuals are not divided by a noise estimate), so only its
-change between fits of the same spectrum means anything. `degenerate ×9`
+change between fits of the same spectrum means anything. `degenerate ×4`
 counts parameter pairs with |r| ≥ 0.95 and names the worst one; clicking the
 chip opens the correlation matrix of §3. `residual: structure left` is a runs
 test on the residual's sign: the misfit is not random noise — its tooltip
@@ -110,22 +112,23 @@ re-labels it "Model … edited since fit" until the next Fit.
 the last fit (red +1, blue −1). Below it:
 
 ```
-Strongest: s1.pos↔s1.sigma (+1.00)  ·  s0.sigma↔s1.amp (-1.00)  ·  s1.sigma↔s1.dCS (-1.00)  ·  s1.pos↔s1.dCS (-1.00)  ·  s1.sigma↔s2.amp (-0.98)  ·  s1.pos↔s2.amp (-0.98)
+Strongest: s1.pos↔s1.sigma (+1.00)  ·  s0.sigma↔s1.amp (-1.00)  ·  s0.pos↔s0.sigma (+0.98)  ·  s0.pos↔s1.amp (-0.97)  ·  s1.sigma↔s1.dCS (-0.94)  ·  s1.pos↔s1.dCS (-0.93)
 ```
 
-and, because nine pairs exceed |r| = 0.95, the red banner (it names the
-first six):
+and, because four pairs exceed |r| = 0.95, the red banner:
 
 ```
-⚠ Unidentifiable (|r| ≥ 0.95): s1.pos↔s1.sigma (+1.00)  ·  s0.sigma↔s1.amp (-1.00)  ·  s1.sigma↔s1.dCS (-1.00)  ·  s1.pos↔s1.dCS (-1.00)  ·  s1.sigma↔s2.amp (-0.98)  ·  s1.pos↔s2.amp (-0.98). These pairs are degenerate — fix or link one, or add a constraint; don't trust their separate values.
+⚠ Unidentifiable (|r| ≥ 0.95): s1.pos↔s1.sigma (+1.00)  ·  s0.sigma↔s1.amp (-1.00)  ·  s0.pos↔s0.sigma (+0.98)  ·  s0.pos↔s1.amp (-0.97). These pairs are degenerate — fix or link one, or add a constraint; don't trust their separate values.
 ```
-<!-- measured v0.16.1, 2026-12-03: correlation matrix of the fit above, formatted as correlation_dialog.py does; the three further pairs are s0.pos↔s0.sigma (+0.98), s1.dCS↔s2.amp (+0.97) and s0.pos↔s1.amp (-0.97) -->
+<!-- measured 0.17 development (ci-0.17-dev after 4f62ec8, with the narrow-line Czjzek render), 2026-12-07: correlation matrix of the fit above, formatted as correlation_dialog.py does (paper/measurements/smallcq/m_tutorials_after.py) -->
 
-Eight of the nine pairs involve the AlO₅ line. Its position and its Czjzek
-width move together with r = +1.000: a larger σ(C_Q) shifts the simulated
-centre of gravity to lower ppm, which a higher δiso undoes. The ±62 ppm
-error on δiso is the length of that valley, not a measurement of the
-position. This is the case Tutorial 2 resolves with a constraint from
+Three of the four pairs involve the AlO₅ line, two of them through its
+amplitude. Its position and its Czjzek width move together with
+r = +0.9999: a larger σ(C_Q) shifts the simulated centre of gravity to lower
+ppm, which a higher δiso undoes. The ±21 ppm error on δiso is the length of
+that valley, not a measurement of the position. The fourth pair,
+s0.pos↔s0.sigma, is the same trade-off on the AlO₄ line, where the
+spectrum still bounds it (§4, §6). This is the case Tutorial 2 resolves with a constraint from
 independent information.
 
 ## 4. The χ² profile
@@ -134,7 +137,7 @@ independent information.
 χ² profile*. Choose site `s1 — AlO$_5$` and parameter
 `isotropic_chemical_shift_ppm`, then **Scan**. The parameter is fixed at
 `points` values (15) spanning `span` standard errors (3) each way around the
-fitted value — here ±185 ppm, from the ±62 ppm error of §2 — and *every
+fitted value — here ±62 ppm, from the ±21 ppm error of §2 — and *every
 other free parameter is refitted at each point*, so the profile absorbs the
 correlations of §3 instead of assuming them away. The progress bar counts the
 refits and **Stop** keeps what has been scanned. The curve is χ² against the
@@ -147,80 +150,71 @@ here the 1σ level sits 0.17 % above the minimum. On this parameter the first
 scan gives, relative to its minimum:
 
 ```
-scanned δiso (ppm):  -161   -134   -108    -82    -55    -29     -3     24     50     76    103    129    156    182    208
-χ² / χ²min:          4.213  4.213  4.213  4.213  4.213  4.212  8.346  1.000  1.978  4.205  4.486  4.213  4.213  4.213  4.213
+scanned δiso (ppm):   -38    -29    -21    -12     -3      6     15     24     32     41     50     59     68     77     85
+χ² / χ²min:          4.268  4.268  4.162  3.113  8.544  5.454  3.475  1.012  1.012  1.000  1.405  1.525  4.168  4.239  4.315
 ```
-<!-- measured v0.16.1, 2026-12-03: autofit.error_profile(recipe, ppm, amp, site=1, param="isotropic_chemical_shift_ppm", window_ppm=(150, -80), n_points=15, span=3.0) on the fit of §2 -->
+<!-- measured 0.17 development (ci-0.17-dev after 4f62ec8, with the narrow-line Czjzek render), 2026-12-07: autofit.error_profile(recipe, ppm, amp, site=1, param="isotropic_chemical_shift_ppm", window_ppm=(150, -80), n_points=15, span=3.0) on the fit of §2 (paper/measurements/scripts/m3_al27_check.py) -->
 
-Every point but the fitted one and its neighbour sits on a plateau at 4.2
-times the minimum: pushed anywhere from −161 to +208 ppm, the AlO₅ line
-simply leaves the central band and the other two sites absorb what they can
-(at −3 ppm, on top of the AlO₆ line, the refit lost its way, 8.3× the
-minimum). The readout under the plot says what is wrong with this scan:
-
-```
-s1.isotropic_chemical_shift_ppm = 23.74 [1σ: 23.73 … 23.78]   ·   1σ interval narrower than the scan step — rerun with a smaller `span` to resolve it
-```
-
-The ±0.03 ppm interval is not a measurement: the crossings are interpolated
-inside the first 26 ppm step. The scan range — set from the ±62 ppm
-covariance error — is far too wide to resolve the interval it was meant to
-bracket. Set `span` to 0.1 (±6 ppm) and **Scan** again:
+Far from the fit the AlO₅ line leaves the central band and the other two
+sites absorb what they can: χ² sits at about 4.2 times the minimum (at
+−3 ppm, on top of the AlO₆ line, the refit lost its way, 8.5× the minimum).
+Near the fit the curve is flat from 24 to 41 ppm, and its lowest point is
+not the fitted value. The readout under the plot, and the note below it:
 
 ```
-scanned δiso (ppm):   17.6   18.5   19.3   20.2   21.1   22.0   22.9   23.7   24.6   25.5   26.4   27.3   28.1   29.0   29.9
-χ² / χ²min:          2.262  1.887  1.553  1.286  1.104  1.015  1.000  1.000  1.000  1.001  1.001  1.003  1.004  1.006  1.006
-
-s1.isotropic_chemical_shift_ppm = 23.74 [1σ: 22.76 … 26.55]
+s1.isotropic_chemical_shift_ppm = 41.3 [1σ: 40.08 … 41.34]
+1σ interval narrower than the scan step — rerun with a smaller `span` to resolve it · the scan reached a χ² 1.2 % below the fit's own (isotropic_chemical_shift_ppm = 41.3 there): the fit had not converged — Fit again (Auto fit finds it), then rescan
 ```
-<!-- measured v0.16.1, 2026-12-03: the same call with span=0.1 -->
+
+Two things are wrong. The 1.3 ppm interval is not a measurement: the
+crossings are interpolated inside a 9 ppm step, because the scan range —
+set from the ±21 ppm covariance error — is far too wide to resolve the
+interval it was meant to bracket. And at 41 ppm the refits found a χ²
+*below* that of the fit on screen: the fit of §2 is a local minimum. First
+resolve the valley around the fit: set `span` to 0.3 (±6 ppm) and **Scan**
+again:
+
+```
+scanned δiso (ppm):   17.4   18.3   19.2   20.1   21.0   21.9   22.7   23.6   24.5   25.4   26.3   27.2   28.0   28.9   29.8
+χ² / χ²min:          2.311  1.929  1.588  1.310  1.118  1.020  1.000  1.000  1.000  1.001  1.001  1.003  1.005  1.006  1.007
+
+s1.isotropic_chemical_shift_ppm = 22.75 [1σ: 22.67 … 26.41]
+```
+<!-- measured 0.17 development (ci-0.17-dev after 4f62ec8, with the narrow-line Czjzek render), 2026-12-07: the same call with span=0.3; span=0.1 (±2 ppm) stays within 0.1 % of the minimum above 22.4 ppm and reports "1σ not bracketed — widen `span`; the parameter may be poorly determined" -->
 
 Now the bottom of the valley is visible, and it is lopsided: χ² doubles
 within 6 ppm on the low side, while on the high side it is flat to within
-0.1 % from 22.9 to 26.4 ppm and has risen by only 0.6 % at 29.9 ppm. The
-interval at this minimum is about 23–27 ppm — four ppm wide rather than the
-±62 ppm of §2 or the ±0.03 ppm of the first scan. A flat or lopsided profile
-is the signature of an undetermined parameter; a determined one gives a
-parabola.
+0.1 % from 22.7 to 26.3 ppm and has risen by only 0.7 % at 29.8 ppm. The
+interval at this minimum is about 23–26 ppm — four ppm wide rather than the
+±21 ppm of §2. A flat or lopsided profile is the signature of an
+undetermined parameter; a determined one gives a parabola.
 
-Widen the scan once more, `span` 0.3 (±18 ppm):
+The wide scan already showed where the valley leads. **Fit > Auto fit…**
+(restarts from perturbed starting points) lands on the lower minimum:
 
-```
-scanned δiso (ppm):    5.3    7.9   10.6   13.2   15.8   18.5   21.1   23.7   26.4   29.0   31.6   34.3   36.9   39.6   42.2
-χ² / χ²min:          5.666  5.043  4.538  4.022  3.091  1.922  1.125  1.019  1.020  1.025  1.020  1.002  1.001  1.000  1.013
-
-s1.isotropic_chemical_shift_ppm = 39.55 [1σ: 35.28 … 39.9]   ·   the scan reached a χ² 1.8 % below the fit's own (isotropic_chemical_shift_ppm = 39.55 there): the fit had not converged — Fit again (Auto fit finds it), then rescan
-```
-<!-- measured v0.16.1, 2026-12-03: the same call with span=0.3; χ² / χ²min is relative to the scan's own lowest point, so the fitted value reads 1.019 -->
-
-The high side never climbs, and beyond 34 ppm the refits find a χ² *below*
-that of the fit on screen. The fit of §2 is a local minimum. **Fit > Auto
-fit…** (restarts from perturbed starting points) lands on the other
-one:
-
-| | plain fit (§2), RMSD 0.00623 | Auto fit, RMSD 0.00617 |
+| | plain fit (§2), RMSD 0.00623 | Auto fit, RMSD 0.00618 |
 |---|---|---|
-| AlO₄ δiso (ppm) | 63.52 ± 0.20 | 62.28 ± 0.10 |
-| AlO₅ δiso (ppm) | 24 ± 62 | 29 ± 548 |
-| AlO₅ width (ppm) | 28 ± 14 | 45.6 ± 0.5 |
-| AlO₆ δiso (ppm) | 5.66 ± 0.35 | 4.06 ± 0.14 |
-<!-- measured v0.16.1, 2026-12-03: autofit.auto_fit(recipe, ppm, amp, window_ppm=(150, -80), n_starts=12, seed=0) on the fit of §2: "best RMSD 0.00617 over 13 starts (1 beat the plain fit)"; in that minimum σ(C_Q) of AlO₅ is 0.2 ± 165 MHz and drifts towards its lower bound on further refits -->
+| AlO₄ δiso (ppm) | 63.51 ± 0.14 | 62.21 ± 0.13 |
+| AlO₅ δiso (ppm) | 24 ± 21 | 38.9 ± 2.5 |
+| AlO₅ σ(C_Q) (MHz) | 0.4 ± 3.8 | 1.23 ± 0.17 |
+| AlO₅ width (ppm) | 28.2 ± 3.3 | 42.6 ± 1.6 |
+| AlO₆ δiso (ppm) | 5.65 ± 0.28 | 4.02 ± 0.15 |
+<!-- measured 0.17 development (ci-0.17-dev after 4f62ec8, with the narrow-line Czjzek render), 2026-12-07: autofit.auto_fit(recipe, ppm, amp, window_ppm=(150, -80), n_starts=12, seed=0) on the fit of §2: "best RMSD 0.00618 over 13 starts (3 beat the plain fit)", best 0.006175 (paper/measurements/scripts/m3_al27_check.py); v0.16.1 found RMSD 0.00617 with AlO₅ at 29 ± 548 ppm and σ(C_Q) 0.2 ± 165 MHz -->
 
-Two decompositions, 1 % apart in RMSD. In the second the AlO₅ line is a
-46 ppm wide Gaussian with no usable quadrupolar width, and the two outer
-lines have moved to make room for it: AlO₄ by 1.2 ppm, six times its
-covariance error, AlO₆ by 1.6 ppm, more than four times its own. Scanned on
-its own at the default span, the AlO₄ position gives a clean parabola,
-`63.52 [1σ: 63.38 … 63.65]`, in line with ±0.20 ppm — and that parabola is
-equally blind to the second minimum, as is the AlO₆ one
-(`5.665 [1σ: 5.417 … 5.922]`) until its `span` is raised to 10, where the
-scan finds a χ² 0.8 % below the fit's at 3.7 ppm. A covariance error, a
+Two decompositions, 1 % apart in RMSD. In the second the AlO₅ line sits
+15 ppm higher, is half as wide again and has three times the Czjzek width,
+and the two outer lines have moved to make room for it: AlO₄ by 1.3 ppm,
+nine times its covariance error, AlO₆ by 1.6 ppm, almost six times its own.
+Scanned on its own at the default span, the AlO₄ position gives a clean
+parabola, `63.51 [1σ: 63.36 … 63.64]`, in line with ±0.14 ppm — and that
+parabola is equally blind to the second minimum, as is the AlO₆ one
+(`5.65 [1σ: 5.396 … 5.906]`) until its `span` is raised to 10, where the
+scan finds a χ² 0.3 % below the fit's at 3.6 ppm. A covariance error, a
 narrow profile and (§5) a Monte-Carlo run each describe the minimum they
 were run in. The spread between minima is the larger uncertainty here, and
 only a wide profile or a multi-start fit shows it. The shipped recipe stays
-at the plain-fit minimum because a refit reproduces it exactly; quote
-neither set of AlO₅ numbers.
-<!-- measured v0.16.1, 2026-12-03: error_profile on site 0 and site 2 positions at span=3.0, and site 2 at span=10.0 ("the scan reached a χ² 0.8 % below the fit's own (isotropic_chemical_shift_ppm = 3.687 there)") -->
+at the plain-fit minimum; quote neither set of AlO₅ numbers.
+<!-- measured 0.17 development (ci-0.17-dev after 4f62ec8, with the narrow-line Czjzek render), 2026-12-07: error_profile on site 0 and site 2 positions at span=3.0, and site 2 at span=10.0 ("the scan reached a χ² 0.3 % below the fit's own (isotropic_chemical_shift_ppm = 3.646 there)"; paper/measurements/smallcq/m_tutorials_after.py) -->
 
 Whenever a scan reports *"the scan reached a χ² N % below the fit's own … the
 fit had not converged"*, as it did here, the fit on screen had stopped short
@@ -241,37 +235,37 @@ them. **Use as fit errors** writes the standard deviations into the table's
 ²⁷Al fit of §2 produced:
 
 ```
-Monte-Carlo errors from 200/200 synthetic refits · noise σ = 2.572e+04
+Monte-Carlo errors from 200/200 synthetic refits · noise σ = 2.571e+04
 
-s0.isotropic_chemical_shift_ppm       63.5355 ± 0.1602   (0.25%)
-s0.sigma_Cq_MHz                       1.61998 ± 0.03671   (2.27%)
-s0.shift_fwhm_ppm                     15.5805 ± 0.1685   (1.08%)
-s0.amplitude                      4.11143e+06 ± 1.545e+04   (0.38%)
-s1.isotropic_chemical_shift_ppm       24.2078 ± 2.013   (8.32%)
-s1.sigma_Cq_MHz                      0.447218 ± 0.274   (61.26%)
-s1.shift_fwhm_ppm                     27.6464 ± 1.968   (7.12%)
-s1.amplitude                      1.17091e+06 ± 6.564e+04   (5.61%)
-s2.isotropic_chemical_shift_ppm       5.64627 ± 0.2625   (4.65%)
-s2.sigma_Cq_MHz                       1.58515 ± 0.0186   (1.17%)
-s2.shift_fwhm_ppm                      13.107 ± 0.5745   (4.38%)
-s2.amplitude                           776258 ± 3.938e+04   (5.07%)
+s0.isotropic_chemical_shift_ppm       63.5145 ± 0.1508   (0.24%)
+s0.sigma_Cq_MHz                       1.61406 ± 0.03365   (2.08%)
+s0.shift_fwhm_ppm                     15.6143 ± 0.1621   (1.04%)
+s0.amplitude                      4.10669e+06 ± 1.357e+04   (0.33%)
+s1.isotropic_chemical_shift_ppm       23.6967 ± 0.3971   (1.68%)
+s1.sigma_Cq_MHz                      0.394777 ± 0.05298   (13.42%)
+s1.shift_fwhm_ppm                     28.1883 ± 1.108   (3.93%)
+s1.amplitude                      1.18217e+06 ± 5.933e+04   (5.02%)
+s2.isotropic_chemical_shift_ppm       5.66557 ± 0.2267   (4.00%)
+s2.sigma_Cq_MHz                       1.58528 ± 0.01747   (1.10%)
+s2.shift_fwhm_ppm                      13.172 ± 0.49   (3.72%)
+s2.amplitude                           785646 ± 9978   (1.27%)
 ```
-<!-- measured v0.16.1, 2026-12-03: autofit.monte_carlo_errors(recipe, ppm, amp, window_ppm=(150, -80), n_trials=200, seed=0, parallel=True) on the fit of §2 -->
+<!-- measured 0.17 development (ci-0.17-dev after 4f62ec8, with the narrow-line Czjzek render), 2026-12-07: autofit.monte_carlo_errors(recipe, ppm, amp, window_ppm=(150, -80), n_trials=200, seed=0, parallel=True) on the fit of §2 (paper/measurements/scripts/m3_al27_check.py; trial ranges and skewness from its al27_data.npz) -->
 
 Compare with §2 site by site:
 
-- AlO₄: δiso 63.54 ± 0.16 ppm (Monte-Carlo) against 63.52 ± 0.20 ppm
-  (covariance). Same scale; the two estimators agree, the covariance figure
-  a little wider because it carries the +0.98 correlation with σ(C_Q) (§3).
-  The 200 trials ranged from 63.15 to 64.03 ppm: none came near the
-  62.28 ppm of the second minimum of §4.
-- AlO₅: ±2.0 ppm against ±62 ppm — thirty times smaller. The trials for this
-  site ranged from 22.5 to 33.2 ppm: every trial starts from the best fit
+- AlO₄: δiso 63.51 ± 0.15 ppm (Monte-Carlo) against 63.51 ± 0.14 ppm
+  (covariance). Same scale; the two estimators agree. The 200 trials ranged
+  from 63.16 to 63.87 ppm: none came near the 62.21 ppm of the second
+  minimum of §4.
+- AlO₅: ±0.40 ppm against ±21 ppm — fifty times smaller. The trials for this
+  site ranged from 22.7 to 24.8 ppm: every trial starts from the best fit
   and is fitted with the same tolerance, so it settles in the flat bottom of
-  the valley §4 mapped and rarely walks along it. The Monte-Carlo σ of a
-  degenerate parameter is not a confidence interval; look at its histogram,
-  which is skewed and far from Gaussian here, before quoting it.
-- AlO₆: ±0.26 ppm against ±0.35 ppm; the trials ranged from 4.4 to 6.4 ppm.
+  the valley §4 mapped and never walks along it to the second minimum at
+  39 ppm. The Monte-Carlo σ of a degenerate parameter is not a confidence
+  interval. Its histogram here is symmetric (skewness 0.05) and looks
+  Gaussian, so nothing in the run itself warns of this; only §4 does.
+- AlO₆: ±0.23 ppm against ±0.28 ppm; the trials ranged from 5.2 to 6.4 ppm.
 
 Had the fit on screen not been at the minimum, the run's status line would
 have said so — *"the refit moved … by more than σ: the fit on screen had not
@@ -293,7 +287,7 @@ them as `X:` and `Y:` and press **Compute**, **Export figure…** saves the
 image. Two maps of the fit above:
 
 - `s1.isotropic_chemical_shift_ppm` against `s1.sigma_Cq_MHz` (±6 ppm,
-  ±0.10 MHz): along σ(C_Q) at the fitted δiso, χ² changes by 31 % over the
+  ±0.10 MHz): along σ(C_Q) at the fitted δiso, χ² changes by 25 % over the
   whole range; along δiso at the fitted σ(C_Q) it climbs to 24× — yet the
   profile of §4 was flat over the upper half of the same ±6 ppm. The two
   agree: the map holds every other parameter fixed while the profile lets
@@ -303,7 +297,7 @@ image. Two maps of the fit above:
   basin. Along δiso (±16 ppm) χ² climbs to 1600 times its minimum, along
   σ(C_Q) (±0.40 MHz) to 240 times, and the ellipse is visibly tilted along
   the +0.98 correlation of §3.
-<!-- measured v0.16.1, 2026-12-03: chi2map.chi2_surface on the fit of §2 for both pairs, n=15, span 0.25 -->
+<!-- measured 0.17 development (ci-0.17-dev after 4f62ec8, with the narrow-line Czjzek render), 2026-12-07: chi2map.chi2_surface on the fit of §2 for both pairs, n=15, span 0.25 (paper/measurements/smallcq/m_tutorials_after.py: AlO₅ σ 24.7 %, δiso 23.8×; AlO₄ δiso 1594×, σ 237×) -->
 
 The map is most useful for a pair the correlation table flags: a tilted,
 closed ellipse means the pair is correlated but determined; an open valley

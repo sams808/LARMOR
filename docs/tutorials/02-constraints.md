@@ -52,8 +52,8 @@ You should see:
 - `s1_amp` reported as linked in the fit report, with a stderr that is
   exactly 0.19 × the stderr of `s0_amp` — that is error propagation through
   the link, not a coincidence of rounding.
-- The AlO₅ position error drops from ±62 to ±0.3 ppm (δiso = 31.9 ppm) and
-  its σ(Cq) error from ±11 to ±0.05 MHz: the constraints removed exactly the
+- The AlO₅ position error drops from ±21 to ±0.3 ppm (δiso = 31.9 ppm) and
+  its σ(Cq) error from ±3.8 to ±0.05 MHz: the constraints removed exactly the
   freedom that made the site undetermined. In the desktop app the
   `degenerate` chip is gone — no parameter pair is correlated above 0.95.
 - The RMSD rises from 0.0062 to 0.0065, by 4 %: the price of two fewer free
@@ -64,10 +64,12 @@ You should see:
 - The other sites moved: AlO₄ to 64.46 ± 0.03 ppm, AlO₆ to 4.4 ± 0.3 ppm.
   Those tight errors are conditional on the two constraints being right.
 
-<!-- measured v0.16.1, 2026-12-03: fit.fit on the shipped recipe with the two
+<!-- measured 0.17 development (ci-0.17-dev after 4f62ec8, with the narrow-line Czjzek render), 2026-12-07: fit.fit on the shipped recipe with the two
 expr of this section, window 150 -80: RMSD 0.006485, at_bounds [], no pair
-with |r| >= 0.95; s1_amp 784762.482 +/- 892.120812 == '0.19 * s0_amp' with
-s0_amp +/- 4695.37268 -->
+with |r| >= 0.95; s1_amp 784688 +/- 888.025 == 0.19 * s0_amp with s0_amp
++/- 4673.82; AlO₅ 31.873 ± 0.292 ppm, σ 1.643 ± 0.048; AlO₄ 64.457 ± 0.029;
+AlO₆ 4.400 ± 0.269 (paper/measurements/smallcq/m_tutorials_after.py); the
+free-fit errors it is compared with are Tutorial 1, §4 -->
 
 ## 3. Or add them in the app
 
@@ -122,8 +124,9 @@ information (MQMAS, composition), not from trying values until the fit
 looks good — and why the RMSD of a constrained fit is always read against
 that of the free one.
 
-<!-- measured v0.16.1, 2026-12-03: the same fit with 0.5 * s0.amplitude:
-RMSD 0.008671, at_bounds [], no pair with |r| >= 0.95 -->
+<!-- measured 0.17 development (ci-0.17-dev after 4f62ec8, with the narrow-line Czjzek render), 2026-12-07: the same fit with 0.5 * s0.amplitude:
+RMSD 0.008670, at_bounds [], no pair with |r| >= 0.95; AlO₅ 41.869 ± 0.192,
+AlO₄ 59.437 ± 0.085 ppm -->
 
 ## 5. Constraint cookbook
 

@@ -131,10 +131,10 @@ with the 1D, quantify from `3616`, not from the map (§10).
    `contours` between positive and both to see the residual sign.
 
 The click-started fit was not re-run for this tutorial. Two references
-exist for comparison. Tutorial 1's 1D fit gives δiso = 63.5 / 23.7 / 5.7 ppm
-for AlO₄ / AlO₅ / AlO₆ (with ±62 ppm on the middle one — the 1D
+exist for comparison. Tutorial 1's 1D fit gives δiso = 63.5 / 23.6 / 5.7 ppm
+for AlO₄ / AlO₅ / AlO₆ (with ±21 ppm on the middle one — the 1D
 decomposition is degenerate, and a second 1D minimum of the same quality
-sits at 62.3 / 29 / 4.1 ppm: Tutorial 6, §4). The same 2D fit run through
+sits at 62.2 / 39 / 4.0 ppm: Tutorial 6, §4). The same 2D fit run through
 the Python core, started from a dmfit fit of this map (three Czjzek lines),
 ends at δiso = 63.0 / 30.0 / −0.2 ppm, RMSD 0.01704, F1 ref −0.58 ppm; dmfit,
 refitting its own model of the map, ends at 62.7 / 29.9 / −0.3 ppm. Started

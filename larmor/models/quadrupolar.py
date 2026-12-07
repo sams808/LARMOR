@@ -158,7 +158,9 @@ def _kernel_for(ctx: SimContext, needed_cq_MHz: float):
     from larmor import engine
 
     sw, ref = engine.kernel_window(ctx.x_ppm, ctx.larmor_MHz)
-    cq_max = engine.kernel_cq_max(float(needed_cq_MHz))
+    # the ladder steps below 25 MHz belong to the narrow path only; this
+    # full-window kernel keeps its historical 25 MHz floor
+    cq_max = engine.kernel_cq_max(max(float(needed_cq_MHz), STANDARD_CQ_FLOOR_MHZ))
     return engine.build_kernel(
         ctx.nucleus, ctx.larmor_MHz, ctx.spin_rate_Hz, sw_Hz=sw,
         npts=min(int(engine.KERNEL_SETTINGS["npts"]
@@ -167,6 +169,133 @@ def _kernel_for(ctx: SimContext, needed_cq_MHz: float):
         n_cq=max(engine.KERNEL_SETTINGS["n_cq"],
                  int(engine.KERNEL_SETTINGS["n_cq"] * cq_max / 25.0)),
         n_eta=int(engine.KERNEL_SETTINGS["n_eta"]))
+
+
+#: smallest C_Q ceiling of the full-window kernel (_kernel_for)
+STANDARD_CQ_FLOOR_MHZ = 25.0
+
+# --------------------------------------------------------------------------
+# Narrow Czjzek lines (C_Q ceiling <= NARROW_CQ_MAX_MHZ)
+#
+# The full-window kernel spans the whole spectrum on KERNEL_SETTINGS["npts"]
+# points (0.46 ppm per point for 11B at 160 MHz, 0.56 for 27Al at 130 MHz)
+# and mrsimulator bins every frequency to the NEAREST point. A line whose
+# quadrupolar width is a fraction of a point (dmfit CQ of a few hundred kHz)
+# therefore sits wherever the grid puts it: up to half a point off, and its
+# dCS Gaussian is then sampled 2-4 times per FWHM. Measured against a direct
+# ensemble (paper/measurements/smallcq): 2-18 % RMSD, centroids off by up to
+# 0.26 ppm, FWHM 5-34 % too large for sigma <= 0.5 MHz and dCS 1-5 ppm.
+#
+# For these widths the bare (delta_iso = 0, unbroadened) pattern is
+# simulated on its own NARROW window around 0 ppm at NARROW_NPTS points,
+# with 0 Hz on a grid point, and the dCS Gaussian is applied on an auxiliary
+# grid of sigma/20 before the line is evaluated at the requested points --
+# no kernel-axis sampling is left in the result. The narrow window drops
+# spinning sidebands; when the weighted line would lose more than
+# NARROW_MAX_LOST of its intensity that way, the full-window path is used.
+
+#: largest C_Q ceiling (engine.CQ_MAX_LADDER step) rendered on the narrow path
+NARROW_CQ_MAX_MHZ = 10.0
+#: points of the narrow kernel
+NARROW_NPTS = 4096
+#: largest fraction of the line's intensity the narrow window may drop
+#: (sidebands); above it the full-window kernel is used
+NARROW_MAX_LOST = 1e-3
+#: auxiliary-grid step of the Gaussian broadening, in Gaussian sigmas. At
+#: 1/20 the linear deposit and the final linear interpolation each cost
+#: <= 0.03 % of the peak (h^2/8 of the curvature).
+_PLACE_STEP_SIGMAS = 0.05
+_PLACE_MAX_POINTS = 200_000
+
+
+def _narrow_window_ppm(nucleus: str, larmor_MHz: float, spin_rate_Hz: float,
+                       cq_max_MHz: float) -> tuple[float, float]:
+    """(lo, hi) ppm covering the CT pattern of every (C_Q <= cq_max, eta)
+    system: multiples of the largest second-order isotropic shift (eta = 1),
+    wider for a static pattern."""
+    from mrsimulator.spin_system.isotope import Isotope
+
+    i = float(Isotope(symbol=nucleus).spin)
+    f = (i * (i + 1.0) - 0.75) / (i ** 2 * (2.0 * i - 1.0) ** 2)
+    q = 0.075 * (cq_max_MHz / larmor_MHz) ** 2 * f * (4.0 / 3.0) * 1e6
+    if spin_rate_Hz > 0:
+        return -5.0 * q - 0.5, 3.0 * q + 0.5
+    return -12.0 * q - 0.5, 8.0 * q + 0.5
+
+
+def _narrow_kernel(ctx: SimContext, needed_cq_MHz: float):
+    """The narrow kernel for ``needed_cq_MHz``, or None when the ladder step
+    is above NARROW_CQ_MAX_MHZ."""
+    from larmor import engine
+    from mrsimulator.spin_system.isotope import Isotope
+
+    cq_max = engine.kernel_cq_max(float(needed_cq_MHz))
+    if cq_max > NARROW_CQ_MAX_MHZ or ctx.larmor_MHz <= 0:
+        return None
+    lo, hi = _narrow_window_ppm(ctx.nucleus, ctx.larmor_MHz, ctx.spin_rate_Hz, cq_max)
+    iso = Isotope(symbol=ctx.nucleus)
+    origin_MHz = float(iso.B0_to_ref_freq(ctx.larmor_MHz / abs(iso.gyromagnetic_ratio))) / 1e6
+    sw = (hi - lo) * origin_MHz
+    step = sw / NARROW_NPTS
+    # 0 Hz (the kernel's delta_iso) exactly on a grid point: a near-delta
+    # row lands on it instead of half a point away
+    ref_hz = round(0.5 * (lo + hi) * origin_MHz / step) * step
+    return engine.build_kernel(
+        ctx.nucleus, ctx.larmor_MHz, ctx.spin_rate_Hz, sw_Hz=sw,
+        npts=NARROW_NPTS, ref_offset_ppm=ref_hz / ctx.larmor_MHz,
+        cq_max_MHz=cq_max, n_cq=int(engine.KERNEL_SETTINGS["n_cq"]),
+        n_eta=int(engine.KERNEL_SETTINGS["n_eta"]))
+
+
+def _narrow_lost(kernel, w: np.ndarray) -> float:
+    """Fraction of the w-weighted line outside the narrow window. Every
+    (C_Q, eta) system carries the same total intensity, so a row's sum
+    relative to the fullest row is the part that landed in the window."""
+    frac = kernel.__dict__.get("_row_frac")
+    if frac is None:
+        s = np.asarray(kernel.K, float).sum(axis=1)
+        frac = kernel.__dict__["_row_frac"] = s / s.max()
+    return float(1.0 - (w @ frac) / w.sum())
+
+
+def _place(src_ppm: np.ndarray, src_w: np.ndarray, fwhm_ppm: float,
+           x_out: np.ndarray, min_sigma_ppm: float) -> np.ndarray:
+    """sum_i w_i * Gaussian(x - src_i), FWHM ``fwhm_ppm``, evaluated at
+    ``x_out`` and divided by its own (continuous) maximum."""
+    from scipy.ndimage import gaussian_filter1d   # deferred: startup cost
+
+    keep = src_w > 1e-12 * src_w.max()
+    p, w = np.asarray(src_ppm, float)[keep], np.asarray(src_w, float)[keep]
+    sg = max(float(fwhm_ppm) * FWHM_TO_SIGMA, float(min_sigma_ppm))
+    lo, hi = p.min() - 6.0 * sg, p.max() + 6.0 * sg
+    h = max(_PLACE_STEP_SIGMAS * sg, (hi - lo) / _PLACE_MAX_POINTS)
+    # the grid is anchored at multiples of h: its phase must not depend on
+    # which sources were passed, or czjzek and czjzek_corr at slope 0 (the
+    # same line, deposited row by row) would differ by the grid's own
+    # discretisation (~2e-4 of the peak, measured)
+    lo = np.floor(lo / h) * h
+    n = int(np.ceil((hi - lo) / h)) + 2
+    t = (p - lo) / h                               # linear deposit: area and
+    i0 = np.floor(t).astype(int)                   # centroid kept exactly
+    fr = t - i0
+    acc = (np.bincount(i0, w * (1.0 - fr), minlength=n)
+           + np.bincount(i0 + 1, w * fr, minlength=n))[:n]
+    y = gaussian_filter1d(acc, sg / h, mode="constant", truncate=6.0)
+    k = int(np.argmax(y))
+    peak = y[k]
+    if 0 < k < n - 1:                              # parabola through the top
+        a, b, c = y[k - 1], y[k], y[k + 1]
+        den = a - 2.0 * b + c
+        if den < 0:
+            peak = b - 0.125 * (a - c) ** 2 / den
+    if peak <= 0:
+        return np.zeros(np.shape(x_out))
+    grid = lo + h * np.arange(n)
+    return np.interp(x_out, grid, y, left=0.0, right=0.0) / peak
+
+
+def _narrow_fwhm(v: dict, ctx: SimContext) -> float:
+    return _clamp_fwhm(np.asarray(ctx.x_ppm, float), _czjzek_fwhm(v))
 
 
 #: per-kernel memo of the (sigma[, d])-dependent reweighting, the part of a
@@ -207,7 +336,39 @@ def _finish(kernel, y: np.ndarray, v: dict, ctx: SimContext) -> np.ndarray:
     return np.interp(ctx.x_ppm, kernel.x_ppm, y, left=0.0, right=0.0)
 
 
+def _render_narrow(v: dict, ctx: SimContext, nk, w: np.ndarray, key: tuple,
+                   shifts_ppm: np.ndarray | None = None):
+    """A Czjzek-family line from the narrow kernel ``nk`` with row weights
+    ``w`` (eta-major, the kernel order); ``shifts_ppm`` (one per C_Q node)
+    translates each C_Q group (czjzek_corr). None when the narrow window
+    would drop more than NARROW_MAX_LOST of the line."""
+    if _narrow_lost(nk, w) > NARROW_MAX_LOST:
+        return None
+    xk = np.asarray(nk.x_ppm, float)
+    pos = float(v["isotropic_chemical_shift_ppm"])
+    dxk = float(xk[1] - xk[0])
+    if shifts_ppm is None:
+        y = _reweight(nk, key, lambda: w @ np.asarray(nk.K, float))
+        src, sw = xk + pos, y
+    else:
+        n_eta, n_cq = nk.eta_grid.size, nk.cq_grid_MHz.size
+        Y = _reweight(nk, key, lambda: np.einsum(
+            "eq,eqx->qx", w.reshape(n_eta, n_cq),
+            np.asarray(nk.K, float).reshape(n_eta, n_cq, -1)))
+        wq = w.reshape(n_eta, n_cq).sum(axis=0)
+        rows = np.flatnonzero(wq >= 1e-6 * wq.max())
+        src = (xk[None, :] + pos + np.asarray(shifts_ppm)[rows, None]).ravel()
+        sw = Y[rows].ravel()
+    return v["amplitude"] * _place(src, sw, _narrow_fwhm(v, ctx), ctx.x_ppm, dxk)
+
+
 def _render_czjzek(v: dict, ctx: SimContext) -> np.ndarray:
+    sigma = float(v["sigma_Cq_MHz"])
+    nk = _narrow_kernel(ctx, CZJZEK_KERNEL_HEADROOM * sigma)
+    if nk is not None:
+        out = _render_narrow(v, ctx, nk, nk.weights(sigma), ("czjzek", sigma))
+        if out is not None:
+            return out
     kernel = _kernel_for(
         ctx, CZJZEK_KERNEL_HEADROOM * float(v.get("sigma_Cq_MHz", 2.0)))
     sigma = float(v["sigma_Cq_MHz"])
@@ -320,6 +481,12 @@ def _render_czjzek_d(v: dict, ctx: SimContext) -> np.ndarray:
 
     sigma = float(v.get("sigma_Cq_MHz", 2.0))
     d = float(v.get("czjzek_d", 5.0))
+    nk = _narrow_kernel(ctx, CZJZEK_KERNEL_HEADROOM * sigma)
+    if nk is not None:
+        w = czjzek_dist.czjzek_weights(sigma, d, nk.cq_grid_MHz, nk.eta_grid)
+        out = _render_narrow(v, ctx, nk, np.asarray(w, float), ("czjzek_d", sigma, d))
+        if out is not None:
+            return out
     kernel = _kernel_for(ctx, CZJZEK_KERNEL_HEADROOM * sigma)
 
     def _basis():
@@ -398,6 +565,16 @@ def _shift_sum(x: np.ndarray, Y: np.ndarray, shifts: np.ndarray,
 
 def _render_czjzek_corr(v: dict, ctx: SimContext) -> np.ndarray:
     sigma = float(v.get("sigma_Cq_MHz", 2.0))
+    nk = _narrow_kernel(ctx, CZJZEK_KERNEL_HEADROOM * sigma)
+    if nk is not None:
+        w = nk.weights(sigma)
+        n_eta, n_cq = nk.eta_grid.size, nk.cq_grid_MHz.size
+        wq = w.reshape(n_eta, n_cq).sum(axis=0)
+        slope = float(v.get("shift_slope_ppm_per_MHz", 0.0))
+        shifts = slope * (nk.cq_grid_MHz - float(wq @ nk.cq_grid_MHz))
+        out = _render_narrow(v, ctx, nk, w, ("czjzek_corr", sigma), shifts_ppm=shifts)
+        if out is not None:
+            return out
     kernel = _kernel_for(ctx, CZJZEK_KERNEL_HEADROOM * sigma)
     n_eta, n_cq = kernel.eta_grid.size, kernel.cq_grid_MHz.size
 

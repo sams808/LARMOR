@@ -397,8 +397,13 @@ KERNEL_SPAN_MARGIN = 1.25
 #: weight lies above that could not be represented and the pattern saturated
 #: (81Br: 1013 ppm however large sigma got, against 1488 ppm of real data).
 #: Quantised to a ladder so the cache holds a handful of kernels rather than
-#: one per optimiser step.
-CQ_MAX_LADDER = (25.0, 50.0, 100.0, 200.0, 400.0)
+#: one per optimiser step. The steps below 25 MHz serve only the narrow-width
+#: Czjzek path (models/quadrupolar.py, NARROW_CQ_MAX_MHZ): with 80 nodes from
+#: 0.05 MHz, a 25 MHz grid puts a sigma = 0.05 MHz distribution (dmfit CQ
+#: 200 kHz) on one or two nodes -- 1.7 % RMSD and 0.04 ppm of centroid
+#: against a direct ensemble on 11B, measured in
+#: paper/measurements/smallcq/m_smallcq_kernel.py.
+CQ_MAX_LADDER = (2.5, 5.0, 10.0, 25.0, 50.0, 100.0, 200.0, 400.0)
 
 
 def kernel_cq_max(needed_MHz: float) -> float:
@@ -527,8 +532,23 @@ def site_width_margin(sites, default: float = 10.0, factor: float = 6.0) -> floa
 
 
 def make_context(recipe: Recipe, exp_ppm: np.ndarray | None = None) -> SimContext:
-    """Build the simulation context; picks the axis a recipe should render on."""
-    if needs_kernel(recipe):
+    """Build the simulation context; picks the axis a recipe should render on.
+
+    With data, every recipe renders on the data's own (sorted) axis: the
+    residual compares at those points, so that is where the model is wanted.
+    A Czjzek-family recipe used to render on a kernel axis instead (150 kHz
+    or 1.25x the data, 0.46-0.56 ppm per point for 11B/27Al), and its render
+    then built a SECOND kernel 1.25x wider than that axis -- every line was
+    binned on a grid offset from the context and interpolated twice, which
+    shifted narrow lines by up to 0.26 ppm and widened them by 5-34 %
+    (paper/measurements/smallcq). The kernel itself is unchanged: the render
+    builds it from the window of the axis it is given (kernel_window), which
+    for the data axis is the window this function used to return.
+    Without data, a Czjzek-family recipe still gets the kernel axis."""
+    if exp_ppm is not None:
+        x = np.asarray(exp_ppm, float)
+        x = x[np.argsort(x)]
+    elif needs_kernel(recipe):
         sw, ref = kernel_window(exp_ppm, recipe.larmor_frequency_MHz)
         # keep the RESOLUTION when the window is widened, or a broad-line
         # dataset would be simulated on a coarser grid than its own data
@@ -540,8 +560,6 @@ def make_context(recipe: Recipe, exp_ppm: np.ndarray | None = None) -> SimContex
         x = kernel_axis_ppm(recipe.nucleus, recipe.larmor_frequency_MHz,
                             sw_Hz=sw, npts=min(npts, 16384),
                             ref_offset_ppm=ref)
-    elif exp_ppm is not None:
-        x = np.asarray(exp_ppm)[np.argsort(exp_ppm)]
     else:
         x = np.linspace(-300, 300, 2048)
     return SimContext(nucleus=recipe.nucleus,

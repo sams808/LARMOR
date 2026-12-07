@@ -109,7 +109,11 @@ def test_czjzek_grid_ceiling_follows_the_requested_sigma():
     saturated -- 81Br stuck at ~1013 ppm however large sigma got, against
     1488 ppm of real data. (Builds three static 81Br kernels at the 10-sigma
     headroom -- 50/100/200 MHz ladder steps, ~1 min -- hence slow.)"""
-    assert engine.kernel_cq_max(10.0) == 25.0
+    # steps below 25 MHz exist for the narrow-width path only
+    # (models/quadrupolar.py NARROW_CQ_MAX_MHZ); the full-window kernel
+    # keeps its 25 MHz floor (STANDARD_CQ_FLOOR_MHZ)
+    assert engine.kernel_cq_max(10.0) == 10.0
+    assert engine.kernel_cq_max(12.0) == 25.0
     assert engine.kernel_cq_max(30.0) == 50.0
     assert engine.kernel_cq_max(300.0) == 400.0
 

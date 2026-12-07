@@ -720,7 +720,19 @@ EFG-component Gaussian expressed in C_Q units (mrsimulator's convention). The
 width in Czjzek's formula is **σ_Cz = 2σ = dmfit's sCZ_CQ**; dmfit's displayed
 CQ = 4σ; the mode of |C_Q| ≈ 3.7σ (1.87 σ_Cz); √⟨P_Q²⟩ = √d·σ_Cz = 2√d·σ
 (2√5·σ at d = 5). The 1D kernel grid reaches 10σ (only 4.5·10⁻⁵ of the mass lies
-beyond it; 21 % lies beyond 5σ). Dimensionality d = 5 for a fully isotropic
+beyond it; 21 % lies beyond 5σ).
+
+**Narrow Czjzek lines.** Below σ ≈ 1 MHz (dmfit CQ below about 4 MHz) the
+second-order width of the line is a few ppm or less, close to the point
+spacing of a kernel that spans the whole spectrum. Such a line is rendered from
+a narrow-window kernel instead (2.5, 5 or 10 MHz grid ceiling), whose
+(C_Q, η) components are placed at their exact frequencies before the shift
+broadening, so the line no longer depends on the kernel's point spacing. On
+the shipped ²⁷Al and ¹¹B experiments it agrees with a direct mrsimulator
+ensemble within 0.03 % RMSD and 0.001 ppm in centre of gravity for σ up to
+0.42 MHz; the earlier render was 2–18 % and up to 0.26 ppm off at these
+widths. When spinning sidebands carry more than 0.1 % of the line outside the
+narrow window, the full-window kernel is used as before. Dimensionality d = 5 for a fully isotropic
 (standard Czjzek) distribution; mrsimulator's `CzjzekDistribution` implements this
 d = 5 case, which is also dmfit's default (d = 5). `czjzek_d` exposes d as a pinned
 parameter, 1 ≤ d ≤ 5 (dmfit CzSimple `<d>`); `czjzek_corr` adds the slope

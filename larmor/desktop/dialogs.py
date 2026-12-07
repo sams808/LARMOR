@@ -590,11 +590,11 @@ class ComputingParamsDialog(QDialog):
 
         form.addRow(QLabel("<b>1D Czjzek kernel</b>"))
         self.npts = spin(e["npts"], 256, 65536); form.addRow("computed points", self.npts)
-        # NO "Cq max" control in 1D: the ceiling is automatic (a 25-400 MHz
+        # NO "Cq max" control in 1D: the ceiling is automatic (a 2.5-400 MHz
         # ladder follows each model's requested width). The old spinbox wrote
         # a setting whose only reader threw its kernel away -- a decorative
         # physics control is worse than none.
-        auto = QLabel("automatic (25–400 MHz ladder follows the model width)")
+        auto = QLabel("automatic (2.5–400 MHz ladder follows the model width)")
         auto.setStyleSheet(f"color: {theme.active().text_dim};")
         form.addRow("Cq max (1D)", auto)
         self.ncq = spin(e["n_cq"], 10, 200); form.addRow("Cq steps", self.ncq)

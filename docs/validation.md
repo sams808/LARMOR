@@ -530,7 +530,7 @@ provenance only.
 | Approximation | Where | Impact / mitigation |
 |---|---|---|
 | $(C_Q,\eta)$ kernel grid (80×11 in 1D; 40×6 in 2D) | Czjzek fits | ≤ 0.64 % lineshape RMSD (Fig. 2); raise in *Computing parameters* for demanding cases |
-| `cq_max` (2D: 16 MHz) | Czjzek | in 2D this truncates the distribution tail for large σ. In 1D the ceiling follows the requested width automatically (`engine.kernel_cq_max`, a 25–400 MHz ladder, requested at 10σ: 21 % of the d = 5 mass lies beyond 5σ, 4.5·10⁻⁵ beyond 10σ), so it needs no manual adjustment there; σ is bounded at 40 MHz so 10σ never exceeds the ladder |
+| `cq_max` (2D: 16 MHz) | Czjzek | in 2D this truncates the distribution tail for large σ. In 1D the ceiling follows the requested width automatically (`engine.kernel_cq_max`, a 2.5–400 MHz ladder, requested at 10σ; steps below 25 MHz build the narrow-window kernel for σ ≤ 1 MHz: 21 % of the d = 5 mass lies beyond 5σ, 4.5·10⁻⁵ beyond 10σ), so it needs no manual adjustment there; σ is bounded at 40 MHz so 10σ never exceeds the ladder |
 | Discrete quad in 2D snaps to the grid | `quad_ct`/`quad_csa` MQMAS | crystalline 2D $C_Q/\eta$ grid-limited (~0.4 MHz); use 1D `quad_ct` (exact) for precise crystalline $C_Q$ |
 | Parameter rounding for the sim cache | all mrsimulator paths | $C_Q$ to 1 kHz, $\eta$ to 0.001 — negligible vs experimental error |
 | 5-point Gaussian for dCS / σζ | Czjzek 2D, csa_czjzek | coarse but adequate for a smooth Gaussian |

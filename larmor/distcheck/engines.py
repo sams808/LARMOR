@@ -608,18 +608,18 @@ def models_stage(say, ctx):
             say(f"{name:12s} {m.label[:36]:36s} max {float(np.max(y)):7.2f}  {dt:5.2f} s"
                 + ("  (mrsimulator)" if m.needs_quadrupolar or name in ("csa_mas", "csa_czjzek") else ""))
         say(f"{len(names)} models rendered in {total:.1f} s")
-        # the make_context route: a Czjzek site renders on the kernel's own axis
+        # the make_context route: with data, a Czjzek site renders on the
+        # data's own axis (its kernel is built from that axis's window)
         rec = Recipe(nucleus=NUCLEUS, larmor_frequency_MHz=LARMOR_MHZ, spin_rate_Hz=MAS_HZ, sites=[
             SiteModel(model="czjzek", label="A", params={
                 "isotropic_chemical_shift_ppm": Param(62.0), "sigma_Cq_MHz": Param(1.6),
                 "shift_fwhm_ppm": Param(6.0), "line_fwhm_ppm": Param(0.5, vary=False), "amplitude": Param(100.0)})])
         _check(engine.needs_kernel(rec) and not engine.needs_kernel(_two_line_recipe()), "needs_kernel")
         kx, ky, _ = engine.simulate(rec, exp_ppm=_ppm_axis(400))
-        _check(kx[0] < -300 and kx[-1] > 300 and np.all(np.diff(kx) > 0), f"kernel axis {kx[0]:.0f}..{kx[-1]:.0f} ppm")
-        on_x = np.interp(_ppm_axis(400), kx, ky)
-        _check(abs(float(_ppm_axis(400)[np.argmax(on_x)]) - 62.0) < 15.0, "Czjzek line is not near its isotropic shift")
+        _check(np.allclose(kx, np.sort(_ppm_axis(400))), f"Czjzek not on the data axis {kx[0]:.0f}..{kx[-1]:.0f} ppm")
+        _check(abs(float(kx[np.argmax(ky)]) - 62.0) < 15.0, "Czjzek line is not near its isotropic shift")
         info = engine.kernel_cache_info()
-        say(f"make_context: Czjzek on the kernel axis {kx[0]:.0f}..{kx[-1]:.0f} ppm ({kx.size} points); "
+        say(f"make_context: Czjzek on the data axis {kx[0]:.0f}..{kx[-1]:.0f} ppm ({kx.size} points); "
             f"{info['entries']} kernel(s) cached, {info['mb']:.1f} MB")
         # other isotopes: 11B (spin 3/2) and a spin-1/2 CSA manifold on 31P
         ctx_b = SimContext(nucleus="11B", larmor_MHz=160.46, spin_rate_Hz=20000.0, x_ppm=np.linspace(-40.0, 60.0, 300))

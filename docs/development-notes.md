@@ -241,6 +241,7 @@ comments in the source explain them; this is the index.
 | **`detect_period`** must blank the autocorrelation lobe by its **own measured width** | `qcpmg.py:39` | A true period of 293 came back as 8 |
 | **`noise_floor` from the two edges**, never the global median | `qcpmg.py:164` | Once a wide pattern fills the window the median ran 6.2× the true floor and moved δ_CG by 44 ppm |
 | **Kernel window is a floor, Cq ceiling is a ladder** | `engine.py:113–130` | A fixed 150 kHz window is only 696 ppm at 216 MHz, so a wide site renders as **all zeros**; a fixed 25 MHz grid makes Czjzek saturate |
+| **A Czjzek line narrower than ~1 MHz in σ is placed off-grid, never sampled on the kernel axis** | `models/quadrupolar.py` `_render_narrow` / `_place`; `engine.make_context` | The full-window kernel bins every crystallite frequency to its nearest point (~0.6 ppm for ²⁷Al); at σ ≤ 0.5 MHz the line is a few points wide and came out 2–18 % (RMSD) and up to 0.26 ppm (centroid) off a direct ensemble. `make_context` also returned the kernel axis, so `_kernel_for` built a second, 1.25× wider kernel on a shifted grid for every render. Keep the data axis in `make_context` and the narrow window below the 10 MHz step |
 | **`SIMULATED_DIFF_STEP = 1e-3`** for every model not in `_ANALYTIC_MODELS` | `fit.py:52–73` | At scipy's ~1.5e-8 step the Jacobian of a grid model is quantisation noise: the optimiser "converges" without moving a shape parameter |
 | **`_lorentz_convolve` kernel clamp** | `quadrupolar.py:62` | `np.convolve(mode="same")` returns `max(len(a), len(v))`; an unbounded FWHM grew the array and crashed downstream |
 | **`fit_2d` must refuse an all-zero model** | `twod.py:669` | Zero gradient → instant "perfect" fit of nothing with β pinned |
@@ -351,11 +352,20 @@ model owns `a`, `b`, `c`, `d` — which is why the general-d Czjzek parameter is
 Worth knowing before concluding "the model cannot fit this".
 
 - **Kernel**: `KERNEL_MIN_SW_HZ = 150000` (a floor), `KERNEL_SPAN_MARGIN = 1.25`,
-  `CQ_MAX_LADDER = (25, 50, 100, 200, 400)` MHz, npts hard-capped at 16384 in
-  four places. The Czjzek family requests the ladder step covering
+  `CQ_MAX_LADDER = (2.5, 5, 10, 25, 50, 100, 200, 400)` MHz, npts hard-capped
+  at 16384 in four places. The Czjzek family requests the ladder step covering
   `CZJZEK_KERNEL_HEADROOM = 10` × σ (`models/quadrupolar.py`; 21 % of the
   d = 5 mass lies beyond 5σ, 4.5e-5 beyond 10σ) — the app prewarm uses the
-  same rule. 2D MQMAS is separate: `twod.MQMAS_SETTINGS` cq_max 16 MHz, 40×6.
+  same rule. The full-window kernel keeps a 25 MHz floor
+  (`STANDARD_CQ_FLOOR_MHZ`); the 2.5–10 MHz steps serve only the narrow path
+  (`NARROW_CQ_MAX_MHZ = 10`): a 4096-point kernel over the second-order range
+  of its ceiling (MAS −5…+3 × the quadrupolar-induced shift at C_Q max,
+  static −12…+8), 0 Hz on a grid point, whose (C_Q, η) components are placed
+  at their exact frequencies on an auxiliary grid of σ_dCS/20 and broadened
+  there. It falls back to the full-window kernel when more than
+  `NARROW_MAX_LOST = 1e-3` of the line lies outside that window (spinning
+  sidebands: ²⁷Al at 26 kHz from σ ≈ 0.9 MHz). Measured against a direct
+  mrsimulator ensemble in `tests/test_czjzek_small_cq.py`. 2D MQMAS is separate: `twod.MQMAS_SETTINGS` cq_max 16 MHz, 40×6.
 - **Parameter bounds**: `CQ_MAX_MHZ = 120` (quad_ct, quad_first, quad_csa,
   ext_czjzek); `AMORPH_CQ_MAX = 6.0`; CSA ζ ±1000 ppm; ≤32 sidebands per side;
   J-multiplicity ≤12. `czjzek.sigma_Cq_MHz` ≤ **40 MHz** (10σ against the
