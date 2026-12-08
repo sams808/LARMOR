@@ -38,6 +38,12 @@ A window $w(t)$ trades resolution for sensitivity (Lindon & Ferrige 1980):
   *(An LPSVD upgrade is on the roadmap.)*
 - **Hilbert** — reconstruct the imaginary channel from a real-only signal
   (Kramers–Kronig), so a real spectrum can be re-phased.
+- **Digital filter (Bruker)** — removed on reading every raw `fid` and `ser`,
+  using the full group delay GRPDLY including its fraction. Before version 0.17
+  the fraction was dropped (GRPDLY 67.997 became 67), which leaves a
+  first-order phase of almost 360° across the spectral width: a line at a
+  quarter of the width from the centre came out about 90° out of phase. Phase
+  values saved for raw data with such a GRPDLY need a new first-order phase.
 
 ---
 

@@ -220,10 +220,25 @@ def ft2d_from_nmrdata(data, params: FT2DParams | None = None):
                       source=data.source,
                       notes=["pseudo-2D: F1 kept as the arrayed axis"] +
                             list(data.warnings))
+    from larmor.qcpmg import carrier_ppm
+    meta = data.meta
+    # carrier (transmitter) offsets in ppm against the processed reference SF,
+    # the same convention TopSpin writes on the axes (procs/proc2s OFFSET)
+    off2, ref2 = carrier_ppm(meta)
+    off1, ref1 = carrier_ppm({
+        "larmor_MHz": meta.get("f1_larmor_MHz", 0.0),
+        "sf_MHz": meta.get("f1_sf_MHz", 0.0),
+        "o1_Hz": meta.get("f1_o1_Hz", 0.0),
+        "bf1_MHz": meta.get("f1_bf1_MHz", 0.0)})
+    notes = list(data.warnings)
+    if not (ref2 and ref1):
+        notes.append("ppm axes from O1/BF1: no processed reference (procs/"
+                     "proc2s SF), so the spectrometer referencing is not applied")
     f2, f1, z = ft2d(
         data.data, f2_axis.sw_Hz, f1_axis.sw_Hz,
-        f2_axis.obs_MHz or data.meta["larmor_MHz"],
-        f1_axis.obs_MHz or data.meta["larmor_MHz"], params=p)
+        f2_axis.obs_MHz or meta["larmor_MHz"],
+        f1_axis.obs_MHz or meta["larmor_MHz"], params=p,
+        offset2_ppm=off2, offset1_ppm=off1)
     return Data2D(f2_ppm=f2, f1_ppm=f1, z=z.real, nucleus=data.nucleus,
-                  larmor_MHz=data.meta["larmor_MHz"], source=data.source,
-                  notes=list(data.warnings))
+                  larmor_MHz=meta["larmor_MHz"], source=data.source,
+                  notes=notes)

@@ -40,6 +40,17 @@ what makes exact phasing possible (§3). Apodization, zero-fill and FT are appli
 per dimension (see the **Processing reference**); the indirect dimension is
 usually short and benefits most from a window and zero-fill.
 
+**Axes of a raw `ser`.** Each dimension is scaled with its own transmitter
+frequency (`acqus` SFO1 for F2, `acqu2s` SFO1 for F1) and placed with its
+carrier offset against the processed reference (`procs` / `proc2s` SF), the
+values TopSpin uses for its own axes. An MQMAS is often recorded with a scaled
+F1 frequency (for example 17/12 × SFO1 in a ²⁷Al 3QMAS); that scaling is
+followed. Before version 0.17 a raw `ser` had both axes centred on 0 ppm (no
+carrier offset) and F1 scaled with the F2 frequency: on the shipped ²⁷Al 3QMAS
+example F2 was 41.5 ppm off and the F1 axis 17/12 too wide. A processed `2rr`
+was never affected. When `procs` or `proc2s` is missing the offset falls back
+to O1/BF1 and the map's notes say the axis is not referenced.
+
 ---
 
 ## 2 · Contour display

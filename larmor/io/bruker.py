@@ -323,7 +323,7 @@ def _read_2rr(ref: BrukerRef) -> NMRData:
 
 def _read_fid(ref: BrukerRef) -> NMRData:
     dic, fid = ng.bruker.read(str(ref.expno))
-    fid = ng.bruker.remove_digital_filter(dic, fid)
+    fid = ng.bruker.remove_digital_filter(dic, fid, truncate=False)
     acqus = dic["acqus"]
     meta = _meta_1d(acqus, _read_title(ref.expno / "pdata" / "1"), ref.expno)
     ax = Axis(meta["nucleus"], "s", None, obs_MHz=meta["larmor_MHz"],
@@ -348,7 +348,7 @@ def _read_ser(ref: BrukerRef) -> NMRData:
             ser = ser.reshape(-1, ncomplex)
         else:
             ser = ser.reshape(td1, -1)
-    ser = ng.bruker.remove_digital_filter(dic, ser)
+    ser = ng.bruker.remove_digital_filter(dic, ser, truncate=False)
     # drop trailing all-zero rows: a ser is often stored with one extra blank
     # acquisition beyond the real array length
     nonzero = np.abs(ser).sum(axis=1) > 0
@@ -363,8 +363,27 @@ def _read_ser(ref: BrukerRef) -> NMRData:
         f1 = Axis("delay", "s", delays[:ser.shape[0]])
         warnings.append(f"indirect dimension = {src}")
     else:
+        # The indirect dimension has its own SFO1 in acqu2s (an MQMAS is often
+        # recorded with it scaled, e.g. 17/12 x SFO1 for 27Al 3QMAS) and its
+        # own referenced SF in pdata/1/proc2s; TopSpin builds the F1 ppm axis
+        # from those two. Before 0.17 the raw transform used F2's SFO1 and no
+        # carrier offset in either dimension: on examples/pCABS2-4/3620 F2 was
+        # off by 41.5 ppm and the F1 step by 17/12 against TopSpin's own axes.
         f1 = Axis(_isotope(dic, "acqu2s") or "F1", "point", None,
+                  obs_MHz=float(acqu2s.get("SFO1", 0.0) or 0.0),
                   sw_Hz=float(acqu2s.get("SW_h", 0.0)))
+        meta["f1_larmor_MHz"] = float(acqu2s.get("SFO1", 0.0) or 0.0)
+        meta["f1_o1_Hz"] = float(acqu2s.get("O1", 0.0) or 0.0)
+        meta["f1_bf1_MHz"] = float(acqu2s.get("BF1", 0.0) or 0.0)
+        sf1 = 0.0
+        p2s = ref.expno / "pdata" / "1" / "proc2s"
+        if p2s.exists():
+            try:
+                sf1 = float(ng.fileio.bruker.read_jcamp(str(p2s)).get("SF", 0.0) or 0.0)
+            except Exception:              # noqa: BLE001 -- unreadable: unreferenced
+                sf1 = 0.0
+        if sf1 > 0:
+            meta["f1_sf_MHz"] = sf1
     meta["fnmode"] = FNMODE.get(int(acqu2s.get("FnMODE", 0) or 0), "?")
     axes = [f1, Axis(meta["nucleus"], "s", None, obs_MHz=meta["larmor_MHz"],
                      sw_Hz=meta["sw_Hz"])]
