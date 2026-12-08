@@ -102,25 +102,62 @@ def transition_weights(spin: float) -> list[tuple[float, float]]:
     return out
 
 
+def _corners(value: float, quantum: float, hi: float | None = None) -> list[tuple[int, float]]:
+    """The cache keys around ``value`` (in units of ``quantum``) and their
+    linear-interpolation weights: [(floor, 1 - f), (floor + 1, f)], or one key
+    when ``value`` sits on a key or the next key would pass ``hi``."""
+    u = value / quantum
+    lo = int(np.floor(u))
+    f = u - lo
+    if f < 1e-9 or (hi is not None and (lo + 1) * quantum > hi + 1e-12):
+        return [(lo, 1.0)]
+    return [(lo, 1.0 - f), (lo + 1, f)]
+
+
 def render_single_site(v: dict, ctx, *, cq_key: str | None = None,
                        eta_q_key: str | None = None,
                        zeta_key: str | None = None,
                        eta_cs_key: str | None = None,
                        ct_only: bool = True, n_ssb: int = 16) -> np.ndarray:
-    """Common render path: simulate (cached), shift, broaden, scale."""
+    """Common render path: simulate (cached), shift, broaden, scale.
+
+    The simulations are cached on integer keys (C_Q in kHz, eta in 1/1000,
+    zeta in 1/100 ppm). The pattern for the exact parameters is the linear
+    interpolation between the neighbouring keys of every tensor parameter, so
+    the model changes continuously with each of them. Rounding to the nearest
+    key instead made the model a staircase: the fit's finite-difference step
+    (relative 1e-3, larmor.fit.SIMULATED_DIFF_STEP) is 5e-4 at eta = 0.5, which
+    rounds back to the same key, so the Jacobian column of eta was exactly zero
+    and a quad_ct eta never moved from its start (thenardite 23Na, NMRFAM 600
+    MHz: eta stayed at the start value 0.5000 with no error bar,
+    paper/measurements/crystalline/fit_thenardite.py, 2026-12-08).
+    """
     from larmor.models.quadrupolar import _broaden_shift
 
     x0, x1 = float(ctx.x_ppm[0]), float(ctx.x_ppm[-1])
     npts = min(len(ctx.x_ppm), 2048)
-    xs, ys = simulate_single_site(
-        ctx.nucleus, int(round(ctx.larmor_MHz * 1000)),
-        int(round(ctx.spin_rate_Hz)),
-        int(round(v[cq_key] * 1000)) if cq_key else 0,
-        int(round(v.get(eta_q_key, 0.0) * 1000)) if eta_q_key else 0,
-        int(round(v[zeta_key] * 100)) if zeta_key else 0,
-        int(round(v.get(eta_cs_key, 0.0) * 1000)) if eta_cs_key else 0,
-        ct_only, n_ssb, round(x0, 2), round(x1, 2), npts)
-    xs, ys = np.array(xs), np.array(ys)
+    axes = [
+        _corners(float(v[cq_key]), 1e-3) if cq_key else [(0, 1.0)],
+        _corners(float(v.get(eta_q_key, 0.0)), 1e-3, hi=1.0) if eta_q_key else [(0, 1.0)],
+        _corners(float(v[zeta_key]), 1e-2) if zeta_key else [(0, 1.0)],
+        _corners(float(v.get(eta_cs_key, 0.0)), 1e-3, hi=1.0) if eta_cs_key else [(0, 1.0)],
+    ]
+    xs, ys = None, None
+    for kq, wq in axes[0]:
+        for ke, we in axes[1]:
+            for kz, wz in axes[2]:
+                for kc, wc in axes[3]:
+                    w = wq * we * wz * wc
+                    if w == 0.0:
+                        continue
+                    x_k, y_k = simulate_single_site(
+                        ctx.nucleus, int(round(ctx.larmor_MHz * 1000)),
+                        int(round(ctx.spin_rate_Hz)), kq, ke, kz, kc,
+                        ct_only, n_ssb, round(x0, 2), round(x1, 2), npts)
+                    if xs is None:
+                        xs, ys = np.array(x_k), w * np.array(y_k)
+                    else:
+                        ys = ys + w * np.array(y_k)
     y = _broaden_shift(xs, ys, v["isotropic_chemical_shift_ppm"],
                        v["shift_fwhm_ppm"])
     peak = y.max()

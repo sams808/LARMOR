@@ -211,6 +211,17 @@ NMR* (1993). Implemented in dmfit as *Q. 2nd order* (Massiot et al. 2002).
 model's sharp singularities won't match the smeared, tailing line — that is exactly
 the regime Czjzek was built for.
 
+**Fits made before 0.17.** The pattern is simulated once per (C_Q, η) and
+cached. Until 0.17 the cache key rounded η to 0.001, which made the model a
+staircase in η: the fit's numerical derivative of η was zero and η stayed at
+its starting value, with no error bar, while C_Q, δiso and the broadening
+absorbed the misfit. The same held for η_Q and η_CS of *Quad CT + CSA*, η of
+*Quad 1st order* and η of *CSA powder*. The pattern is now interpolated between
+neighbouring cache keys, so every parameter moves; refit any result of these
+models made with an earlier version. On a simulated ²³Na site (C_Q 2.5 MHz,
+η 0.62) started at η 0.3, the old fit stopped at C_Q 2.31 MHz with η still
+0.30; the fit now recovers both.
+
 ### Quad 1st order (satellites) — `quad_first`
 
 The **satellite transitions** (±3/2 ↔ ±1/2, …) split to **first order** in the
