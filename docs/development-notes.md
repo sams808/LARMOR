@@ -143,7 +143,7 @@ rather than fails when data is missing, so:
 - on the development machine: 663 passed, 15 skipped
 - on a machine with none of that data: 639 passed, 39 skipped, **still green**
 
-The real-data integration layer — including the published-value
+The real-data integration layer — including the reference-value
 acceptance tests — vanishes elsewhere, but no longer silently: a
 `pytest_terminal_summary` hook prints a red **"LARMOR real-data layer:
 INCOMPLETE"** banner naming each missing dataset (and a green "complete" line
@@ -205,7 +205,8 @@ CT centroid vs δ₂ to < 0.03 ppm; Czjzek kernel vs a direct ensemble ≤ 0.64 
 RMSD; MQMAS δiso recovery 59.8 vs 60.0 ppm; two-field extrapolation recovering
 δiso 57.8 ± 0.5 (true 58.0) and C_Q 4.16 (true 4.2); pCABS2-4 ²⁷Al 3QMAS
 (`examples/pCABS2-4/3620`, `twod.fit_2d` from dmfit's 2022 fit through
-`fxmla.to_recipe`, wid 4 ppm fixed) 62.67 / 30.04 / −0.19 ppm at RMSD 0.014653,
+`fxmla.to_recipe`, wid 4 ppm fixed) 62.67 / 30.04 / −0.19 ppm at RMSD 0.016884
+(2026-12-08, the 2D residual over measured points only; 0.014653 over the padded grid),
 vs dmfit 20230120 refitting the same file 62.7 / 29.9 / −0.3; a start 2 ppm
 higher ends at the same minimum (2026-12-07, scaled-unit-pattern 2D czjzek
 render; before it, commit 6eff40f: 63.0 / 30.0 / −0.2 at 0.017042, and the
@@ -217,7 +218,7 @@ file is not shipped, so this check needs the author's data archive. (The
 62.2 / 29.7 / −1.1 quoted before 0.17 came from a fit no script reproduced.)
 
 **The strongest regression net is real data.** `tests/test_qcpmg.py` reproduces
-published ssNake T₂ values for **12 ³⁵Cl samples within 7 %**, with period 293
+the maintainer's ssNake T₂ values (unpublished) for **12 ³⁵Cl samples within 7 %**, with period 293
 and echo top 147 on every one. `examples/pCABS2-4/` ships a real ²⁷Al and ¹¹B
 dataset whose fits must stay at RMSD 0.00623 and 0.00372 (since 0.16.1 the
 ²⁷Al recipe first removes the spectrum's constant baseline offset, −6.6 % of

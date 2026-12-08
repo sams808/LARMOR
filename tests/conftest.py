@@ -4,7 +4,7 @@ Real local datasets used by the integration/acceptance tests. Tests that need
 them skip cleanly when they are missing -- WHICH SILENTLY REMOVES THE
 STRONGEST REGRESSION LAYER: on the development machine the suite is ~663
 passed / 15 skipped, on a machine with none of this data it is still green at
-~639 passed / 39 skipped with the published-value acceptance tests gone. The
+~639 passed / 39 skipped with the reference-value acceptance tests gone. The
 terminal summary below says loudly which case a run was.
 
 Point ``LARMOR_TEST_DATA`` at a folder holding the same RELATIVE layout to run
@@ -127,7 +127,8 @@ BRUKER_2RR_DQSQ = _data("Desktop/SAVE_PC_PRO/THESE/RMN/Data/ISG-2GPa"
 # MASR 4200; title 'P1(90)=3.750; 30 deg tip'; NS 14, D1 300 s, P1 1.25 us at
 # 207 W; procs EM / TDeff 384 / SI 32768 / pk / ABSG 5; SR -210.86 Hz)
 EXPNO_3102 = _D / "2026-05/04272026_P5-Bi8-12_SS_ALP/3102"
-# the published MagLab 35Cl QCPMG acceptance set (12 samples, ssNake T2s)
+# the MagLab 35Cl QCPMG acceptance set (12 samples; the maintainer's ssNake
+# T2 values, unpublished)
 MAGLAB_35CL = _data("Desktop/WSU_work/NMR/MagLab/DATA/35Cl_2025-12")
 # Tutorial 7: the static 81Br WURST-CPMG set (EXPNOs 30-34 = 0-4 Ca glasses;
 # acqus records a stale MASR=14000 on a static probe)
@@ -273,7 +274,7 @@ def pytest_terminal_summary(terminalreporter, exitstatus, config):
         tr.write_sep("=", "LARMOR real-data layer: INCOMPLETE", red=True)
         tr.write_line(
             f"{len(missing)}/{len(ALL_DATASETS)} dataset(s) missing under "
-            f"LARMOR_TEST_DATA={DATA_ROOT} -- their published-value "
+            f"LARMOR_TEST_DATA={DATA_ROOT} -- their reference-value "
             "acceptance tests SKIP, so this green bar proves less than a "
             "full run:")
         for name, p in sorted(missing.items()):

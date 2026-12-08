@@ -469,19 +469,20 @@ def test_overlay_pair_puts_both_traces_on_one_scale():
 
 
 # --------------------------------------------------------------------------
-# Acceptance against the real, published MagLab 35Cl dataset. Skipped when the
-# data is not on this machine, but the expected values stay here so the
-# protocol is documented either way.
+# Acceptance against the real MagLab 35Cl dataset and the maintainer's ssNake
+# T values (unpublished). Skipped when the data is not on this machine, but
+# the expected values stay here so the protocol is documented either way.
 
 from conftest import MAGLAB_35CL as _DATA  # noqa: E402 (rooted at LARMOR_TEST_DATA)
 
-#: EXPNO -> (sample, published ssNake T in s)  [xlsx 'T2' sheet]
-_PUBLISHED = {1: ("LAW3CL0CA", 1.446e-05), 3: ("LAW3CL4CA", 6.381e-05),
-              4: ("LAW3CL1CA", 1.783e-05), 5: ("LAW3CL3CA", 4.078e-05),
-              6: ("NS3", 1.216e-05), 7: ("Ab-3Cl", 8.232e-06),
-              8: ("SV6-Cl", 2.548e-05), 9: ("CN1-3Cl", 3.290e-05),
-              11: ("LAW3CL2CA", 2.910e-05), 14: ("SV-1Cl", 2.685e-05),
-              15: ("CS-3Cl", 4.694e-05), 16: ("An-3Cl", 7.477e-05)}
+#: EXPNO -> (sample, the maintainer's ssNake T in s, unpublished)
+#: [35Cl_expe1_processing.xlsx, 'T2' sheet]
+_SSNAKE_T = {1: ("LAW3CL0CA", 1.446e-05), 3: ("LAW3CL4CA", 6.381e-05),
+             4: ("LAW3CL1CA", 1.783e-05), 5: ("LAW3CL3CA", 4.078e-05),
+             6: ("NS3", 1.216e-05), 7: ("Ab-3Cl", 8.232e-06),
+             8: ("SV6-Cl", 2.548e-05), 9: ("CN1-3Cl", 3.290e-05),
+             11: ("LAW3CL2CA", 2.910e-05), 14: ("SV-1Cl", 2.685e-05),
+             15: ("CS-3Cl", 4.694e-05), 16: ("An-3Cl", 7.477e-05)}
 
 _needs_data = pytest.mark.skipif(not _DATA.exists(),
                                  reason="MagLab 35Cl dataset not on this machine")
@@ -505,11 +506,11 @@ def test_real_data_metadata_is_read_not_guessed():
 
 
 @_needs_data
-@pytest.mark.parametrize("expno", sorted(_PUBLISHED))
-def test_real_data_reproduces_the_published_t2(expno):
+@pytest.mark.parametrize("expno", sorted(_SSNAKE_T))
+def test_real_data_reproduces_the_maintainers_ssnake_t2(expno):
     """The acceptance test: LARMOR must reproduce the ssNake T value the
-    published protocol recorded, for every sample in the set."""
-    name, t_pub = _PUBLISHED[expno]
+    maintainer recorded (unpublished), for every sample in the set."""
+    name, t_pub = _SSNAKE_T[expno]
     fid, meta = _load_real(expno)
     per = int(round(qcpmg.echo_period_from_meta(meta, n_points=fid.size)[0]))
     assert per == 293
@@ -538,7 +539,8 @@ def test_real_data_sum_echo_is_absorptive_and_measurable():
     # a correct whole-echo transform needs only a zero-order phase
     assert real.min() / real.max() > -0.10
     fwhm = qcpmg.fwhm_hz(ppm, real, meta["larmor_MHz"], qcpmg.cg_window(ppm, real))
-    assert fwhm == pytest.approx(4638.0, rel=0.05)      # published 4638 Hz
+    # 4638 Hz: the maintainer's ssNake value (unpublished), xlsx 'fits' sheet
+    assert fwhm == pytest.approx(4638.0, rel=0.05)
 
 
 def test_find_period_by_correlation_recovers_the_period():
