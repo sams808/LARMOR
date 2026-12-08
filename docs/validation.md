@@ -59,7 +59,11 @@ laptop. Scored with LARMOR's model, dmfit's final shapes give an RMSD 1.0 %
 above LARMOR's own minimum.
 
 <!-- measured 2026-12-07 on ci-0.17-dev with the scaled-unit-pattern 2D czjzek render (the
-commit that introduced it), Acer laptop, machine idle (machine_state.ps1 GOOD, load 12.7 %):
+commit that introduced it), Acer laptop, machine idle (machine_state.ps1 GOOD, load 12.7 %);
+fitted values and RMSDs re-measured 2026-12-08 with the 2D residual restricted to measured points
+(twod.data_weight; m8_mqmas_timing.py --reps 1 and m8_cross.py, machine loaded, timings not
+re-measured): 62.672 / 30.042 / −0.193, RMSD 0.016884, F1 ref +0.096 ppm; second start 62.674 /
+30.044 / −0.191, RMSD 0.016884; dmfit's shapes 0.017047 (+0.97 %). The 2026-12-07 values were:
 paper/measurements/scripts/m8_mqmas_timing.py --reps 3, twod.fit_2d from
 larmor.io.fxmla.to_recipe of dmfit's 2022 2rr.fxml (wid 4 ppm fixed, default kernel; median of 3,
 7.47 s; first repetition 15.07 s), RMSD 0.014653, F1 ref +0.098 ppm. The second start (every δiso

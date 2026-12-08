@@ -136,21 +136,23 @@ for AlO₄ / AlO₅ / AlO₆ (with ±21 ppm on the middle one — the 1D
 decomposition is degenerate, and a second 1D minimum of the same quality
 sits at 62.2 / 39 / 4.0 ppm: Tutorial 6, §4). The same 2D fit run through
 the Python core, started from a dmfit fit of this map (three Czjzek lines),
-ends at δiso = 62.67 / 30.04 / −0.19 ppm, RMSD 0.01465, F1 ref +0.10 ppm;
+ends at δiso = 62.67 / 30.04 / −0.19 ppm, RMSD 0.01688, F1 ref +0.10 ppm;
 dmfit, refitting its own model of the map, ends at 62.7 / 29.9 / −0.3 ppm.
 Started instead 2 ppm higher on every site with every shift FWHM × 1.2, the
-core fit ends at the same place (62.67 / 30.04 / −0.19 ppm, RMSD 0.01465). A
+core fit ends at the same place (62.67 / 30.04 / −0.19 ppm, RMSD 0.01688). A
 fit started from the three ridge clicks should land within a few ppm of those
 values for the two strong sites; the AlO₆ position is set far better by the
 2D than by the 1D because the ridge is resolved in F1.
 
-<!-- measured 2026-12-07 on ci-0.17-dev with the scaled-unit-pattern 2D czjzek render:
-paper/measurements/scripts/m8_mqmas_timing.py --reps 3, i.e.
+<!-- measured 2026-12-08 on ci-0.17-dev with the scaled-unit-pattern 2D czjzek render and the
+2D residual restricted to measured points (twod.data_weight):
+paper/measurements/scripts/m8_mqmas_timing.py --reps 1, i.e.
 twod.read_bruker_2d(examples/pCABS2-4/3620).region(f2_range=(-80, 150)); recipe =
 larmor.io.fxmla.to_recipe of dmfit's 2022 fit of this map (2rr.fxml, not shipped; three CzSimple
-lines) with line_fwhm_ppm = 4 fixed (dmfit's wid); twod.fit_2d with the default kernel: 62.670 /
-30.041 / −0.196, RMSD 0.014653, F1 ref 0.098. Second start: every δiso + 2 ppm, every
-shift_fwhm_ppm x 1.2: 62.671 / 30.040 / −0.194, RMSD 0.014653. dmfit 20230120 (commit 6eff40f,
+lines) with line_fwhm_ppm = 4 fixed (dmfit's wid); twod.fit_2d with the default kernel: 62.672 /
+30.042 / −0.193, RMSD 0.016884, F1 ref 0.096. Second start: every δiso + 2 ppm, every
+shift_fwhm_ppm x 1.2: 62.674 / 30.044 / −0.191, RMSD 0.016884 (F1 ref 0.092). The RMSD is now the
+mean over the measured points only (it was 0.014653 over the whole padded kernel grid). dmfit 20230120 (commit 6eff40f,
 2026-12-05): Optimize from the same 2rr.fxml, stopped by itself, Sdev 1105.95 -> 1105.83. -->
 
 

@@ -122,9 +122,12 @@ def _prepare_2d(rec: Recipe, data2d, method: str):
         pts = np.stack([(G1 + b).ravel(), G2.ravel()], axis=-1)
         return interp(pts).reshape(kernel.shape)
 
+    def weight(b):                                 # twod.data_weight: 0 off the data
+        return twod.data_weight(d, G1 + b, G2)
+
     z0 = sample_exp(0.0)
     return {"kind": "2d", "r": rec, "kernel": kernel, "sample_exp": sample_exp,
-            "z_exp": z0, "w": 1.0 / (np.abs(z0).max() or 1.0)}
+            "weight": weight, "z_exp": z0, "w": 1.0 / (np.abs(z0).max() or 1.0)}
 
 
 def fit_cofit(entries: list[tuple], share: tuple[str, ...] | None = None,
@@ -255,7 +258,8 @@ def fit_cofit(entries: list[tuple], share: tuple[str, ...] | None = None,
             return (model - e["exp"]) * e["w"]
         total, _ = twod.simulate_2d(r, e["kernel"])
         exp = e["sample_exp"](r.mqmas_f1_ref_ppm)    # experiment at (f1_iso + β)
-        return (total - exp).ravel() * e["w"]
+        sw = np.sqrt(e["weight"](r.mqmas_f1_ref_ppm))
+        return (sw * (total - exp)).ravel() * e["w"]
 
     def residual(p):
         apply_params(p)
@@ -273,8 +277,10 @@ def fit_cofit(entries: list[tuple], share: tuple[str, ...] | None = None,
             exp = e["exp"]
         else:
             model, _ = twod.simulate_2d(e["r"], e["kernel"])
-            exp = e["sample_exp"](getattr(e["r"], "mqmas_f1_ref_ppm", 0.0)).ravel()
-            model = model.ravel()
+            b = getattr(e["r"], "mqmas_f1_ref_ppm", 0.0)
+            sw = np.sqrt(e["weight"](b)).ravel()
+            exp = e["sample_exp"](b).ravel() * sw
+            model = model.ravel() * sw
         den = float(model @ model)
         sc = float(exp @ model) / den if den > 0 else 1.0
         if not (0 < sc < 1e12):
@@ -321,7 +327,11 @@ def fit_cofit(entries: list[tuple], share: tuple[str, ...] | None = None,
         r = e["r"]
         rv = resid_vec(e) / (e["w"] or 1.0)          # model - experiment
         norm = np.abs(e["z_exp"] if e["kind"] == "2d" else e["exp"]).max() or 1.0
-        rmsds.append(float(np.sqrt(np.mean(rv ** 2)) / norm))
+        if e["kind"] == "2d":   # mean over the points with an experiment value
+            wsum = float(e["weight"](r.mqmas_f1_ref_ppm).sum()) or 1.0
+            rmsds.append(float(np.sqrt((rv ** 2).sum() / wsum)) / norm)
+        else:
+            rmsds.append(float(np.sqrt(np.mean(rv ** 2)) / norm))
         r.fit_rmsd = rmsds[-1]
         if e["kind"] == "1d":
             total = np.sum([simulate_site(s, e["ctx"]) for s in r.sites], axis=0)

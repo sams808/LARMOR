@@ -870,6 +870,32 @@ def mqmas_f1_axis(kernel: Kernel2D, recipe) -> np.ndarray:
     return np.asarray(kernel.f1_ppm) + b
 
 
+def data_weight(data: "Data2D", f1_pts, f2_pts) -> np.ndarray:
+    """Weight of each experiment sample taken at (f1_pts, f2_pts) for the 2D residual.
+
+    The kernel F1 window is padded beyond the data (_kernel_for), and the fitted
+    reference offset beta moves the kernel points over the data. A point outside
+    the measured F1 or F2 range has no experiment value: it gets weight 0 instead
+    of being compared with a zero, which pulled any line whose F1 tail reaches
+    the edge of the spectrum towards zero there. Inside, the weight rises
+    linearly from 0 at the first / last F1 row to 1 one F1 step further in, so
+    the residual stays continuous in beta as kernel rows cross the edge. With
+    the zero fill, the objective jumped at every kernel F1 step: an 11B BO4 site
+    of the pCABS2-4 3QMAS map (F1 axis starting at -2.19 ppm, its F1 tail ~10 %
+    of the peak there) fitted beta only to kernel-row values and ended above the
+    beta = 0 fit (paper/measurements/smallcq2/bo4_beta_profile.py, 2026-12-08).
+    """
+    f1 = np.asarray(data.f1_ppm, float)
+    f2 = np.asarray(data.f2_ppm, float)
+    step = float(np.abs(np.diff(f1)).min()) if f1.size > 1 else 1.0
+    f1_pts = np.asarray(f1_pts, float)
+    f2_pts = np.asarray(f2_pts, float)
+    w = np.clip(np.minimum(f1_pts - f1.min(), f1.max() - f1_pts) / step, 0.0, 1.0)
+    tol = 1e-9 * max(1.0, float(np.abs(f2).max()))
+    inside2 = (f2_pts >= f2.min() - tol) & (f2_pts <= f2.max() + tol)
+    return w * inside2
+
+
 def simulate_2d(recipe, kernel: Kernel2D):
     """(total, per_site) 2D model arrays on the kernel's NATIVE grid.
 
@@ -929,6 +955,9 @@ def fit_2d(recipe, data: Data2D, kernel: Kernel2D | None = None,
         pts = np.stack([(G1n + b).ravel(), G2.ravel()], axis=-1)
         return interp(pts).reshape(kernel.shape)
 
+    def weight(b):                 # 0 where (f1_iso + b, f2) is outside the data
+        return data_weight(data, G1n + b, G2)
+
     scale = float(np.abs(data.z).max()) or 1.0
     params = _make_params(recipe)
     _apply_params(recipe, params)
@@ -956,7 +985,8 @@ def fit_2d(recipe, data: Data2D, kernel: Kernel2D | None = None,
         _apply_params(recipe, p)
         recipe.mqmas_f1_ref_ppm = float(p["mqmas_f1_ref_ppm"].value)
         total, _ = simulate_2d(recipe, kernel)
-        return ((total - sample_exp(recipe.mqmas_f1_ref_ppm)) / scale).ravel()
+        b = recipe.mqmas_f1_ref_ppm
+        return (np.sqrt(weight(b)) * (total - sample_exp(b)) / scale).ravel()
 
     # amplitude pre-scale so the optimizer starts on-scale
     recipe.mqmas_f1_ref_ppm = b0
@@ -980,9 +1010,10 @@ def fit_2d(recipe, data: Data2D, kernel: Kernel2D | None = None,
             "Cropping to the data ridge is fine for the DATA (out-of-region "
             "experiment samples as zero), but not for the kernel.")
     e0 = sample_exp(b0)
-    denom = float((total0 * total0).sum())
+    w0 = weight(b0)
+    denom = float((w0 * total0 * total0).sum())
     if denom > 0:
-        kk = float((e0 * total0).sum()) / denom
+        kk = float((w0 * e0 * total0).sum()) / denom
         for i, site in enumerate(recipe.sites):
             from larmor.fit import _lmfit_name
 
@@ -1005,7 +1036,9 @@ def fit_2d(recipe, data: Data2D, kernel: Kernel2D | None = None,
     recipe.mqmas_f1_ref_ppm = float(result.params["mqmas_f1_ref_ppm"].value)
     z_fit, per_site = simulate_2d(recipe, kernel)
     z_exp = sample_exp(recipe.mqmas_f1_ref_ppm)
-    rmsd = float(np.sqrt(np.mean((z_fit - z_exp) ** 2)) / scale)
+    # over the kernel points that have an experiment value (data_weight)
+    wf = weight(recipe.mqmas_f1_ref_ppm)
+    rmsd = float(np.sqrt((wf * (z_fit - z_exp) ** 2).sum() / (wf.sum() or 1.0)) / scale)
     recipe.fit_rmsd = rmsd
     return Fit2DResult(recipe=recipe, lmfit_result=result, kernel=kernel,
                        z_fit=z_fit, per_site=per_site, rmsd=rmsd)

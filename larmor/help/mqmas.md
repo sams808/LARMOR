@@ -114,6 +114,22 @@ it) and it is **auto-fitted** and reported after every 2D fit.
 > reference…**; re-run with Cancel to return to auto-fit. The offset is held when
 > you pin it and reported in the fit summary.
 
+**Lines at the edge of the map.** The fit compares the model with the
+experiment only where the experiment was measured. When a line's F1 tail runs
+past the first or last F1 row of the spectrum, the model there is left out of
+the residual instead of being compared with zero (before 0.17 it was compared
+with zero, which pulled the site's C_Q, δ_iso and the F1 offset to make the
+tail vanish at the edge). The RMSD is the mean over the measured points.
+
+**Narrow lines: pin the offset.** For a site with a small C_Q (a BO₄ line in
+¹¹B 3QMAS, for example) the F1 offset and C_Q are nearly interchangeable: the
+second-order shift that C_Q adds in F1 is a fraction of a ppm, and an F1 offset
+of the same size fits the map almost equally well. On the ¹¹B BO₄ maps used to
+test this, moving the offset by 0.6 ppm changed the fitted C_Q from 660 to
+320 kHz at nearly the same RMSD. For such a site, pin the offset at the
+spectrometer's referencing (0 ppm for a map processed with the F1 axis
+referenced in TopSpin, as dmfit assumes) rather than fitting it.
+
 Extracting δ_iso and $P_Q$ from the two centres of gravity (F1, F2) is a
 Utilities tool on the roadmap; it is convention-sensitive and ships validated
 against a literature example.
