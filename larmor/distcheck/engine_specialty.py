@@ -829,15 +829,17 @@ def _sstr_twod(say, ctx) -> None:
         _check(abs(slope + 10.0 / 17.0) < 0.02, f"qis_slope {slope:.4f}, expected -10/17 = {-10.0 / 17.0:.4f}")
         say(f"twod: 3QMAS kernel {k.K.shape} in {t_k:.2f} s, F1 shift scale {k.f1_cs_scale:.5f} (-17/31); "
             f"d_iso 30 ppm sites, {'; '.join(pos)}; QIS slope {slope:.3f} (-10/17)")
-        # a Czjzek site is the kernel's weights times its (C_Q, eta) basis: its
-        # centroids must be the WEIGHTED second-order shifts of the grid points
-        # in the kernel's documented eta-major order (a weight/basis mismatch
-        # moves them), and the weights must be czjzek_dist's d = 5 density
+        # a Czjzek site is drawn from one ensemble pattern scaled to sigma
+        # (twod._render_czjzek_2d), not from the kernel's (C_Q, eta) basis: its
+        # centroids must be the second-order shifts of the CONTINUOUS d = 5
+        # distribution, <C_Q^2 (1 + eta^2/3)> = 20 sigma^2 (rms P_Q = 2 sqrt(5)
+        # sigma, d'Espinose de Lacaillerie et al. 2008 Eq. 7, as
+        # czjzek_dist). The basis weights, still used by the ext.
+        # Czjzek and quadrupolar sites, must be czjzek_dist's d = 5 density
         sigma = 1.6
         w = k.weights(sigma)
-        cq_g, eta_g = np.meshgrid(k.cq_grid_MHz, k.eta_grid, indexing="xy")
         coef = -(3.0 / 40.0) * (spin * (spin + 1.0) - 0.75) / (spin ** 2 * (2.0 * spin - 1.0) ** 2) * 1e6 / nu0 ** 2
-        d2w = float((w * coef * (cq_g ** 2 * (1.0 + eta_g ** 2 / 3.0)).ravel()).sum() / w.sum())
+        d2w = coef * 20.0 * sigma ** 2
         cz = Recipe(nucleus="27Al", larmor_frequency_MHz=nu0, sites=[SiteModel(model="czjzek", label="G", params={
             "isotropic_chemical_shift_ppm": Param(30.0), "sigma_Cq_MHz": Param(sigma), "shift_fwhm_ppm": Param(3.0),
             "line_fwhm_ppm": Param(0.0), "amplitude": Param(1.0)})])
@@ -846,10 +848,11 @@ def _sstr_twod(say, ctx) -> None:
         f2c, f1c = float((p2 * k.f2_ppm).sum() / p2.sum()), float((p1 * k.f1_ppm).sum() / p1.sum())
         wdev = float(np.abs(w / w.sum() - czjzek_dist.czjzek_weights(sigma, 5.0, k.cq_grid_MHz, k.eta_grid)).max())
         _check(wdev < 1e-9 and abs(f2c - (30.0 + d2w)) < 0.5 and abs(f1c - (30.0 - 10.0 / 17.0 * d2w)) < 0.5,
-               f"2D Czjzek sigma {sigma}: centroid F2 {f2c:.2f} / F1 {f1c:.2f}, weighted analytic {30.0 + d2w:.2f} / "
+               f"2D Czjzek sigma {sigma}: centroid F2 {f2c:.2f} / F1 {f1c:.2f}, d = 5 analytic {30.0 + d2w:.2f} / "
                f"{30.0 - 10.0 / 17.0 * d2w:.2f}; weights vs czjzek_dist {wdev:.1e}")
         say(f"twod Czjzek (sigma {sigma} MHz): weights = czjzek_dist d=5 to {wdev:.0e}; centroid F2 {f2c:.2f} / "
-            f"F1 {f1c:.2f} ppm = the weighted second-order shifts {30.0 + d2w:.2f} / {30.0 - 10.0 / 17.0 * d2w:.2f}")
+            f"F1 {f1c:.2f} ppm = the d = 5 second-order shifts (20 sigma^2) {30.0 + d2w:.2f} / "
+            f"{30.0 - 10.0 / 17.0 * d2w:.2f}")
         # fit 1: the experiment referenced like the kernel (beta held at 0),
         # d_iso started 5 ppm off; fit 2: the experiment's F1 axis 6 ppm off,
         # the site held, the F1 referencing offset beta fitted

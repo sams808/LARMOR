@@ -1327,6 +1327,7 @@
   ],
   "larmor.desktop.workers": [
    "larmor.desktop.app",
+   "larmor.desktop.batchfit_dialog",
    "larmor.desktop.mw_cofit",
    "larmor.desktop.mw_files",
    "larmor.desktop.mw_fitting",
@@ -2149,6 +2150,7 @@
    "larmor.dft",
    "larmor.engine",
    "larmor.models._singlesite",
+   "larmor.models.quadrupolar",
    "larmor.nuclei",
    "larmor.qcpmg_fields",
    "larmor.referencing",
@@ -2505,6 +2507,12 @@
   "requests": [
    "larmor.xfact.core.http"
   ],
+  "scipy": [
+   "larmor.twod"
+  ],
+  "scipy.fft": [
+   "larmor.twod"
+  ],
   "scipy.interpolate": [
    "larmor.baseline",
    "larmor.desktop.cofit_dialog",
@@ -2680,6 +2688,8 @@
    "pyqtgraph.exporters.ImageExporter",
    "pyqtgraph.exporters.SVGExporter",
    "requests",
+   "scipy",
+   "scipy.fft",
    "scipy.interpolate",
    "scipy.ndimage",
    "scipy.optimize",

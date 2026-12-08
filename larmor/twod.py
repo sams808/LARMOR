@@ -23,6 +23,7 @@ from pathlib import Path
 import numpy as np
 
 _KERNEL2D_CACHE: dict[tuple, "Kernel2D"] = {}
+_CZJZEK_UNIT_CACHE: dict[tuple, tuple] = {}
 
 METHODS = {"3QMAS": "ThreeQ_VAS", "5QMAS": "FiveQ_VAS", "ST1": "ST1_VAS"}
 
@@ -32,6 +33,7 @@ MQMAS_SETTINGS = {"n2": 192, "n1": 96, "n_cq": 40, "n_eta": 6, "cq_max_MHz": 16.
 
 def clear_kernel_cache():
     _KERNEL2D_CACHE.clear()
+    _CZJZEK_UNIT_CACHE.clear()
 
 
 # --------------------------------------------------------------------------
@@ -410,6 +412,12 @@ class Kernel2D:
     cq_grid_MHz: np.ndarray
     eta_grid: np.ndarray
     f1_cs_scale: float = 1.0         # δiso moves F1 by c·δiso (see f1_cs_scale())
+    # what the basis was simulated for; the czjzek render needs them (a kernel
+    # built without them renders czjzek sites from the basis, see
+    # simulate_site_2d)
+    nucleus: str = ""
+    larmor_MHz: float = 0.0
+    method: str = "3QMAS"
 
     @property
     def shape(self) -> tuple[int, int]:
@@ -517,7 +525,8 @@ def build_mqmas_kernel(nucleus: str, larmor_MHz: float,
     K = np.array([np.asarray(dv.components[0].real, float)[np.ix_(o1, o2)]
                   for dv in ds.y])
     kernel = Kernel2D(f2_ppm=np.asarray(f2)[o2], f1_ppm=np.asarray(f1)[o1],
-                      K=K, cq_grid_MHz=cq_grid, eta_grid=eta_grid, f1_cs_scale=cs)
+                      K=K, cq_grid_MHz=cq_grid, eta_grid=eta_grid, f1_cs_scale=cs,
+                      nucleus=nucleus, larmor_MHz=float(larmor_MHz), method=method)
     _KERNEL2D_CACHE[key] = kernel
     return kernel
 
@@ -541,6 +550,8 @@ def simulate_site_2d(site, kernel: Kernel2D) -> np.ndarray:
     """Render one recipe site as a 2D subspectrum on the kernel grid."""
     v = {k: p.value for k, p in site.params.items()}
     model = site.model
+    if model == "czjzek" and kernel.nucleus and kernel.larmor_MHz > 0:
+        return _render_czjzek_2d(v, kernel)
     if model == "czjzek":
         w = kernel.weights(v["sigma_Cq_MHz"])
     elif model == "ext_czjzek":
@@ -615,6 +626,241 @@ def _shift_2d(z: np.ndarray, f2: np.ndarray, f1: np.ndarray,
             out2[:, j] = np.interp(f1 - pos_f1, f1, out[:, j], left=0.0, right=0.0)
         return out2
     return out
+
+
+# --------------------------------------------------------------------------
+# Czjzek sites in 2D
+#
+# The (C_Q, eta) basis above bins every crystallite to the nearest point of
+# the fit grid (1.2 x 1.9 ppm on the 27Al example), samples the Czjzek pdf at
+# C_Q steps of 0.41 MHz and spreads the shift distribution over 5 discrete
+# offsets. Against a direct ensemble (paper/measurements/smallcq2) a czjzek
+# site with sigma <= 0.4 MHz came out 11-26 % (RMSD of the peak) off, and
+# 3 % at sigma 0.8 MHz.
+#
+# mrsimulator's 2D methods are at infinite spinning: every frequency of the
+# map is second-order quadrupolar, proportional to C_Q^2 / nu0 in BOTH
+# dimensions. A Czjzek pdf is a function of C_Q / sigma (eta free), so the
+# whole unbroadened pattern of width sigma is ONE pattern, computed once at
+# sigma0 = 1 MHz, with both axes scaled by (sigma / sigma0)^2.
+#
+# The render works in the coordinates a = F2 - F1 (across the diagonal) and
+# b = F1 (along it). The shift distribution moves a site along the diagonal,
+# so it broadens b only; the round broadening (isotropic in F1, F2) has
+# variance 2 s_l^2 in a, s_l^2 in b and covariance -s_l^2. The scaled pattern
+# is deposited on an (a, b) grid whose steps follow those widths (fine
+# across a thin ridge, coarse along a long one), each group of pattern cells
+# at its own centre of mass (cloud in cell: area and centroid kept exactly),
+# smoothed by the full Gaussian in Fourier space and read at the fit grid's
+# points by cubic splines: no C_Q grid, no pixel binning, no discrete
+# offsets, at any sigma.
+
+#: sigma (MHz) of the cached unit pattern; C_Q runs to 10 sigma0
+_CZJZEK_SIGMA0 = 1.0
+#: unit pattern: C_Q bins over 0-10 sigma0, eta nodes, points along F2
+CZJZEK2D_N_CQ = 200
+CZJZEK2D_N_ETA = 21
+CZJZEK2D_NPTS = 1024
+#: unit-pattern window in units of q, the largest second-order isotropic
+#: shift at C_Q = 10 sigma0 (_second_order_q). Measured on 27Al/11B/23Na/17O,
+#: 3QMAS, 5QMAS and ST1 (all identical in these units, as the C_Q^2 scaling
+#: requires): F2 from -1.55 q to 0, F1 (delta1-iso) from -0.04 q to 0.48 q,
+#: with 1e-5 of the intensity beyond; tests/test_twod_czjzek.py checks it.
+_CZJZEK2D_F2_Q = (-1.7, 0.1)
+_CZJZEK2D_F1_Q = (-0.1, 0.55)
+#: (a, b) grid steps as a fraction of the Gaussian's width along each axis
+#: (sqrt(2) s_l across, the conditional sqrt(s_d^2 + s_l^2 / 2) along). The
+#: cloud-in-cell deposit is divided back out in Fourier space and the cubic
+#: read is O(h^4): on the 27Al example's grid (sigma 0.1-2.4 MHz, dCS 1-16
+#: ppm, wid 1-4 ppm) 0.2 stays within 0.05 % RMSD of 0.05 at 1/6 of the cost
+#: (paper/measurements/smallcq2)
+_CZJZEK2D_STEP_FRAC = 0.2
+#: a pattern-cell group (deposited at its centre of mass) spans at most this
+#: fraction of the grid step: its own spread is lost
+_CZJZEK2D_GROUP_FRAC = 0.5
+#: Gaussian reach, in standard deviations, around the fit grid
+_CZJZEK2D_REACH = 7.0
+_CZJZEK2D_MAX_POINTS = 16_000_000
+
+
+def _second_order_q(nucleus: str, larmor_MHz: float, cq_MHz: float) -> float:
+    """Largest second-order isotropic CT shift (ppm) at ``cq_MHz`` (eta 1),
+    the scale engine-wide window rules use (models.quadrupolar)."""
+    from mrsimulator.spin_system.isotope import Isotope
+
+    i = float(Isotope(symbol=nucleus).spin)
+    f = (i * (i + 1.0) - 0.75) / (i ** 2 * (2.0 * i - 1.0) ** 2)
+    return 0.075 * (cq_MHz / larmor_MHz) ** 2 * f * (4.0 / 3.0) * 1e6
+
+
+def _czjzek_unit_2d(nucleus: str, larmor_MHz: float, method: str):
+    """(f1_0, f2_0, h0, U, levels): the sigma0 Czjzek ensemble (d = 5) at
+    delta_iso 0, unbroadened, on a square grid of step h0 ppm (F1 in the
+    delta1-iso convention of the kernel), and its cells grouped into
+    2^k x 2^k blocks: levels[k] = (a, b, mass) of every non-empty block, at
+    its centre of mass, a = F2 - F1 and b = F1 (ppm at sigma0)."""
+    key = (nucleus, float(larmor_MHz), method)
+    hit = _CZJZEK_UNIT_CACHE.get(key)
+    if hit is not None:
+        return hit
+    from mrsimulator import Simulator
+    from mrsimulator.method import SpectralDimension
+    from mrsimulator.method import lib as method_lib
+    from mrsimulator.models import CzjzekDistribution
+    from mrsimulator.spin_system.isotope import Isotope
+    from mrsimulator.utils.collection import single_site_system_generator
+
+    s0 = _CZJZEK_SIGMA0
+    edges = np.linspace(0.0, 10.0 * s0, CZJZEK2D_N_CQ + 1)
+    cq = 0.5 * (edges[:-1] + edges[1:])
+    eta = np.linspace(0.0, 1.0, CZJZEK2D_N_ETA)
+    res = CzjzekDistribution(sigma=s0).pdf(pos=[cq, eta])
+    w = np.asarray(res[-1] if isinstance(res, (tuple, list)) else res).ravel()
+    CQ, ETA = np.meshgrid(cq, eta, indexing="xy")
+    keep = w > 1e-12 * w.max()
+    systems = single_site_system_generator(
+        isotope=nucleus, isotropic_chemical_shift=0.0,
+        quadrupolar={"Cq": CQ.ravel()[keep] * 1e6, "eta": ETA.ravel()[keep]},
+        abundance=w[keep] / w[keep].sum() * 100.0, rtol=1e-12)
+    q = _second_order_q(nucleus, larmor_MHz, 10.0 * s0)
+    cs = f1_cs_scale(nucleus, larmor_MHz, method)
+    a2, b2 = (v * q for v in _CZJZEK2D_F2_Q)
+    a1, b1 = (v * q for v in _CZJZEK2D_F1_Q)
+    h = (b2 - a2) / CZJZEK2D_NPTS
+    n2, n1 = CZJZEK2D_NPTS, int(np.ceil((b1 - a1) / h))
+    B0 = larmor_MHz / abs(Isotope(symbol=nucleus).gyromagnetic_ratio)
+    m = getattr(method_lib, METHODS[method])(
+        channels=[nucleus], magnetic_flux_density=B0,
+        spectral_dimensions=[
+            SpectralDimension(count=n1, spectral_width=n1 * h * abs(cs) * larmor_MHz,
+                              reference_offset=cs * 0.5 * (a1 + b1) * larmor_MHz, label="iso"),
+            SpectralDimension(count=n2, spectral_width=n2 * h * larmor_MHz,
+                              reference_offset=0.5 * (a2 + b2) * larmor_MHz, label="MAS")])
+    sim = Simulator(spin_systems=systems, methods=[m])
+    sim.run()
+    ds = sim.methods[0].simulation
+    c2, c1 = ds.x[0].coordinates, ds.x[1].coordinates
+    f2 = np.asarray(c2.value if str(c2.unit) == "ppm" else c2.to("Hz").value / larmor_MHz, float)
+    f1 = np.asarray(c1.value if str(c1.unit) == "ppm" else c1.to("Hz").value / larmor_MHz,
+                    float) / cs
+    o2, o1 = np.argsort(f2), np.argsort(f1)
+    U = np.asarray(ds.y[0].components[0].real, float)[np.ix_(o1, o2)]
+    f1, f2 = f1[o1], f2[o2]
+    # mrsimulator's ppm carries its own reference frequency: the two steps are
+    # equal to each other, ~1e-3 off h
+    h0 = float(f2[1] - f2[0])
+    U = np.clip(U, 0.0, None)
+    G1, G2 = np.meshgrid(f1, f2, indexing="ij")
+    M, MA, MB = U, U * (G2 - G1), U * G1
+    levels = []
+    while True:
+        nz = M > 1e-15 * U.max()
+        levels.append((MA[nz] / M[nz], MB[nz] / M[nz], M[nz]))
+        if max(M.shape) <= 1 or len(levels) >= 14:
+            break
+        n1b, n2b = -(-M.shape[0] // 2), -(-M.shape[1] // 2)
+
+        def half(X):
+            P = np.zeros((2 * n1b, 2 * n2b))
+            P[:X.shape[0], :X.shape[1]] = X
+            return P.reshape(n1b, 2, n2b, 2).sum(axis=(1, 3))
+        M, MA, MB = half(M), half(MA), half(MB)
+    out = (f1, f2, h0, U, levels)
+    _CZJZEK_UNIT_CACHE[key] = out
+    return out
+
+
+def _render_czjzek_2d(v: dict, kernel: Kernel2D) -> np.ndarray:
+    """A czjzek site on the kernel's grid, from the scaled unit pattern (see
+    the block comment above): amplitude x the map divided by its continuous
+    maximum."""
+    from scipy import fft as sfft
+    from scipy.ndimage import map_coordinates
+
+    _f1u, _f2u, h0, _U, levels = _czjzek_unit_2d(kernel.nucleus, kernel.larmor_MHz,
+                                                 kernel.method)
+    sigma = abs(float(v["sigma_Cq_MHz"]))
+    pos = float(v["isotropic_chemical_shift_ppm"])
+    to_sigma = 1.0 / (2.0 * np.sqrt(2.0 * np.log(2.0)))
+    f1t, f2t = np.asarray(kernel.f1_ppm, float), np.asarray(kernel.f2_ppm, float)
+    span = max(abs(f1t[-1] - f1t[0]), abs(f2t[-1] - f2t[0]), 1e-6)
+    # widths clamped to the grid's extent (the optimiser's trial steps are not
+    # physical, see models.quadrupolar._clamp_fwhm)
+    sd = min(max(float(v.get("shift_fwhm_ppm", 0.0)), 0.0), span) * to_sigma
+    sl = min(max(float(v.get("line_fwhm_ppm", 0.0)), 0.0), span) * to_sigma
+    pix = min(abs(f1t[1] - f1t[0]) if f1t.size > 1 else span,
+              abs(f2t[1] - f2t[0]) if f2t.size > 1 else span)
+    floor = span / 4096.0
+    # the round broadening is never narrower than one point of the fit grid
+    # (a box of one point, sigma pix / sqrt(12): what binning to the grid
+    # gave the basis render). Without it a narrow site is a ridge thinner than
+    # a point across the diagonal, whose samples jump with sigma, and a fit
+    # gets no usable derivative (as the 1D narrow path's min_sigma).
+    sl = max(sl, pix / np.sqrt(12.0))
+    # (a, b) Gaussian: var_a = 2 sl^2, var_b = sl^2 + sd^2, cov = -sl^2
+    std_a, std_b = np.sqrt(2.0) * sl, np.sqrt(sl * sl + sd * sd)
+    ha = max(_CZJZEK2D_STEP_FRAC * std_a, floor)
+    hb = max(_CZJZEK2D_STEP_FRAC * np.sqrt(sd * sd + 0.5 * sl * sl), floor)
+    # pattern cells grouped so that a group is small against both steps
+    s = (sigma / _CZJZEK_SIGMA0) ** 2
+    gfrac = _CZJZEK2D_GROUP_FRAC
+    k = 0
+    while (k + 1 < len(levels)
+           and s * h0 * 2 ** (k + 1) * np.sqrt(2.0) <= gfrac * min(ha, hb)):
+        k += 1
+    a0, b0, m0 = levels[k]
+    a, b = s * a0, s * b0
+    # the (a, b) box the fit grid can see, and the part of the pattern in it
+    ra = _CZJZEK2D_REACH * std_a + 2.0 * ha
+    rb = _CZJZEK2D_REACH * std_b + 2.0 * hb
+    at_lo, at_hi = f2t.min() - f1t.max(), f2t.max() - f1t.min()
+    bt_lo, bt_hi = f1t.min() - pos, f1t.max() - pos
+    sel = (a >= at_lo - ra) & (a <= at_hi + ra) & (b >= bt_lo - rb) & (b <= bt_hi + rb)
+    if not np.any(sel):
+        return np.zeros(kernel.shape)
+    a, b, m = a[sel], b[sel], m0[sel]
+    # grid: the points' box, padded by the reach on every side (no wrap-around
+    # of the circular convolution can reach the points)
+    alo = max(a.min(), at_lo - ra) - ra
+    ahi = min(a.max(), at_hi + ra) + ra
+    blo = max(b.min(), bt_lo - rb) - rb
+    bhi = min(b.max(), bt_hi + rb) + rb
+    alo, blo = np.floor(alo / ha) * ha, np.floor(blo / hb) * hb
+    na = sfft.next_fast_len(int(np.ceil((ahi - alo) / ha)) + 3)
+    nb = sfft.next_fast_len(int(np.ceil((bhi - blo) / hb)) + 3, True)
+    if na * nb > _CZJZEK2D_MAX_POINTS:
+        raise ValueError(f"czjzek 2D render: {na} x {nb} grid points (widths too far apart)")
+    # cloud in cell: each mass split bilinearly over its 4 neighbours
+    ta, tb = (a - alo) / ha, (b - blo) / hb
+    ia, ib = np.floor(ta).astype(int), np.floor(tb).astype(int)
+    fa, fb = ta - ia, tb - ib
+    Z = np.zeros(na * nb)
+    for da, wa in ((0, 1.0 - fa), (1, fa)):
+        for db, wb in ((0, 1.0 - fb), (1, fb)):
+            Z += np.bincount((ia + da) * nb + (ib + db), m * wa * wb, minlength=na * nb)
+    Z = Z.reshape(na, nb)
+    ka = sfft.fftfreq(na, d=ha)[:, None]
+    kb = sfft.rfftfreq(nb, d=hb)[None, :]
+    G = np.exp(-2.0 * np.pi ** 2 * (2.0 * sl * sl * ka * ka - 2.0 * sl * sl * ka * kb
+                                     + (sl * sl + sd * sd) * kb * kb))
+    # the cloud-in-cell deposit IS a convolution with a tent of one step
+    # (transfer sinc^2) sampled at the nodes: divide it back out (>= 0.4 at
+    # Nyquist, where the Gaussian has already gone to ~0)
+    G = G / (np.sinc(ka * ha) ** 2 * np.sinc(kb * hb) ** 2)
+    Z = sfft.irfft2(sfft.rfft2(Z) * G, s=(na, nb))
+    i1, i2 = np.unravel_index(int(np.argmax(Z)), Z.shape)
+    peak = float(Z[i1, i2])
+    if peak <= 0:
+        return np.zeros(kernel.shape)
+    # the continuous maximum: a parabola through the top along each axis
+    for p_, q_ in ((Z[i1 - 1, i2], Z[(i1 + 1) % na, i2]), (Z[i1, i2 - 1], Z[i1, (i2 + 1) % nb])):
+        den = p_ - 2.0 * Z[i1, i2] + q_
+        if den < 0:
+            peak += -0.125 * (p_ - q_) ** 2 / den
+    G1, G2 = np.meshgrid(f1t, f2t, indexing="ij")
+    out = map_coordinates(Z, [(G2 - G1 - alo) / ha, (G1 - pos - blo) / hb], order=3,
+                          mode="constant", cval=0.0, prefilter=True)
+    return v["amplitude"] * np.clip(out, 0.0, None) / peak
 
 
 def mqmas_f1_axis(kernel: Kernel2D, recipe) -> np.ndarray:

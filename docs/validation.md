@@ -49,21 +49,25 @@ Two independent cross-validations do most of the work:
 | LARMOR Czjzek kernel reweighting vs a direct mrsimulator Czjzek ensemble simulation | ≤ 0.64 % peak-normalised RMSD | [Fig. 2](#fig2) |
 
 On real data, LARMOR's fitted MQMAS $\delta_\text{iso}$ agrees with dmfit to
-~0.3 ppm for the AlIV and AlVI sites (pCABS2-4, $^{27}$Al 3QMAS,
+0.15 ppm for all three sites (pCABS2-4, $^{27}$Al 3QMAS,
 `examples/pCABS2-4/3620`, both programs started from the same dmfit fit:
-63.0 / 30.0 / −0.2 ppm against dmfit 62.7 / 29.9 / −0.3 ppm for
-AlIV/AlV/AlVI). The AlV position is set only to about 1 ppm by this map: a
-start 2 ppm higher ends at 31.2 ppm in LARMOR at an RMSD 0.2 % higher.
-LARMOR fits the map in 2.5 s and dmfit 20230120 in 133 s on the same laptop.
-Scored with LARMOR's model, dmfit's final shapes give an RMSD 2.7 % above
-LARMOR's own minimum.
+62.67 / 30.04 / −0.19 ppm against dmfit 62.7 / 29.9 / −0.3 ppm for
+AlIV/AlV/AlVI). A start 2 ppm higher on every site ends at the same minimum.
+LARMOR fits the map in 7.5 s (15 s for the first Czjzek fit of a session,
+which builds the unit pattern once) and dmfit 20230120 in 133 s on the same
+laptop. Scored with LARMOR's model, dmfit's final shapes give an RMSD 1.0 %
+above LARMOR's own minimum.
 
-<!-- measured commit 6eff40f, 2026-12-05, Acer laptop on Performance, machine idle by its
-per-minute log: twod.fit_2d from larmor.io.fxmla.to_recipe of dmfit's 2022 2rr.fxml (wid 4 ppm
-fixed, default kernel, cached; median of 3, 2.469 s); dmfit Optimize from the same file (median of
-3, 133.2 s, one call, stopped by itself). The second start: every δiso + 2 ppm, every shift FWHM
-x 1.2, RMSD 0.017073 against 0.017042. dmfit's shapes scored: δiso, σCq, shift FWHM fixed,
-amplitudes and F1 ref refitted by twod.fit_2d, RMSD 0.017499. -->
+<!-- measured 2026-12-07 on ci-0.17-dev with the scaled-unit-pattern 2D czjzek render (the
+commit that introduced it), Acer laptop, machine idle (machine_state.ps1 GOOD, load 12.7 %):
+paper/measurements/scripts/m8_mqmas_timing.py --reps 3, twod.fit_2d from
+larmor.io.fxmla.to_recipe of dmfit's 2022 2rr.fxml (wid 4 ppm fixed, default kernel; median of 3,
+7.47 s; first repetition 15.07 s), RMSD 0.014653, F1 ref +0.098 ppm. The second start (every δiso
++ 2 ppm, every shift FWHM x 1.2): 62.671 / 30.040 / −0.194, RMSD 0.014653. dmfit Optimize from
+the same file (commit 6eff40f, 2026-12-05, median of 3, 133.2 s, stopped by itself). dmfit's
+shapes scored (m8_cross.py: δiso, σCq, shift FWHM fixed, amplitudes and F1 ref refitted by
+twod.fit_2d): RMSD 0.014794. Before this render (commit 6eff40f): 63.0 / 30.0 / −0.2 at 0.017042,
+the second start 63.0 / 31.2 / +0.4 at 0.017073, dmfit's shapes 0.017499, 2.469 s. -->
 
 
 A broader real-data check ([§5.7](#fig7)) imports 20 published dmfit fits from
@@ -530,7 +534,7 @@ provenance only.
 | Approximation | Where | Impact / mitigation |
 |---|---|---|
 | $(C_Q,\eta)$ kernel grid (80×11 in 1D; 40×6 in 2D) | Czjzek fits | ≤ 0.64 % lineshape RMSD (Fig. 2); raise in *Computing parameters* for demanding cases |
-| `cq_max` (2D: 16 MHz) | Czjzek | in 2D this truncates the distribution tail for large σ. In 1D the ceiling follows the requested width automatically (`engine.kernel_cq_max`, a 2.5–400 MHz ladder, requested at 10σ; steps below 25 MHz build the narrow-window kernel for σ ≤ 1 MHz: 21 % of the d = 5 mass lies beyond 5σ, 4.5·10⁻⁵ beyond 10σ), so it needs no manual adjustment there; σ is bounded at 40 MHz so 10σ never exceeds the ladder |
+| `cq_max` (2D: 16 MHz) | ext. Czjzek, quadrupolar | in 2D it bounds the C_Q × η basis that ext. Czjzek and quadrupolar sites are drawn from; a Czjzek site is drawn from one pattern scaled to σ (out to 10σ, no ceiling, since 0.17). In 1D the ceiling follows the requested width automatically (`engine.kernel_cq_max`, a 2.5–400 MHz ladder, requested at 10σ; steps below 25 MHz build the narrow-window kernel for σ ≤ 1 MHz: 21 % of the d = 5 mass lies beyond 5σ, 4.5·10⁻⁵ beyond 10σ), so it needs no manual adjustment there; σ is bounded at 40 MHz so 10σ never exceeds the ladder |
 | Discrete quad in 2D snaps to the grid | `quad_ct`/`quad_csa` MQMAS | crystalline 2D $C_Q/\eta$ grid-limited (~0.4 MHz); use 1D `quad_ct` (exact) for precise crystalline $C_Q$ |
 | Parameter rounding for the sim cache | all mrsimulator paths | $C_Q$ to 1 kHz, $\eta$ to 0.001 — negligible vs experimental error |
 | 5-point Gaussian for dCS / σζ | Czjzek 2D, csa_czjzek | coarse but adequate for a smooth Gaussian |
@@ -610,8 +614,9 @@ chemical-shift anisotropy."*
    quadrature of independent site errors; if the stated basis reads
    *independent*, refit or run Monte-Carlo errors first.
 2. **Czjzek glasses** — report σ, $\sqrt{\langle P_Q^2\rangle}$, and dCS
-   rather than a single $C_Q$; in 2D check that `cq_max` covers the distribution if
-   σ is large (mode $\approx 3.7\sigma$; the 1D kernel reaches 10σ automatically).
+   rather than a single $C_Q$ (mode $\approx 3.7\sigma$). Both the 1D kernel and
+   the 2D Czjzek render reach 10σ automatically; for an ext. Czjzek site in 2D,
+   check that `cq_max` covers the distribution.
 3. **MQMAS** — confirm the fitted F1 reference offset β is small; the fitted
    $\delta_\text{iso}$ is the chemical shift and $C_Q/P_Q$ the quadrupolar
    product.

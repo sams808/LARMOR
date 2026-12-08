@@ -205,9 +205,14 @@ CT centroid vs δ₂ to < 0.03 ppm; Czjzek kernel vs a direct ensemble ≤ 0.64 
 RMSD; MQMAS δiso recovery 59.8 vs 60.0 ppm; two-field extrapolation recovering
 δiso 57.8 ± 0.5 (true 58.0) and C_Q 4.16 (true 4.2); pCABS2-4 ²⁷Al 3QMAS
 (`examples/pCABS2-4/3620`, `twod.fit_2d` from dmfit's 2022 fit through
-`fxmla.to_recipe`, wid 4 ppm fixed) 63.0 / 30.0 / −0.2 ppm at RMSD 0.017042,
+`fxmla.to_recipe`, wid 4 ppm fixed) 62.67 / 30.04 / −0.19 ppm at RMSD 0.014653,
 vs dmfit 20230120 refitting the same file 62.7 / 29.9 / −0.3; a start 2 ppm
-higher ends at 63.0 / 31.2 / +0.4, RMSD 0.017073 (commit 6eff40f). The dmfit
+higher ends at the same minimum (2026-12-07, scaled-unit-pattern 2D czjzek
+render; before it, commit 6eff40f: 63.0 / 30.0 / −0.2 at 0.017042, and the
+second start 63.0 / 31.2 / +0.4 at 0.017073). 2D czjzek render vs a direct
+ensemble: ≤ 0.1 % RMSD at σ 0.1–2.4 MHz with a round width (the reference's
+own grid error dominates below σ 0.4 MHz), where the C_Q-basis render was
+1–6.6 % (paper/measurements/smallcq2). The dmfit
 file is not shipped, so this check needs the author's data archive. (The
 62.2 / 29.7 / −1.1 quoted before 0.17 came from a fit no script reproduced.)
 
@@ -365,7 +370,7 @@ Worth knowing before concluding "the model cannot fit this".
   there. It falls back to the full-window kernel when more than
   `NARROW_MAX_LOST = 1e-3` of the line lies outside that window (spinning
   sidebands: ²⁷Al at 26 kHz from σ ≈ 0.9 MHz). Measured against a direct
-  mrsimulator ensemble in `tests/test_czjzek_small_cq.py`. 2D MQMAS is separate: `twod.MQMAS_SETTINGS` cq_max 16 MHz, 40×6.
+  mrsimulator ensemble in `tests/test_czjzek_small_cq.py`. 2D MQMAS is separate: `twod.MQMAS_SETTINGS` cq_max 16 MHz, 40×6, for the basis sites (ext. Czjzek, quadrupolar); a czjzek site in 2D is `twod._render_czjzek_2d`, the σ0 = 1 MHz unit pattern scaled by (σ/σ0)² on both axes (every frequency ∝ C_Q² at infinite spinning), deposited cloud-in-cell, Gaussian-smoothed by FFT with the deposit's sinc² divided out, sampled with cubic `map_coordinates`; round width ≥ one grid point (pix/√12).
 - **Parameter bounds**: `CQ_MAX_MHZ = 120` (quad_ct, quad_first, quad_csa,
   ext_czjzek); `AMORPH_CQ_MAX = 6.0`; CSA ζ ±1000 ppm; ≤32 sidebands per side;
   J-multiplicity ≤12. `czjzek.sigma_Cq_MHz` ≤ **40 MHz** (10σ against the

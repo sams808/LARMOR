@@ -146,6 +146,16 @@ LARMOR keeps separate exactly as dmfit's `dCS` and `wid`:
 The Czjzek distribution itself (the $d=5$ EFG statistics behind σ) is documented
 in the **Lineshapes** reference.
 
+**Narrow Czjzek sites.** In a 2D (infinite-spinning) MQMAS map every
+quadrupolar frequency scales as $C_Q^2$, so a Czjzek site of any σ is one
+precomputed pattern scaled to σ, then broadened by dCS and line. The map is
+therefore as exact at σ = 0.1 MHz as at σ = 2 MHz: no comb, no spikes and no
+dependence on the C_Q grid of the kernel. Before 0.17 a site narrower than about
+σ = 0.8 MHz was built from that grid and was off by 3–26 % of its peak. One
+limit remains: the round linewidth is never narrower than one point of the fit
+grid (a box of one point), so a site with line = 0 is drawn at the smallest
+width the grid can show.
+
 ### Constraining overlapping sites
 
 If a weak site drifts under a strong one (e.g. Al⁽⁵⁾ under Al⁽⁴⁾), constrain it
