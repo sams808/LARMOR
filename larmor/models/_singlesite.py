@@ -17,7 +17,8 @@ def simulate_single_site(nucleus: str, larmor_khz: int, mas_hz: int,
                          zeta_cppm: int, eta_cs_milli: int,
                          ct_only: bool, n_ssb: int,
                          x0: float, x1: float, npts: int) -> tuple:
-    """Returns (x_ppm tuple, y tuple) for one site at delta_iso = 0.
+    """Returns (x_ppm, y) for one site at delta_iso = 0, as read-only arrays
+    (shared by the cache: copy before changing them).
 
     cq_khz = 0 disables the quadrupolar tensor; zeta_cppm = 0 disables the
     shielding tensor (zeta is in centi-ppm for a hashable integer key).
@@ -78,7 +79,9 @@ def simulate_single_site(nucleus: str, larmor_khz: int, mas_hz: int,
     x = coords.value if str(coords.unit) == "ppm" \
         else coords.to("Hz").value / larmor_MHz
     order = np.argsort(x)
-    return tuple(np.asarray(x)[order]), tuple(y[order])
+    xo = np.array(np.asarray(x, float)[order]); yo = np.array(y[order], float)
+    xo.flags.writeable = False; yo.flags.writeable = False
+    return xo, yo
 
 
 def transition_weights(spin: float) -> list[tuple[float, float]]:
@@ -114,6 +117,27 @@ def _corners(value: float, quantum: float, hi: float | None = None) -> list[tupl
     return [(lo, 1.0 - f), (lo + 1, f)]
 
 
+#: points of the cached simulation, whatever the requested axis: at least
+#: SIM_POINTS_MIN, twice the axis, at most SIM_POINTS_MAX. The pattern is
+#: simulated over the whole axis span and then shifted and broadened on that
+#: grid, so its step must resolve the narrowest broadening, not the data's
+#: spacing. Before 0.17 it was min(len(axis), 2048): on a 400 kHz 27Al axis
+#: (C_Q 5 MHz, eta 0.3, 26 kHz MAS, 2 ppm Gaussian) a 1.5 ppm step put the
+#: pattern 9.3 % of its maximum away from mrsimulator run directly, on 2048 and
+#: on 16384 requested points alike; 16384 simulated points bring it to 0.2-0.4 %
+#: (tests/test_quad_ct_wide_axis.py; found by comparison with ssNake 1.7-dev).
+#: The simulation time does not depend on the point count (about 25 ms for a
+#: central transition at either size, measured 2026-12-08).
+SIM_POINTS_MIN = 16384
+SIM_POINTS_MAX = 32768
+
+
+def sim_points(n_axis: int) -> int:
+    """Number of points of the cached single-site simulation for an axis of
+    ``n_axis`` points (see SIM_POINTS_MIN)."""
+    return int(min(SIM_POINTS_MAX, max(SIM_POINTS_MIN, 2 * int(n_axis))))
+
+
 def render_single_site(v: dict, ctx, *, cq_key: str | None = None,
                        eta_q_key: str | None = None,
                        zeta_key: str | None = None,
@@ -135,7 +159,7 @@ def render_single_site(v: dict, ctx, *, cq_key: str | None = None,
     from larmor.models.quadrupolar import _broaden_shift
 
     x0, x1 = float(ctx.x_ppm[0]), float(ctx.x_ppm[-1])
-    npts = min(len(ctx.x_ppm), 2048)
+    npts = sim_points(len(ctx.x_ppm))
     axes = [
         _corners(float(v[cq_key]), 1e-3) if cq_key else [(0, 1.0)],
         _corners(float(v.get(eta_q_key, 0.0)), 1e-3, hi=1.0) if eta_q_key else [(0, 1.0)],
@@ -155,9 +179,9 @@ def render_single_site(v: dict, ctx, *, cq_key: str | None = None,
                         int(round(ctx.spin_rate_Hz)), kq, ke, kz, kc,
                         ct_only, n_ssb, round(x0, 2), round(x1, 2), npts)
                     if xs is None:
-                        xs, ys = np.array(x_k), w * np.array(y_k)
+                        xs, ys = x_k, w * y_k
                     else:
-                        ys = ys + w * np.array(y_k)
+                        ys = ys + w * y_k
     y = _broaden_shift(xs, ys, v["isotropic_chemical_shift_ppm"],
                        v["shift_fwhm_ppm"])
     peak = y.max()

@@ -222,6 +222,15 @@ models made with an earlier version. On a simulated ²³Na site (C_Q 2.5 MHz,
 η 0.62) started at η 0.3, the old fit stopped at C_Q 2.31 MHz with η still
 0.30; the fit now recovers both.
 
+A second change in 0.17 concerns wide spectra. The cached pattern used to have
+as many points as the spectrum, at most 2048, spread over the whole spectral
+width; on a wide spectrum its step was coarser than a narrow broadening. On a
+400 kHz ²⁷Al spectrum (C_Q 5 MHz, 2 ppm Gaussian) the pattern was 9 % of its
+maximum away from mrsimulator, on a 40 kHz one 0.3 %. The pattern now has at
+least 16384 points (twice the spectrum's, at most 32768) and agrees with
+mrsimulator within 0.3 % on both. Fits of wide spectra with narrow lines made
+with an earlier version should be repeated.
+
 ### Quad 1st order (satellites) — `quad_first`
 
 The **satellite transitions** (±3/2 ↔ ±1/2, …) split to **first order** in the
