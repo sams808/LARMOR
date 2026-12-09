@@ -51,6 +51,18 @@ example F2 was 41.5 ppm off and the F1 axis 17/12 too wide. A processed `2rr`
 was never affected. When `procs` or `proc2s` is missing the offset falls back
 to O1/BF1 and the map's notes say the axis is not referenced.
 
+TopSpin's shearing AU program `xfshear` moves the processed MQMAS/STMAS data in
+F1 by its "F1 shift" and, when it rescales F1, adds the same shift to
+`proc2s` SF; it records the run as `procs` TI = "shearing done" and the shift as
+`proc2s` NOISF1. The raw `ser` is not moved, so when both marks are present and
+`proc2s` SF matches `xfshear`'s formula with that shift, the shift is taken out
+of SF for the raw F1 axis and the map's notes say so; in every other case
+`proc2s` SF is used as written. Before version 0.17 it was always used as
+written: on the shipped ²⁷Al 3QMAS example (`xfshear` F1 shift −10 ppm) the
+raw F1 axis, and the lines after LARMOR's own shear, sat 10 ppm high — the
+sheared map was 4.3 F1 points (9.6 ppm) off TopSpin's `2rr`, now 0.25 points
+(0.5 ppm).
+
 ---
 
 ## 2 · Contour display

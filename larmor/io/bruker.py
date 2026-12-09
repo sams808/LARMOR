@@ -403,20 +403,65 @@ def _read_ser(ref: BrukerRef) -> NMRData:
         meta["f1_larmor_MHz"] = float(acqu2s.get("SFO1", 0.0) or 0.0)
         meta["f1_o1_Hz"] = float(acqu2s.get("O1", 0.0) or 0.0)
         meta["f1_bf1_MHz"] = float(acqu2s.get("BF1", 0.0) or 0.0)
-        sf1 = 0.0
-        p2s = ref.expno / "pdata" / "1" / "proc2s"
-        if p2s.exists():
-            try:
-                sf1 = float(ng.fileio.bruker.read_jcamp(str(p2s)).get("SF", 0.0) or 0.0)
-            except Exception:              # noqa: BLE001 -- unreadable: unreferenced
-                sf1 = 0.0
+        sf1, note = _raw_f1_sf_MHz(ref.expno / "pdata" / "1", acqus, acqu2s)
         if sf1 > 0:
             meta["f1_sf_MHz"] = sf1
+        if note:
+            warnings.append(note)
     meta["fnmode"] = FNMODE.get(int(acqu2s.get("FnMODE", 0) or 0), "?")
     axes = [f1, Axis(meta["nucleus"], "s", None, obs_MHz=meta["larmor_MHz"],
                      sw_Hz=meta["sw_Hz"])]
     return NMRData(ndim=2, domain="time", data=ser.astype(complex), axes=axes,
                    meta=meta, is_pseudo2d=pseudo, warnings=warnings)
+
+
+def _raw_f1_sf_MHz(pdata: Path, acqus: dict, acqu2s: dict) -> tuple[float, str]:
+    """The F1 reference frequency (MHz) for the F1 ppm axis of the RAW ser,
+    from pdata/1/proc2s SF (0 when unreadable), and a note when it is not
+    proc2s SF as written.
+
+    TopSpin's MQMAS/STMAS shearing AU program xfshear (TopSpin 4.5.0,
+    prog/au/bin/xfshear.c) moves the processed data in F1 by an extra "F1
+    shift" f1shift (ppm): a t1 phase -pi f1shift SFO1(F1) / SWH(F1) per t1
+    point (lines 635 and 694). When it rescales F1 (dra = acqu2s BF1 / acqus
+    BF1 != 1, e.g. 17/12 for a spin-5/2 3QMAS) it writes the same shift into
+    the reference, SF(F1) = dra BF1 + (dra SR + f1shift SFO1(F1)) 1e-6
+    (lines 739-744), and in every case it records the run as procs TI =
+    "shearing done" and f1shift as proc2s NOISF1 (lines 751-752; xfshear reads
+    it back from there when run again, lines 501-508). A raw ser is not
+    moved, so its F1 axis needs SF without the f1shift term. The term is
+    removed only when TI says xfshear ran AND proc2s SF equals xfshear's
+    formula with that NOISF1 (to 1e-3 ppm); otherwise NOISF1 is TopSpin's
+    noise-region limit and proc2s SF is used as written. Until 0.17 it was
+    always used as written: on examples/pCABS2-4/3620 (NOISF1 -10 ppm) the
+    raw F1 axis, and every peak after LARMOR's own shear, sat 10 ppm high
+    (paper/measurements/ssnake_compare, defect 6)."""
+    try:
+        proc2s = ng.fileio.bruker.read_jcamp(str(pdata / "proc2s"))
+        sf1 = float(proc2s.get("SF", 0.0) or 0.0)
+    except Exception:                      # noqa: BLE001 -- unreadable: unreferenced
+        return 0.0, ""
+    try:
+        procs = ng.fileio.bruker.read_jcamp(str(pdata / "procs"))
+        ti = str(procs.get("TI", "")).strip().strip("<>").strip()
+        sf2 = float(procs.get("SF", 0.0) or 0.0)
+        shift = float(proc2s.get("NOISF1", 0.0) or 0.0)
+        sfo1_1 = float(acqu2s.get("SFO1", 0.0) or 0.0)
+        bf1_1 = float(acqu2s.get("BF1", 0.0) or 0.0)
+        bf1_2 = float(acqus.get("BF1", 0.0) or 0.0)
+    except Exception:                      # noqa: BLE001 -- no procs: as written
+        return sf1, ""
+    if ti != "shearing done" or not (sf1 > 0 and sf2 > 0 and sfo1_1 > 0
+                                      and bf1_1 > 0 and bf1_2 > 0 and shift):
+        return sf1, ""
+    dra = bf1_1 / bf1_2
+    written_ppm = (sf1 - dra * sf2) * 1e6 / sfo1_1   # f1shift inside proc2s SF
+    if abs(dra - 1.0) < 1e-9 or abs(written_ppm - shift) > 1e-3:
+        return sf1, ""
+    return (sf1 - shift * sfo1_1 * 1e-6,
+            f"F1 axis of the raw ser: xfshear's F1 shift (proc2s NOISF1 "
+            f"{shift:g} ppm) removed from proc2s SF; TopSpin's sheared 2rr "
+            f"carries it, the ser does not")
 
 
 # --------------------------------------------------------------------------
