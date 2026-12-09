@@ -165,15 +165,20 @@ def _gaussian_weight(grid: np.ndarray, mean: float, fwhm: float) -> np.ndarray:
 CZJZEK_KERNEL_HEADROOM = 10.0
 
 
-def _kernel_for(ctx: SimContext, needed_cq_MHz: float):
+def _kernel_for(ctx: SimContext, needed_cq_MHz: float,
+                floor_MHz: float | None = None):
     """The cached (Cq, eta) CT basis covering ``ctx`` up to ``needed_cq_MHz``
-    (quantised to engine.CQ_MAX_LADDER), at the engine's resolution rules."""
+    (quantised to engine.CQ_MAX_LADDER), at the engine's resolution rules.
+    ``floor_MHz`` is the smallest grid ceiling (STANDARD_CQ_FLOOR_MHZ by
+    default)."""
     from larmor import engine
 
     sw, ref = engine.kernel_window(ctx.x_ppm, ctx.larmor_MHz)
-    # the ladder steps below 25 MHz belong to the narrow path only; this
-    # full-window kernel keeps its historical 25 MHz floor
-    cq_max = engine.kernel_cq_max(max(float(needed_cq_MHz), STANDARD_CQ_FLOOR_MHZ))
+    # the ladder steps below 25 MHz belong to the narrow path, and to
+    # ext_czjzek (its C_Q spread can be far below one 25 MHz node step);
+    # the Czjzek family's full-window kernel keeps its historical 25 MHz floor
+    floor = STANDARD_CQ_FLOOR_MHZ if floor_MHz is None else float(floor_MHz)
+    cq_max = engine.kernel_cq_max(max(float(needed_cq_MHz), floor))
     return engine.build_kernel(
         ctx.nucleus, ctx.larmor_MHz, ctx.spin_rate_Hz, sw_Hz=sw,
         npts=min(engine.kernel_npts(sw), 16384),
@@ -441,24 +446,176 @@ register(Model(
 # --------------------------------------------------------------------------
 # extended Czjzek: perturbation of a dominant tensor (same kernel grid)
 
-def _render_ext_czjzek(v: dict, ctx: SimContext) -> np.ndarray:
-    from mrsimulator.models import ExtCzjzekDistribution
+#
+# Definition (Le Caer, Bureau & Massiot, J. Phys.: Condens. Matter 22, 065402
+# (2010), the reference of mrsimulator's ExtCzjzekDistribution docstring):
+#     S_T = S(0) + rho S_C(sigma = 1),   rho = ||S(0)|| eps / sqrt(30),
+# S(0) the dominant traceless EFG tensor (here in its principal frame,
+# Haeberlen components (xx, yy, zz) = (-C_Q (1 + eta)/2, C_Q (eta - 1)/2, C_Q)),
+# S_C the Czjzek (Gaussian isotropic) random tensor of five independent
+# Gaussians U1..U5 of unit variance,
+#     [[sqrt3 U5 - U1, sqrt3 U4, sqrt3 U2],
+#      [sqrt3 U4, -sqrt3 U5 - U1, sqrt3 U3],
+#      [sqrt3 U2, sqrt3 U3, 2 U1]],
+# whose E||S_C||^2 = 30, so E||rho S_C||^2 = eps^2 ||S(0)||^2 and
+# <C_Q^2 (1 + eta^2/3)> = C0^2 (1 + eta0^2/3)(1 + eps^2) (||S||^2 =
+# (3/2) C_Q^2 (1 + eta^2/3)). S_C is rotation-invariant, so S(0) may be taken
+# in its own principal frame. The (C_Q, eta) of each S_T follow the
+# Haeberlen convention: |zz| >= |xx| >= |yy|, eta = (yy - xx)/zz in [0, 1].
+#
+# Until 0.17 the weights came from mrsimulator 1.0.0's
+# ExtCzjzekDistribution(...).pdf, which (a) histograms 400 000 draws of the
+# unseeded global generator on every call, so two renders of the same
+# parameters differed (0.05-0.2 % of the peak) and a fit's finite-difference
+# derivative was sampling noise; (b) returns SIGNED C_Q while the kernel grid
+# starts at 0.05 MHz, so the negative third of the ensemble (eps 1) was
+# dropped and the centre of gravity sat 4-6 % too far from delta_iso;
+# (c) builds the dominant tensor only when eta != 0, so at eta = 0 eps did
+# nothing and the line jumped by 27 % / 60 % of its peak (eps 0.3 / 1)
+# between eta 0 and 1e-4. Measured in paper/measurements/smallcq_models.
+#
+# The ensemble below is drawn from that definition with a FIXED set of
+# perturbations (scrambled Sobol points, fixed seed, mapped to Gaussians):
+# the same U's for every parameter set, so the weights are a continuous,
+# deterministic function of (C0, eta0, eps) and a finite-difference step sees
+# the change of the line, not new random numbers. Each |C_Q| and eta is
+# deposited on the two bracketing kernel nodes of each axis linearly in C_Q^2
+# and eta^2, which keeps <C_Q^2 (1 + eta^2/3)> -- the CT centre of gravity --
+# exactly that of the drawn ensemble.
 
-    kernel = _kernel_for(ctx, 2.5 * float(v.get("Cq_MHz", 5.0))
-                         * (1.0 + float(v.get("eps", 0.3))))
-    # the dominant tensor must share the pdf grid's unit system (MHz here)
-    dominant = {"Cq": v["Cq_MHz"], "eta": v["eta"]}
-    res = ExtCzjzekDistribution(dominant, eps=max(v["eps"], 1e-3)).pdf(
-        pos=[kernel.cq_grid_MHz, kernel.eta_grid])
-    amp = np.asarray(res[-1] if isinstance(res, (tuple, list)) else res)
-    w = amp.ravel()
-    s = w.sum()
-    if s > 0:
-        w = w / s
-    y = w @ kernel.K
-    y = _broaden_shift(kernel.x_ppm, y, v["isotropic_chemical_shift_ppm"],
-                       _czjzek_fwhm(v))
-    return _finish(kernel, y, v, ctx)
+#: number of perturbation draws, 2^m scrambled Sobol points. Sampling error
+#: of the rendered line (RMSD in % of its peak against 2^20 draws, 38 11B
+#: cases C0 0.2-5 MHz, eps 0.1-1, dCS 1 and 3 ppm, 20 kHz MAS): 2^16 draws
+#: up to 0.16 % (C0 5 MHz, eps 1, dCS 1 ppm), 2^18 draws at most 0.030 %,
+#: below the 0.05 % to which the independent reference itself converges
+#: (paper/measurements/smallcq_models). 2^18 draws cost about 60 ms per new
+#: parameter set (closed-form eigenvalues below; eigvalsh took 190 ms).
+EXT_CZJZEK_LOG2_DRAWS = 18
+#: seed of the Sobol scrambling. Any fixed value: changing it moves the line
+#: by the sampling error quoted above.
+EXT_CZJZEK_SEED = 20261209
+
+
+_EXT_UNIT_CACHE: dict = {}
+
+
+def _ext_unit_perturbations(log2_n: int, seed: int) -> np.ndarray:
+    """The six independent components (xx, yy, zz, xy, xz, yz), shape (6, n),
+    of the Czjzek tensors S_C(sigma = 1) of the fixed draws."""
+    key = (int(log2_n), int(seed))
+    t = _EXT_UNIT_CACHE.get(key)
+    if t is None:
+        from scipy.special import ndtri
+        from scipy.stats import qmc
+
+        u = qmc.Sobol(d=5, scramble=True, seed=int(seed)).random_base2(int(log2_n))
+        g = ndtri(np.clip(u, 1e-12, 1.0 - 1e-12)).T      # (5, n), N(0, 1)
+        s3 = np.sqrt(3.0)
+        t = np.stack([s3 * g[4] - g[0], -s3 * g[4] - g[0], 2.0 * g[0],
+                      s3 * g[3], s3 * g[1], s3 * g[2]])
+        t.setflags(write=False)
+        _EXT_UNIT_CACHE.clear()
+        _EXT_UNIT_CACHE[key] = t
+    return t
+
+
+_EXT_SAMPLE_MEMO: dict = {}
+_EXT_SAMPLE_MEMO_SIZE = 8
+
+
+def ext_czjzek_samples(cq_MHz: float, eta: float, eps: float,
+                       log2_n: int | None = None,
+                       seed: int | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """(|C_Q| in MHz, eta) of the extended-Czjzek ensemble around the dominant
+    tensor (cq_MHz, eta) with perturbation fraction eps (definition above).
+    Deterministic: the same arguments return the same arrays."""
+    log2_n = EXT_CZJZEK_LOG2_DRAWS if log2_n is None else int(log2_n)
+    seed = EXT_CZJZEK_SEED if seed is None else int(seed)
+    key = (float(cq_MHz), float(eta), float(eps), log2_n, seed)
+    hit = _EXT_SAMPLE_MEMO.get(key)
+    if hit is not None:
+        return hit
+    u = _ext_unit_perturbations(log2_n, seed)
+    c0, e0 = abs(float(cq_MHz)), float(np.clip(eta, 0.0, 1.0))
+    d0 = np.array([-0.5 * c0 * (1.0 + e0), 0.5 * c0 * (e0 - 1.0), c0])
+    rho = max(float(eps), 0.0) * float(np.linalg.norm(d0)) / np.sqrt(30.0)
+    a, b, c = (rho * u[0] + d0[0], rho * u[1] + d0[1], rho * u[2] + d0[2])
+    d, e, f = rho * u[3], rho * u[4], rho * u[5]
+    # eigenvalues of the traceless symmetric S_T in closed form (the
+    # trigonometric solution of the characteristic cubic): l1 >= l2 >= l3.
+    # Agrees with numpy.linalg.eigvalsh to 4e-14 (2^18 draws), 5x faster.
+    p = np.sqrt((a * a + b * b + c * c + 2.0 * (d * d + e * e + f * f)) / 6.0)
+    det = a * (b * c - f * f) - d * (d * c - f * e) + e * (d * f - b * e)
+    ps = np.where(p > 0.0, p, 1.0)
+    phi = np.arccos(np.clip(det / (2.0 * ps ** 3), -1.0, 1.0)) / 3.0
+    l1 = 2.0 * p * np.cos(phi)
+    l3 = 2.0 * p * np.cos(phi + 2.0 * np.pi / 3.0)
+    l2 = -l1 - l3
+    # Haeberlen: zz the eigenvalue of largest magnitude; the other two have
+    # the opposite sign (traceless), and eta = (|larger| - |smaller|)/|zz|
+    top = l1 >= -l3
+    cq = np.where(top, l1, -l3)
+    safe = np.where(cq > 0.0, cq, 1.0)
+    et = np.where(top, l2 - l3, l1 - l2) / safe
+    out = (cq, np.clip(np.where(cq > 0.0, et, 0.0), 0.0, 1.0))
+    for arr in out:
+        arr.setflags(write=False)
+    if len(_EXT_SAMPLE_MEMO) >= _EXT_SAMPLE_MEMO_SIZE:
+        _EXT_SAMPLE_MEMO.pop(next(iter(_EXT_SAMPLE_MEMO)))
+    _EXT_SAMPLE_MEMO[key] = out
+    return out
+
+
+def _deposit_squared(grid: np.ndarray, x: np.ndarray):
+    """Lower node index and fraction on the upper node for values x on an
+    ascending grid, linear in the squares (so sum w g^2 = x^2 inside the
+    grid); values outside go to the end node."""
+    g2 = np.asarray(grid, float) ** 2
+    x2 = np.asarray(x, float) ** 2
+    j = np.clip(np.searchsorted(g2, x2, side="right") - 1, 0, g2.size - 2)
+    fr = np.clip((x2 - g2[j]) / (g2[j + 1] - g2[j]), 0.0, 1.0)
+    return j, fr
+
+
+def ext_czjzek_weights(cq_grid_MHz: np.ndarray, eta_grid: np.ndarray,
+                       cq_MHz: float, eta: float, eps: float) -> np.ndarray:
+    """Weights of the extended-Czjzek ensemble on a (C_Q, eta) kernel grid,
+    eta-major (np.meshgrid(cq_grid, eta_grid, indexing="xy").ravel()), summing
+    to 1. Every draw lands on the four nodes around it, bilinearly in
+    (C_Q^2, eta^2): inside the grid the weights' <C_Q^2 (1 + eta^2/3)> equals
+    the ensemble's."""
+    cq, et = ext_czjzek_samples(cq_MHz, eta, eps)
+    n_cq, n_eta = int(np.size(cq_grid_MHz)), int(np.size(eta_grid))
+    jq, fq = _deposit_squared(cq_grid_MHz, cq)
+    je, fe = _deposit_squared(eta_grid, et)
+    idx = je * n_cq + jq
+    w = (np.bincount(idx, (1 - fe) * (1 - fq), minlength=n_eta * n_cq)
+         + np.bincount(idx + 1, (1 - fe) * fq, minlength=n_eta * n_cq)
+         + np.bincount(idx + n_cq, fe * (1 - fq), minlength=n_eta * n_cq)
+         + np.bincount(idx + n_cq + 1, fe * fq, minlength=n_eta * n_cq))
+    return w / w.sum()
+
+
+def _render_ext_czjzek(v: dict, ctx: SimContext) -> np.ndarray:
+    cq0, eta0, eps = float(v["Cq_MHz"]), float(v["eta"]), float(v["eps"])
+    cq, _ = ext_czjzek_samples(cq0, eta0, eps)
+    need = float(cq.max())                     # every draw inside the grid
+    key = ("ext_czjzek", cq0, eta0, eps, EXT_CZJZEK_LOG2_DRAWS, EXT_CZJZEK_SEED)
+    nk = _narrow_kernel(ctx, need)
+    if nk is not None:
+        w = ext_czjzek_weights(nk.cq_grid_MHz, nk.eta_grid, cq0, eta0, eps)
+        out = _render_narrow(v, ctx, nk, w, key)
+        if out is not None:
+            return out
+    kernel = _kernel_for(ctx, need, floor_MHz=0.0)
+    y = _reweight(kernel, key, lambda: ext_czjzek_weights(
+        kernel.cq_grid_MHz, kernel.eta_grid, cq0, eta0, eps) @ kernel.K)
+    # placed off-grid like the amorphous full-window line (no second
+    # interpolation onto the context axis)
+    xk = np.asarray(kernel.x_ppm, float)
+    return v["amplitude"] * _place(
+        xk + float(v["isotropic_chemical_shift_ppm"]), y, _narrow_fwhm(v, ctx),
+        np.asarray(ctx.x_ppm, float), float(xk[1] - xk[0]))
 
 
 register(Model(

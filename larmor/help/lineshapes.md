@@ -434,6 +434,45 @@ Czjzek. **Limitations:** more parameters than Czjzek; ε and the dominant tensor
 trade off unless the data are good. If ε is large the fit is just Czjzek — prefer
 the simpler model then.
 
+**How it is computed.** The definition is that of Le Caër, Bureau & Massiot (2010),
+the reference of mrsimulator's `ExtCzjzekDistribution`: total tensor
+$S_T = S(0) + \rho\,S_C(1)$ with $\rho = \|S(0)\|\,\varepsilon/\sqrt{30}$, $S_C$
+the five-Gaussian Czjzek tensor; the centre of gravity of the CT line therefore
+follows $\langle C_Q^2(1+\eta^2/3)\rangle = C_Q^2(1+\eta^2/3)(1+\varepsilon^2)$
+of the dominant tensor. LARMOR draws the ensemble itself from 2¹⁸ fixed
+perturbations (scrambled Sobol points with a fixed seed), so a line is a
+deterministic, continuous function of C_Q, η and ε, and places each tensor's
+|C_Q| and η on the four surrounding kernel nodes (linearly in C_Q² and η², which
+keeps that second moment). Narrow lines take the off-grid path of `czjzek`
+(*Narrow Czjzek lines* in the conventions below).
+
+Before 0.17 the weights came from mrsimulator 1.0.0's distribution directly, with
+four consequences, measured against an independent ensemble (4·10⁶ tensors drawn
+from the definition, mrsimulator spectra, exact Gaussian dCS) on the ¹¹B
+(160.46 MHz, 20 kHz) and ²⁷Al (130.32 MHz, 26 kHz) set-ups of the shipped examples:
+
+- the same parameters gave a different line at every call (a histogram of
+  400 000 unseeded random draws), by up to 0.2 % of the peak — more than a fit's
+  finite-difference step changes it;
+- the signed C_Q of the draws was evaluated on a grid starting at 0.05 MHz, so
+  the negative third of the ensemble (ε = 1) was dropped and the centre of
+  gravity sat 4–6 % too far from δ_iso (¹¹B, C_Q 2 MHz, ε 1: −8.36 instead of
+  −7.97 ppm; now −7.969 ppm);
+- at η = 0 mrsimulator applies no perturbation, so ε did nothing and the line
+  jumped by 27 % / 60 % of its peak (ε 0.3 / 1) between η = 0 and η = 10⁻⁴; at
+  C_Q 3 MHz, η 0, ε 0.3 the line was 25 % (RMSD of the peak) off, now 0.2 %;
+- a narrow line was built on the full-window kernel axis (0.46 ppm per point for
+  ¹¹B): at C_Q 0.2–1 MHz and dCS 1 ppm 3–10 % (¹¹B) and 5–16 % (²⁷Al) off
+  (RMSD of the peak), now 0.02–0.07 %.
+
+Over the 76 cases measured (C_Q 0.2–5 MHz, η 0.3 and 0, ε 0.1–1, dCS 1 and
+3 ppm, both nuclei) the line is within 0.07 % of the reference for C_Q ≤ 1 MHz
+and within 0.02–1.2 % for C_Q 2–3 MHz (before: 0.3–25 %). What remains is the
+kernel grid, as for `czjzek`: its axis where spinning sidebands force the
+full-window kernel, and its η step of 0.1 when ε is small. At C_Q 5 MHz it is
+0.09–2.3 % (before 0.2–2.3 %); the largest, ε 0.1 with dCS 1 ppm (2.3 % for ¹¹B,
+1.7 % for ²⁷Al), is slightly more than before (1.5 % and 1.4 %).
+
 ### Czjzek, general d — `czjzek_d`  (the Gaussian Isotropic Model)
 
 **What it is — and what it is not.** Le Caër & Brand (1998) named the statistical

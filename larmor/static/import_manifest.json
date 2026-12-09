@@ -1735,7 +1735,8 @@
    "larmor.distcheck.engines",
    "larmor.io.fxmla",
    "larmor.models",
-   "larmor.models._singlesite"
+   "larmor.models._singlesite",
+   "larmor.twod"
   ],
   "larmor.multifit": [
    "larmor.cli",
@@ -2141,7 +2142,6 @@
   "mrsimulator.models": [
    "larmor.distcheck.engine_specialty",
    "larmor.engine",
-   "larmor.models.quadrupolar",
    "larmor.twod"
   ],
   "mrsimulator.spin_system.isotope": [
@@ -2549,10 +2549,15 @@
   ],
   "scipy.special": [
    "larmor.distcheck.engine_specialty",
-   "larmor.models.analytic"
+   "larmor.models.analytic",
+   "larmor.models.quadrupolar"
   ],
   "scipy.stats": [
+   "larmor.models.quadrupolar",
    "larmor.qcpmg_fields"
+  ],
+  "scipy.stats.qmc": [
+   "larmor.models.quadrupolar"
   ],
   "secrets": [
    "larmor.seriesmode"
@@ -2703,6 +2708,7 @@
    "scipy.signal",
    "scipy.special",
    "scipy.stats",
+   "scipy.stats.qmc",
    "shiboken6",
    "uncertainties",
    "uvicorn"

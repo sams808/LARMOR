@@ -121,9 +121,9 @@ originate.
 
 - **Delegated to mrsimulator** (community-validated rather than
   re-implemented): all quadrupolar CT and satellite powder patterns
-  (`BlochDecayCTSpectrum` / `BlochDecaySpectrum`), the Czjzek and
-  extended-Czjzek distributions (`CzjzekDistribution`,
-  `ExtCzjzekDistribution`), CSA powder patterns and spinning sidebands, and
+  (`BlochDecayCTSpectrum` / `BlochDecaySpectrum`), the Czjzek distribution
+  (`CzjzekDistribution`; the extended Czjzek ensemble is drawn by LARMOR
+  since 0.17, see §6), CSA powder patterns and spinning sidebands, and
   the MQMAS 2D methods (`ThreeQ_VAS`, `FiveQ_VAS`, `ST1_VAS`). The magnetic
   field is set from $B_0=\nu_0/\gamma$, $C_Q$ is passed in Hz, and the
   central-transition-only vs full-manifold choice is made correctly per model.
@@ -408,7 +408,7 @@ raises with an explanation of the windowing rule
 | Model | Physics source | Trust | Use for |
 |---|---|---|---|
 | `czjzek` | mrsimulator basis + Czjzek PDF reweight | validated (Fig. 2) | glassy / amorphous quadrupolar sites |
-| `ext_czjzek` | mrsimulator ExtCzjzekDistribution | delegated | partially ordered / defective sites |
+| `ext_czjzek` | own deterministic ensemble of the Le Caër–Bureau–Massiot definition (2¹⁸ fixed Sobol draws) on the mrsimulator basis | verified: centre of gravity = analytic second moment; continuous at η = 0; same line in a fresh process; C_Q 0.2 MHz within 0.02 % of an mrsimulator ensemble (`tests/test_ext_czjzek_render.py`) | partially ordered / defective sites |
 | `czjzek_d` | `czjzek_dist.czjzek_weights` on the shared basis | validated: d = 5 weights ≡ mrsimulator to $10^{-6}$; $\sqrt{\langle P_Q^2\rangle} = \sqrt{d}\,\sigma_{Cz}$ | dmfit-style general-d Czjzek (GIM at d = 5) |
 | `czjzek_corr` | kernel reweight + per-$C_Q$ shift | validated: slope 0 ≡ `czjzek`; centre of gravity slope-invariant; Var(−s) > Var(+s) | glasses with a δ_iso–$C_Q$ correlation |
 | `exchange2` | closed-form Bloch–McConnell | verified: k→0 / k→∞ limits, coalescence at $\sqrt{2}\,\pi\,\Delta\nu$, k-independent area | two-site chemical exchange |
