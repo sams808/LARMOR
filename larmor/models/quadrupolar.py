@@ -176,8 +176,7 @@ def _kernel_for(ctx: SimContext, needed_cq_MHz: float):
     cq_max = engine.kernel_cq_max(max(float(needed_cq_MHz), STANDARD_CQ_FLOOR_MHZ))
     return engine.build_kernel(
         ctx.nucleus, ctx.larmor_MHz, ctx.spin_rate_Hz, sw_Hz=sw,
-        npts=min(int(engine.KERNEL_SETTINGS["npts"]
-                     * max(1.0, sw / engine.KERNEL_MIN_SW_HZ)), 16384),
+        npts=min(engine.kernel_npts(sw), 16384),
         ref_offset_ppm=ref, cq_max_MHz=cq_max,
         n_cq=max(engine.KERNEL_SETTINGS["n_cq"],
                  int(engine.KERNEL_SETTINGS["n_cq"] * cq_max / 25.0)),
@@ -219,6 +218,11 @@ NARROW_MAX_LOST = 1e-3
 #: <= 0.03 % of the peak (h^2/8 of the curvature).
 _PLACE_STEP_SIGMAS = 0.05
 _PLACE_MAX_POINTS = 200_000
+#: half-widths of padding around a Lorentzian convolved in _place: the
+#: periodic FFT wraps the tails beyond it back in, at about (2/PAD)^2 of the
+#: peak (1e-4 at 200), and the line is zero beyond the padded grid, where a
+#: Lorentzian is below (1/PAD)^2 of its peak
+_PLACE_LOR_PAD = 200.0
 
 
 def _narrow_window_ppm(nucleus: str, larmor_MHz: float, spin_rate_Hz: float,
@@ -272,15 +276,22 @@ def _narrow_lost(kernel, w: np.ndarray) -> float:
 
 
 def _place(src_ppm: np.ndarray, src_w: np.ndarray, fwhm_ppm: float,
-           x_out: np.ndarray, min_sigma_ppm: float) -> np.ndarray:
+           x_out: np.ndarray, min_sigma_ppm: float,
+           lor_fwhm_ppm: float = 0.0) -> np.ndarray:
     """sum_i w_i * Gaussian(x - src_i), FWHM ``fwhm_ppm``, evaluated at
-    ``x_out`` and divided by its own (continuous) maximum."""
+    ``x_out`` and divided by its own (continuous) maximum. A positive
+    ``lor_fwhm_ppm`` also convolves with a Lorentzian of that FWHM, exactly:
+    its Fourier transform exp(-pi FWHM |f|) multiplies the gridded line, on a
+    grid padded by _PLACE_LOR_PAD half-widths, so no tail is truncated and
+    renormalised and a Lorentzian narrower than any axis point still acts."""
     from scipy.ndimage import gaussian_filter1d   # deferred: startup cost
 
     keep = src_w > 1e-12 * src_w.max()
     p, w = np.asarray(src_ppm, float)[keep], np.asarray(src_w, float)[keep]
     sg = max(float(fwhm_ppm) * FWHM_TO_SIGMA, float(min_sigma_ppm))
-    lo, hi = p.min() - 6.0 * sg, p.max() + 6.0 * sg
+    lor = max(float(lor_fwhm_ppm), 0.0)
+    pad = 6.0 * sg + _PLACE_LOR_PAD * 0.5 * lor
+    lo, hi = p.min() - pad, p.max() + pad
     h = max(_PLACE_STEP_SIGMAS * sg, (hi - lo) / _PLACE_MAX_POINTS)
     # the grid is anchored at multiples of h: its phase must not depend on
     # which sources were passed, or czjzek and czjzek_corr at slope 0 (the
@@ -294,6 +305,9 @@ def _place(src_ppm: np.ndarray, src_w: np.ndarray, fwhm_ppm: float,
     acc = (np.bincount(i0, w * (1.0 - fr), minlength=n)
            + np.bincount(i0 + 1, w * fr, minlength=n))[:n]
     y = gaussian_filter1d(acc, sg / h, mode="constant", truncate=6.0)
+    if lor > 0.0:
+        f = np.fft.rfftfreq(n, h)                  # cycles per ppm
+        y = np.fft.irfft(np.fft.rfft(y) * np.exp(-np.pi * lor * f), n)
     k = int(np.argmax(y))
     peak = y[k]
     if 0 < k < n - 1:                              # parabola through the top
@@ -671,23 +685,75 @@ def _amorphous_weights(kernel, cq_MHz: float, eta: float,
     return w / s if s > 0 else w
 
 
+#: C_Q headroom of the amorphous narrow kernel, in Gaussian sigmas of the
+#: C_Q distribution above its mean (_gaussian_weight cuts the tail at the
+#: kernel's ceiling; 4 sigma leaves 3e-5 of the weight out)
+AMORPH_NARROW_SIGMAS = 4.0
+
+
+def _render_amorphous_narrow(v: dict, ctx: SimContext):
+    """The amorphous line from the narrow kernel (the off-grid path of the
+    Czjzek family, see _narrow_kernel), or None when the line needs the
+    full-window kernel (C_Q beyond NARROW_CQ_MAX_MHZ, or sidebands carrying
+    more than NARROW_MAX_LOST of it).
+
+    Before 0.17 the amorphous line was built on the full-window kernel axis
+    (150 kHz over 2048 points: 0.457 ppm per point for 11B at 160.46 MHz)
+    and shifted by linear interpolation, the defect the Czjzek render had
+    before b7b66a9; and its Lorentzian lb was skipped below half a kernel
+    point (0.228 ppm there) and truncated at +-20 half-widths above it.
+    Measured against mrsimulator (paper/measurements/smallcq_models): 11B
+    C_Q 0.125 MHz, dCS 1 ppm, 11 % RMSD and the peak 0.21 ppm off; 27Al
+    C_Q 0.125-0.275 MHz 17-19 %; the shipped 11B example's two free lb
+    (0.138 and 0.074 ppm) did nothing."""
+    cq = float(v["Cq_MHz"])
+    dcq = max(float(v.get("Cq_fwhm_MHz", 0.0)), 0.0)
+    nk = _narrow_kernel(ctx, cq + AMORPH_NARROW_SIGMAS * dcq * FWHM_TO_SIGMA)
+    if nk is None:
+        return None
+    eta = float(v.get("eta", 0.0))
+    deta = max(float(v.get("eta_fwhm", 0.0)), 0.0)
+    w = _amorphous_weights(nk, cq, eta, dcq, deta)
+    if _narrow_lost(nk, w) > NARROW_MAX_LOST:
+        return None
+    y = _reweight(nk, ("amorphous", cq, eta, dcq, deta),
+                  lambda: w @ np.asarray(nk.K, float))
+    return _amorphous_place(v, ctx, nk, y)
+
+
+def _amorphous_place(v: dict, ctx: SimContext, kernel, y: np.ndarray):
+    """The weighted kernel line ``y`` moved to the site's shift, broadened by
+    the dCS Gaussian and the pseudo-Voigt lb, and evaluated at the context
+    points off-grid (_place): no second interpolation, and the Lorentzian
+    part acts at any width."""
+    xk = np.asarray(kernel.x_ppm, float)
+    x = np.asarray(ctx.x_ppm, float)
+    gl = float(np.clip(v.get("gl", 0.0), 0.0, 1.0))
+    lb = max(float(v.get("line_fwhm_ppm", 0.0)), 0.0)   # negative lb (dmfit
+    #                        resolution enhancement) is not a convolution
+    g_fwhm = _clamp_fwhm(x, float(np.hypot(
+        max(float(v.get("shift_fwhm_ppm", 0.0)), 0.0), gl * lb)))
+    l_fwhm = _clamp_fwhm(x, (1.0 - gl) * lb)
+    return v["amplitude"] * _place(
+        xk + float(v["isotropic_chemical_shift_ppm"]), y, g_fwhm, x,
+        float(xk[1] - xk[0]), lor_fwhm_ppm=l_fwhm)
+
+
 def _render_amorphous(v: dict, ctx: SimContext) -> np.ndarray:
     from larmor import engine
 
+    out = _render_amorphous_narrow(v, ctx)
+    if out is not None:
+        return out
     sw, ref = engine.kernel_window(ctx.x_ppm, ctx.larmor_MHz)
     kernel = engine.build_kernel(
         ctx.nucleus, ctx.larmor_MHz, ctx.spin_rate_Hz, sw_Hz=sw,
-        npts=min(int(engine.KERNEL_SETTINGS["npts"]
-                     * max(1.0, sw / engine.KERNEL_MIN_SW_HZ)), 16384),
+        npts=min(engine.kernel_npts(sw), 16384),
         ref_offset_ppm=ref,
         cq_max_MHz=AMORPH_CQ_MAX, n_cq=AMORPH_N_CQ, n_eta=AMORPH_N_ETA)
     w = _amorphous_weights(kernel, v["Cq_MHz"], v.get("eta", 0.0),
                            v.get("Cq_fwhm_MHz", 0.0), v.get("eta_fwhm", 0.0))
-    y = w @ kernel.K
-    y = _broaden_shift_pv(kernel.x_ppm, y, v["isotropic_chemical_shift_ppm"],
-                          v.get("shift_fwhm_ppm", 0.0),
-                          v.get("line_fwhm_ppm", 0.0), v.get("gl", 0.0))
-    return _finish(kernel, y, v, ctx)
+    return _amorphous_place(v, ctx, kernel, w @ kernel.K)
 
 
 register(Model(

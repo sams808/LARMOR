@@ -554,6 +554,16 @@ with $\sigma = \mathrm{FWHM}/(2\sqrt{2\ln 2})$. The sum is then convolved with a
 Gaussian of width dCS (shift disorder) and a Lorentzian (or pseudo-Voigt) of width
 lb (residual line broadening).
 
+Since version 0.17 a line whose C_Q stays below about 10 MHz is simulated on its
+own fine window and placed at its exact shift, as the Czjzek lines are, and the
+Lorentzian lb is applied exactly at any width. Before, the line was built on a
+0.46 ppm grid (¹¹B at 160 MHz) and lb below about 0.23 ppm had no effect: against
+a direct mrsimulator simulation a C_Q of 0.1–1 MHz with dCS 1 ppm came out
+3–19 % off (RMSD of the peak), against below 0.1 % now. When the window would
+drop more than 0.1 % of the line to spinning sidebands (¹¹B BO₃ at 20 kHz, for
+instance), the full-window grid is still used; with dCS 1 ppm its RMSD to the
+direct simulation is about 2 % for C_Q 2.6 MHz.
+
 **Why it is not Czjzek — and when to prefer it.** Czjzek is a *coupled* $d=5$
 distribution: its C_Q marginal peaks at $\approx 3.7\sigma$ ($1.87\,\sigma_{Cz}$),
 is skewed, and **always includes $C_Q \to 0$**. That is right for a truly random glassy site (four-coordinate ²⁷Al).

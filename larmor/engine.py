@@ -459,6 +459,20 @@ def kernel_window(x_ppm, larmor_MHz: float) -> tuple[float, float]:
     return float(need), 0.5 * (lo + hi)
 
 
+def kernel_npts(sw_Hz: float) -> int:
+    """Points of a full-window kernel over ``sw_Hz``: KERNEL_SETTINGS npts
+    per KERNEL_MIN_SW_HZ, so a wider window keeps the resolution -- rounded
+    up to an EVEN number. mrsimulator 1.0 labels an N-point dimension
+    (arange(N) - N//2) * sw/N + offset, the axis kernel_axis_ppm builds, but
+    for odd N it bins every frequency half a point above those labels: a
+    Czjzek line on a 2051-point kernel sat 0.24 ppm (half of the 0.56 ppm
+    step, 27Al at 130 MHz) above the same line on 2050 points. Spans wider
+    than KERNEL_MIN_SW_HZ / KERNEL_SPAN_MARGIN gave odd counts about half
+    the time (found by paper/measurements/why_not_mrsim, 2026-12-08)."""
+    n = int(KERNEL_SETTINGS["npts"] * max(1.0, float(sw_Hz) / KERNEL_MIN_SW_HZ))
+    return n + (n % 2)
+
+
 #: the models that render on the Czjzek kernel at the czjzek axis/resolution
 #: rules: czjzek and the two kernel models that must equal it exactly at
 #: d = 5 / slope = 0 (one interpolation, not two). ext_czjzek and amorphous
@@ -552,8 +566,7 @@ def make_context(recipe: Recipe, exp_ppm: np.ndarray | None = None) -> SimContex
         sw, ref = kernel_window(exp_ppm, recipe.larmor_frequency_MHz)
         # keep the RESOLUTION when the window is widened, or a broad-line
         # dataset would be simulated on a coarser grid than its own data
-        npts = int(KERNEL_SETTINGS["npts"]
-                   * max(1.0, sw / KERNEL_MIN_SW_HZ))
+        npts = kernel_npts(sw)
         # the axis alone -- the kernel itself is built (and cached) by the
         # czjzek render when it is actually needed, at the Cq ceiling the
         # model's own sigma asks for
