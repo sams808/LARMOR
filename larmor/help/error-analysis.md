@@ -71,7 +71,7 @@ $$\rho(k) = \frac{\mathrm{Re}\sum_j w_j^2\, e^{-2\pi i k j / \mathrm{SI}}}{\sum_
 the line broadening set its width. A least-squares error that assumes
 independent points is then too small by
 
-$$f = \sqrt{1 + 2\sum_{k \ge 1} \rho_k}, \qquad N_\mathrm{eff} = N / f^2,$$
+$$f = \sqrt{1 + 2\sum_{k \geq 1} \rho_k}, \qquad N_\mathrm{eff} = N / f^2,$$
 
 the effective number of independent points. The χ² profile and the white-noise
 Monte Carlo are too narrow by about the same factor.
@@ -94,7 +94,7 @@ bar, the fit-health tooltip, the command-line output and `recipe.fit_noise`:
   not match SW/SI. The reason is stated instead.
 
 The prediction's $f$ is the whole correlation lobe: $\rho$ summed over one
-period, minus its constant floor ($\tfrac12 w_0^2/\sum w_j^2$ for an
+period, minus its constant floor ($\frac{1}{2} w_0^2/\sum w_j^2$ for an
 exponential window), which comes from the first FID point and is the same
 offset at every spectral point. For an exponential window and every point
 this is $\sqrt{\mathrm{SI}\, w_0^2 / (2\sum_j w_j^2)}$.

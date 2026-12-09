@@ -45,7 +45,7 @@ __all__ = ["stages", "EXPECTED_LEAF_ACTIONS", "SKIP"]
 #: menus made of the user's own files (Open recent, Apply recipe), or the menu
 #: bar was not really walked. tests/test_distcheck_gui_menus.py checks the
 #: number against the golden tree, so it cannot go stale silently.
-EXPECTED_LEAF_ACTIONS = 198
+EXPECTED_LEAF_ACTIONS = 200
 
 #: actions the sweep never triggers, keyed by (menu path, label) the way the
 #: command palette spells them (mnemonics stripped), with the reason

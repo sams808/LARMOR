@@ -2007,7 +2007,8 @@ def test_batch_apply_reprocess_records_chain_invalidates_and_reverts(
         ops = comparability.ops_for(fakes[f"batch0{k}"], template, "own")
         assert d["proc_ops"] == ops and calls[k][1] == ops
         assert [o["op"] for o in ops] == ["tdeff", "zf", "ft", "phase"]
-        assert "offset_ppm" in ops[2] and ops[3]["p0"] == 160.0
+        # p0 = PHC0 (-160 in the fakes) since 0.17: LARMOR's p0/p1 are TopSpin's
+        assert "offset_ppm" in ops[2] and ops[3]["p0"] == -160.0
         assert d["expno"] == (e0, e1)[k] and d["baseline_ops"] == []
         assert np.allclose(d["amp0"], fake_amp) and np.allclose(d["amp"], fake_amp)
         assert np.allclose(dlg._cells[k]["exp"].yData, fake_amp)
@@ -2111,7 +2112,8 @@ def test_batch_dialog_real_11b_series_banner_and_reprocess(qapp):
         assert not any(o["op"] == "em" for o in ops)
         assert ops[0] == {"op": "tdeff", "points": 512} and {"op": "zf", "si": 32768} in ops
         ph = next(o for o in ops if o["op"] == "phase")
-        assert ph["p0"] == pytest.approx(-d["params"].proc["PHC0"]) and ph["pivot_frac"] == 1.0
+        # TopSpin's own PHC0, unchanged (0.17 sign convention)
+        assert ph["p0"] == pytest.approx(d["params"].proc["PHC0"]) and ph["pivot_frac"] == 1.0
         assert d["expno"].endswith("24") and d["ppm"].size == 32768
         assert abs(float(d["ppm"][np.argmax(d["amp"])]) - peaks_1r[k]) < 0.5
         assert not dlg._cells[k]["title"].text().endswith("⚠")
