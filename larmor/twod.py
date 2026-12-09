@@ -439,15 +439,13 @@ class Kernel2D:
         return w / s if s else w
 
     def ext_weights(self, cq_MHz: float, eta: float, eps: float) -> np.ndarray:
-        from mrsimulator.models import ExtCzjzekDistribution
+        """Extended-Czjzek weights on this basis: the deterministic ensemble
+        of the 1D model (larmor.models.quadrupolar.ext_czjzek_weights; until
+        0.17 mrsimulator's unseeded, signed-C_Q pdf, see there)."""
+        from larmor.models.quadrupolar import ext_czjzek_weights
 
-        res = ExtCzjzekDistribution({"Cq": cq_MHz, "eta": eta},
-                                    eps=max(eps, 1e-3)).pdf(
-            pos=[self.cq_grid_MHz, self.eta_grid])
-        amp = np.asarray(res[-1] if isinstance(res, (tuple, list)) else res)
-        w = amp.ravel()
-        s = w.sum()
-        return w / s if s else w
+        return ext_czjzek_weights(self.cq_grid_MHz, self.eta_grid,
+                                  cq_MHz, eta, eps)
 
 
 def build_mqmas_kernel(nucleus: str, larmor_MHz: float,

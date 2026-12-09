@@ -121,9 +121,9 @@ originate.
 
 - **Delegated to mrsimulator** (community-validated rather than
   re-implemented): all quadrupolar CT and satellite powder patterns
-  (`BlochDecayCTSpectrum` / `BlochDecaySpectrum`), the Czjzek and
-  extended-Czjzek distributions (`CzjzekDistribution`,
-  `ExtCzjzekDistribution`), CSA powder patterns and spinning sidebands, and
+  (`BlochDecayCTSpectrum` / `BlochDecaySpectrum`), the Czjzek distribution
+  (`CzjzekDistribution`; the extended Czjzek ensemble is drawn by LARMOR
+  since 0.17, see §6), CSA powder patterns and spinning sidebands, and
   the MQMAS 2D methods (`ThreeQ_VAS`, `FiveQ_VAS`, `ST1_VAS`). The magnetic
   field is set from $B_0=\nu_0/\gamma$, $C_Q$ is passed in Hz, and the
   central-transition-only vs full-manifold choice is made correctly per model.
@@ -408,7 +408,7 @@ raises with an explanation of the windowing rule
 | Model | Physics source | Trust | Use for |
 |---|---|---|---|
 | `czjzek` | mrsimulator basis + Czjzek PDF reweight | validated (Fig. 2) | glassy / amorphous quadrupolar sites |
-| `ext_czjzek` | mrsimulator ExtCzjzekDistribution | delegated | partially ordered / defective sites |
+| `ext_czjzek` | own deterministic ensemble of the Le Caër–Bureau–Massiot definition (2¹⁸ fixed Sobol draws) on the mrsimulator basis | verified: centre of gravity = analytic second moment; continuous at η = 0; same line in a fresh process; C_Q 0.2 MHz within 0.02 % of an mrsimulator ensemble (`tests/test_ext_czjzek_render.py`) | partially ordered / defective sites |
 | `czjzek_d` | `czjzek_dist.czjzek_weights` on the shared basis | validated: d = 5 weights ≡ mrsimulator to $10^{-6}$; $\sqrt{\langle P_Q^2\rangle} = \sqrt{d}\,\sigma_{Cz}$ | dmfit-style general-d Czjzek (GIM at d = 5) |
 | `czjzek_corr` | kernel reweight + per-$C_Q$ shift | validated: slope 0 ≡ `czjzek`; centre of gravity slope-invariant; Var(−s) > Var(+s) | glasses with a δ_iso–$C_Q$ correlation |
 | `exchange2` | closed-form Bloch–McConnell | verified: k→0 / k→∞ limits, coalescence at $\sqrt{2}\,\pi\,\Delta\nu$, k-independent area | two-site chemical exchange |
@@ -416,7 +416,7 @@ raises with an explanation of the windowing rule
 | `quad_first` | mrsimulator, one method per transition, weighted I(I+1) − m(m−1) | verified: weights 3:4:3 and 5:8:9:8:5; central-line area share 0.400 (I = 3/2) and 0.257 (I = 5/2) on a narrow-CT pattern; equal-weight sum ≡ mrsimulator's BlochDecaySpectrum to 1e-14 | first-order / satellite patterns |
 | `quad_csa` | mrsimulator quad + shielding | delegated | combined quadrupolar + CSA |
 | `csa_mas` | mrsimulator shielding (Haeberlen ζ, η) | delegated | physical CSA sidebands |
-| `csa_czjzek` | disordered shielding distribution | delegated | disordered CSA |
+| `csa_czjzek` | mrsimulator CSA patterns over exact Gaussian ζ bins, area-weighted | verified: static and 3 kHz MAS within 0.5 % of a 121-bin mrsimulator ensemble with the same number of maxima (`tests/test_csa_czjzek_distribution.py`) | disordered CSA |
 | `gauss_lor` | analytic pseudo-Voigt | verified (Fig. 6) | phenomenological peaks |
 | `gl_norm` | unit-area pseudo-Voigt | verified | area-true phenomenological peaks |
 | `voigt` | scipy true Voigt | verified (Fig. 6) | disorder + lifetime broadening |
@@ -541,7 +541,7 @@ provenance only.
 | `cq_max` (2D: 16 MHz) | ext. Czjzek, quadrupolar | in 2D it bounds the C_Q × η basis that ext. Czjzek and quadrupolar sites are drawn from; a Czjzek site is drawn from one pattern scaled to σ (out to 10σ, no ceiling, since 0.17). In 1D the ceiling follows the requested width automatically (`engine.kernel_cq_max`, a 2.5–400 MHz ladder, requested at 10σ; steps below 25 MHz build the narrow-window kernel for σ ≤ 1 MHz: 21 % of the d = 5 mass lies beyond 5σ, 4.5·10⁻⁵ beyond 10σ), so it needs no manual adjustment there; σ is bounded at 40 MHz so 10σ never exceeds the ladder |
 | Discrete quad in 2D snaps to the grid | `quad_ct`/`quad_csa` MQMAS | crystalline 2D $C_Q/\eta$ grid-limited (~0.4 MHz); use 1D `quad_ct` (exact) for precise crystalline $C_Q$ |
 | Parameter rounding for the sim cache | all mrsimulator paths | $C_Q$ to 1 kHz, $\eta$ to 0.001 — negligible vs experimental error |
-| 5-point Gaussian for dCS / σζ | Czjzek 2D, csa_czjzek | coarse but adequate for a smooth Gaussian |
+| 5-point Gaussian for dCS | Czjzek 2D | coarse but adequate for a smooth Gaussian (`csa_czjzek`'s σζ uses exact Gaussian bins since 0.17, at most 800) |
 | Quantification error = amplitude error only | `quantify.py` | first-order, stated in output; use *Errors Analysis* for the full χ² profile |
 | `sidebands` intensities empirical | `sidebands` model | use `csa_mas` for CSA extraction |
 | Integration window truncates broad tails | populations | measured per site (`tail_outside_pct`); the strip flags a line above 2 %; one click widens the window to 99.5 % coverage |
