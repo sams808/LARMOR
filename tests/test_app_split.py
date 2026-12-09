@@ -158,7 +158,8 @@ SURFACE = (
     '_vocs_to_workbench', 'open_qcpmg', 'open_satrec', 'open_redor',
     'open_magres', '_magres_add_sites', 'open_twod', 'run_auto_fit',
     'run_errors_analysis',
-    'run_monte_carlo', 'run_batch_report', 'run_batch_fit', 'run_seq_fit',
+    'run_monte_carlo', 'open_noise_options', 'run_batch_report', 'run_batch_fit',
+    'run_seq_fit',
     'open_plotting_studio', 'plot_current_spectrum', '_open_session_entry',
     '_remember_figure', '_remember_batch', '_open_batch_session',
     '_session_file', '_persist_session', '_flush_session', '_autosave_tick',
@@ -172,7 +173,7 @@ SURFACE = (
     '_series_on_health', '_series_on_fit_failed', '_series_restore_from_tags',
 )
 
-# 234 menu rows: (menu path, text, shortcut, checkable, has submenu)
+# 236 menu rows: (menu path, text, shortcut, checkable, has submenu)
 GOLDEN_MENU = (
     ((), '&File', '', False, True),
     (('&File',), '&Open…', 'Ctrl+O', False, False),
@@ -283,6 +284,7 @@ GOLDEN_MENU = (
     (('F&it', '&Errors'), 'Monte-&Carlo errors…', '', False, False),
     (('F&it', '&Errors'), 'Parameter correlations…', '', False, False),
     (('F&it', '&Errors'), 'χ² map (parameter pair)…', '', False, False),
+    (('F&it', '&Errors'), 'Correlated &noise…', '', False, False),
     (('F&it',), 'Compare with a saved fit…', '', False, False),
     (('F&it',), 'Fit parameter ta&ble…', '', False, False),
     (('F&it',), 'Co-&fit datasets…', '', False, False),
@@ -387,6 +389,7 @@ GOLDEN_MENU = (
     (('&Help', 'User &manuals'), 'Getting started', '', False, False),
     (('&Help', 'User &manuals'), '1D spectra — processing & fitting', '', False, False),
     (('&Help', 'User &manuals'), 'Lineshapes — models & physics', '', False, False),
+    (('&Help', 'User &manuals'), 'Error analysis — uncertainties & correlated noise', '', False, False),
     (('&Help', 'User &manuals'), 'Fitting glasses for publication (Edén 2023)', '', False, False),
     (('&Help', 'User &manuals'), 'Literature shift ranges — data & sources', '', False, False),
     (('&Help', 'User &manuals'), 'Processing reference', '', False, False),

@@ -558,10 +558,20 @@ class _FittingMixin:
         # bar; the three dialogs stay the detail views (fithealth.assess)
         h = self._health_from_result(result)
         self.lines_table.set_chi2(h.chi_text())
-        self.report.setPlainText(result.report)
+        # noise correlation next to the fit statistics (larmor.noisecorr):
+        # the residual's lag-1 autocorrelation, the processing prediction and
+        # any error factor applied -- information, not a verdict
+        noise = (result.noise_lines() if hasattr(result, "noise_lines") else [])
+        self.report.setPlainText(result.report + (
+            "\n\n[[Noise correlation]]\n    " + "\n    ".join(noise) if noise else ""))
+        bits = h.noise_bits()[:1]
+        if h.noise and h.noise.get("stderr_factor"):
+            bits.append(f"errors ×{float(h.noise['stderr_factor']):.2f} "
+                        "(correlated noise)")
         self.statusBar().showMessage(
             ("fit stopped — kept the latest iteration values"
-             if stop_mode == "stop" else "fit done") + h.status_suffix())
+             if stop_mode == "stop" else "fit done") + h.status_suffix()
+            + "".join("  ·  " + b for b in bits))
         self._remember_site_defaults()   # per-nucleus smart defaults for next time
         self._persist_session()
 

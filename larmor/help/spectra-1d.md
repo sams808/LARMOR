@@ -388,6 +388,21 @@ barely moves from where it started: a profile point sits too high, a
 Monte-Carlo trial too close to the best fit, and the interval or σ comes out
 too small. The profile's notes and the Monte-Carlo summary name how many.
 
+A side of the profile that does not cross the 1σ level inside the scan is
+reported as an **open bound** (`1σ: ≥ lo (upper side not bounded within the
+scan …)`), not an interval; **Rescan as suggested** repeats the scan wider
+and finer.
+
+**Correlated noise.** A processed spectrum is zero-filled and apodised, so
+neighbouring points share their noise and all three estimators come out too
+small — by about 2.6× on the shipped ²⁷Al example. Every fit reports the
+residual's lag-1 autocorrelation and, for a TopSpin `1r`, the correlation
+predicted from `acqus`/`procs` (Report, status bar, fit-health tooltip).
+**Fit ▸ Errors ▸ Correlated noise…** sets the remedies: fit every *k*-th
+point, or multiply the errors by the predicted inflation; the Monte-Carlo
+window offers **correlated** noise. Details, formulas and measured
+coverage: **Error analysis** (Help ▸ User manuals).
+
 ### Which lineshape?
 
 | Model | Use it for |

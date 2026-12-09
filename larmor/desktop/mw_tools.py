@@ -715,6 +715,24 @@ class _ToolsMixin:
         MonteCarloDialog(self, self.recipe, self.exp_ppm, self.exp_amp,
                          self.view.current_xrange()).exec()
 
+    def open_noise_options(self):
+        """Fit ▸ Errors ▸ Correlated noise…: the last fit's residual
+        autocorrelation, the processing prediction, and the fit_every /
+        stderr_correction options (non-modal; larmor.noisecorr)."""
+        if not self.recipe:
+            self.statusBar().showMessage("open a spectrum first")
+            return
+        from larmor.desktop.noise_dialog import NoiseDialog
+        from larmor.desktop.windowtray import show_tool_window
+
+        for w in getattr(self, "_tool_windows", None) or []:
+            if isinstance(w, NoiseDialog):
+                w.refresh()
+                w.raise_()
+                w.activateWindow()
+                return w
+        return show_tool_window(NoiseDialog(self), owner=self)
+
     def run_batch_report(self):
         from larmor.desktop.batch_dialog import BatchReportDialog
 

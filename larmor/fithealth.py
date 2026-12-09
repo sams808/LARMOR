@@ -138,6 +138,11 @@ class Health:
     #: acquisition facts that could NOT be judged (no sibling T1, no 90°
     #: pulse): tooltip lines, never chips
     unchecked: list = field(default_factory=list)
+    #: the last fit's ``recipe.fit_noise`` (residual lag-1 autocorrelation,
+    #: processing prediction, error factor applied; larmor.noisecorr). Shown
+    #: as plain information, never a flag: processed spectra always carry
+    #: correlated noise, it is not a fault of the fit
+    noise: dict | None = None
 
     # ------------------------------------------------------------ verdict
     @property
@@ -193,6 +198,31 @@ class Health:
             t += f" · χ²ᵣ {self.redchi:.2f}"
         return t
 
+    def noise_bits(self) -> list:
+        """Short, calm lines on noise correlation from the last fit: the
+        residual's lag-1 autocorrelation and effective number of points, then
+        the error factor applied or, when none was, the one the processing
+        predicts. Empty when the fit recorded nothing."""
+        nz = self.noise or {}
+        out = []
+        k = int(nz.get("fit_every") or 1)
+        r = nz.get("residual") or {}
+        if r.get("lag1") is not None:
+            t = f"residual ρ₁ {float(r['lag1']):.2f}"
+            if r.get("n_eff") and r.get("n"):
+                t += f" (N_eff ≈ {float(r['n_eff']):.0f} of {int(r['n'])})"
+            out.append(t)
+        if k > 1:
+            out.append(f"every {k}th point fitted")
+        fac = nz.get("stderr_factor")
+        p = nz.get("processing") or {}
+        if fac:
+            out.append(f"errors include ×{float(fac):.2f} for correlated noise")
+        elif p.get("f") is not None and float(p["f"]) >= 1.05:
+            out.append(f"correlated noise: errors ≈ ×{float(p['f']):.2f} the "
+                       "listed ones (processing)")
+        return out
+
     def passing(self) -> list:
         """The checks that ran and passed, for the pill tooltip."""
         kinds = self.kinds()
@@ -241,6 +271,10 @@ class Health:
                          + (" — from the last fit" if f.stale else ""))
         for u in self.unchecked:
             lines.append(f"· {u}")
+        nb = self.noise_bits()
+        if nb:
+            lines.append("· noise: " + " · ".join(nb)
+                         + " (Fit ▸ Errors ▸ Correlated noise…)")
         if self.flags:
             lines.append("click a chip for its detail · F7 lists everything")
         else:
@@ -263,6 +297,7 @@ class Health:
                              "(structure left)")
         if self.structured:
             bits.append("⚠ structured residual")
+        bits.extend(self.noise_bits())
         if self.frozen:
             bits.append("frozen: " + ", ".join(self.frozen))
         if self.at_bounds:
@@ -790,12 +825,17 @@ def assess(recipe, y_exp, y_fit, *, lmfit_result=None, at_bounds=(), frozen=(),
             params=[(frozen_idx[n], "isotropic_chemical_shift_ppm")
                     for n in frozen if n in frozen_idx]))
 
+    # written by fit.fit; it describes a fit, so only a fitted model shows it
+    noise = (dict(rec.fit_noise) if fitted and getattr(rec, "fit_noise", None)
+             else None)
+
     return Health(fitted=fitted, stale=False, rmsd=rmsd, redchi=redchi,
                   noise_ratio=noise_ratio, runs_z=runs_z, lag1=lag1,
                   warns=warns, pairs=list(pairs), at_bounds=at_bounds,
                   frozen=frozen, flags=_sort_flags(flags), acquisition=chk,
                   tail_checked=bool(fitted and _tails_checked(quant_rows)),
-                  structured=structured, unchecked=_unchecked(chk))
+                  structured=structured, unchecked=_unchecked(chk),
+                  noise=noise)
 
 
 def reassess_live(prev, recipe_dict, y_exp, y_model_on_exp, *, ppm=None,
@@ -831,6 +871,7 @@ def reassess_live(prev, recipe_dict, y_exp, y_model_on_exp, *, ppm=None,
         h.pairs, h.at_bounds = list(prev.pairs), list(prev.at_bounds)
         h.recipe_sig, h.data_sig = prev.recipe_sig, prev.data_sig
         h.tail_checked = prev.tail_checked
+        h.noise = prev.noise
         return h
     return assess(recipe_dict, None, None, window=window, fitted=False, ppm=ppm,
                   acquisition=facts)

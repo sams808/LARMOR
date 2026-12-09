@@ -350,6 +350,12 @@ class _MenusMixin:
         self.actChi2 = self._add(m_err, "χ² map (parameter pair)…", self.show_chi2_map,
                                  tip="χ² over a plane of two parameters -- is the "
                                      "pair determined?")
+        self.actNoise = self._add(m_err, "Correlated &noise…", self.open_noise_options,
+                                  tip="processed spectra share noise between "
+                                      "neighbouring points: the last fit's "
+                                      "residual autocorrelation, the processing "
+                                      "prediction, fit every k-th point, "
+                                      "corrected error bars")
         self._add(m_fit, "Compare with a saved fit…", self.compare_with_saved_fit,
                   tip="parameter-by-parameter diff against a saved recipe")
         self._add(m_fit, "Fit parameter ta&ble…", self.open_fit_table,
@@ -541,6 +547,7 @@ class _MenusMixin:
                 ("getting-started", "Getting started"),
                 ("spectra-1d", "1D spectra — processing & fitting"),
                 ("lineshapes", "Lineshapes — models & physics"),
+                ("error-analysis", "Error analysis — uncertainties & correlated noise"),
                 ("glass-fitting", "Fitting glasses for publication (Edén 2023)"),
                 ("shift-ranges", "Literature shift ranges — data & sources"),
                 ("processing-reference", "Processing reference"),
