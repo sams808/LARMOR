@@ -209,17 +209,49 @@ class ErrorProfile:
     #: did the scan points run through the process pool (``parallel="auto"``
     #: decides from the first point's duration)
     ran_parallel: bool = False
+    #: the scan settings to run next when the 1σ interval is not a result
+    #: (a side not bounded within the scan, or an interval narrower than the
+    #: scan step): {"span": …, "n_points": …}, finer, and wider for an open
+    #: side; None when the interval is bracketed and resolved
+    rescan: dict | None = None
+    #: sides of the scan that stopped at a bound of the parameter itself
+    #: (its min / max) rather than at span: "lower" / "upper" -- a wider scan
+    #: cannot reach past them
+    at_param_bound: tuple = ()
+
+    @property
+    def open_side(self) -> str:
+        """Which side of the 1σ interval is open: "" (both bounded),
+        "lower", "upper" or "both"."""
+        lo, hi = self.ci68
+        if lo is None and hi is None:
+            return "both"
+        if lo is None:
+            return "lower"
+        if hi is None:
+            return "upper"
+        return ""
 
     @property
     def summary(self) -> str:
+        """The 1σ result: a closed interval, or an open bound when a side is
+        not bracketed (``… ≥ 22.8 (upper side not bounded within the scan,
+        …)``), never an empty interval."""
         lo, hi = self.ci68
+        name = f"s{self.site}.{self.param} = {self.best_value:.4g}"
+        v = np.asarray(self.values, float)
+        vmin = float(v.min()) if v.size else float("nan")
+        vmax = float(v.max()) if v.size else float("nan")
         if lo is None and hi is None:
-            return (f"s{self.site}.{self.param} = {self.best_value:.4g} "
-                    "(1σ interval not bracketed in the scanned range)")
-        lo_s = f"{lo:.4g}" if lo is not None else "<scan"
-        hi_s = f"{hi:.4g}" if hi is not None else ">scan"
-        return (f"s{self.site}.{self.param} = {self.best_value:.4g} "
-                f"[1σ: {lo_s} … {hi_s}]")
+            return (f"{name}; 1σ not bounded on either side within the scan "
+                    f"({vmin:.4g} … {vmax:.4g})")
+        if lo is None:
+            return (f"{name}; 1σ: ≤ {hi:.4g} (lower side not bounded within "
+                    f"the scan, which starts at {vmin:.4g})")
+        if hi is None:
+            return (f"{name}; 1σ: ≥ {lo:.4g} (upper side not bounded within "
+                    f"the scan, which ends at {vmax:.4g})")
+        return f"{name} [1σ: {lo:.4g} … {hi:.4g}]"
 
 
 def _profile_point_worker(item):
@@ -349,16 +381,52 @@ def error_profile(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
     ci68 = _crossings(values, chi2, level68, best)
     ci95 = _crossings(values, chi2, level95, best)
     step_v = abs(float(values[1] - values[0])) if values.size > 1 else 0.0
+    # a side whose scan stopped at the parameter's own bound: no wider scan
+    # reaches past it
+    at_bound = tuple(side for side, lim, end in (("lower", p0.min, lo_v),
+                                                 ("upper", p0.max, hi_v))
+                     if lim is not None
+                     and abs(end - lim) <= 1e-12 * max(1.0, abs(lim)))
+    rescan = None
+    # Coverage study of 2026-12-08 (27Al example, the AlO5 valley, 40-100
+    # synthetic spectra per setting): the default scan (span 3, 15 points)
+    # interpolated 86 of 100 δiso intervals inside one step and covered 0.31;
+    # a smaller span (0.3) left a side open instead (covering 0.30-0.37 as
+    # intervals, 0.83-0.90 read as open bounds); span 1 with 31 points
+    # bracketed all 40 and covered 0.88. So an open side is an open bound,
+    # and both notes propose a finer scan, wider when a side is open.
+    finer = max(31, int(n_points))
     if ci68[0] is None or ci68[1] is None:
-        notes.append("1σ not bracketed — widen `span`; the parameter may be "
-                     "poorly determined")
+        open_sides = [s for s, c in (("lower", ci68[0]), ("upper", ci68[1]))
+                      if c is None]
+        scan_sides = [s for s in open_sides if s not in at_bound]
+        if scan_sides:
+            which = ("either side" if len(scan_sides) == 2
+                     else f"the {scan_sides[0]} side")
+            # at least ±2 errors: a determined parameter's 1σ crossings sit
+            # at ±1 error, so a scan of ±1 can stop right on them
+            rescan = {"span": float(max(2.0, 2.0 * span)), "n_points": finer}
+            notes.append(
+                f"1σ not bounded on {which} within the scan: read it as an "
+                "open bound, not an interval; the parameter may be poorly "
+                f"determined — rescan wider and finer (span {rescan['span']:g}, "
+                f"{finer} points), or run Auto fit to see where the valley leads")
+        for side in open_sides:
+            if side in at_bound:
+                lim = p0.min if side == "lower" else p0.max
+                notes.append(
+                    f"1σ not bounded on the {side} side up to the parameter's "
+                    f"own {'minimum' if side == 'lower' else 'maximum'} "
+                    f"({lim:.4g}): the data do not bound it there")
     elif ci68 == (best, best) or (ci68[1] - ci68[0]) < step_v:
         # both crossings lie between the minimum and its neighbours: the
-        # interval is pure interpolation across one step; a narrower span
-        # resolves it (the old 5 %-of-a-step test let 90 % of such cases
-        # through unflagged)
-        notes.append("1σ interval narrower than the scan step — rerun with "
-                     "a smaller `span` to resolve it")
+        # interval is pure interpolation across one step (the old 5 %-of-a-
+        # step test let 90 % of such cases through unflagged)
+        rescan = {"span": float(min(span, 1.0)), "n_points": finer}
+        notes.append(
+            "1σ interval narrower than the scan step: an interpolation inside "
+            f"one step, not a result — rescan finer (span {rescan['span']:g}, "
+            f"{finer} points); if a side then opens, widen the span")
     # the profile refits everything else at every point: when it finds a
     # lower χ² than the fit reached, the fit was not at the minimum, and the
     # best value / interval reported here belong to the DEEPER minimum, not
@@ -379,7 +447,8 @@ def error_profile(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
                         noise_var=noise_var, level68=level68,
                         level95=level95, chi2_fit=chi2_fit,
                         fit_at_minimum=fit_at_minimum,
-                        ran_parallel=ran_parallel)
+                        ran_parallel=ran_parallel, rescan=rescan,
+                        at_param_bound=at_bound)
 
 
 def _chi2_at(recipe: Recipe, exp_ppm, exp_amp, window_ppm) -> float | None:
@@ -391,12 +460,8 @@ def _chi2_at(recipe: Recipe, exp_ppm, exp_amp, window_ppm) -> float | None:
     try:
         x = np.asarray(exp_ppm, float)
         y = np.asarray(exp_amp, float)
-        window_ppm = window_ppm or recipe.fit_window_ppm
-        if window_ppm is not None and len(window_ppm) == 2:
-            hi, lo = max(window_ppm), min(window_ppm)
-            sel = (x >= lo) & (x <= hi)
-        else:
-            sel = np.ones(x.shape, bool)
+        # the points the fit's residual uses (window or zones, fit step)
+        sel, _hi, _lo = fitmod.fit_points(recipe, x, window_ppm)
         mx, model, _ = engine.simulate(recipe, exp_ppm=x)
         yi = np.interp(x[sel], np.asarray(mx, float), np.asarray(model, float))
         return float(np.sum((yi - y[sel]) ** 2))
@@ -406,15 +471,11 @@ def _chi2_at(recipe: Recipe, exp_ppm, exp_amp, window_ppm) -> float | None:
 
 def _profile_dof(recipe: Recipe, exp_ppm: np.ndarray,
                  window_ppm: tuple[float, float] | None) -> int:
-    """Degrees of freedom of the full fit: data points inside the fit
-    window minus the parameters it varies (linked ones are not free)."""
-    x = np.asarray(exp_ppm, float)
-    window_ppm = window_ppm or recipe.fit_window_ppm     # as fit.fit resolves it
-    if window_ppm is not None and len(window_ppm) == 2:
-        hi, lo = max(window_ppm), min(window_ppm)
-        n_pts = int(np.count_nonzero((x >= lo) & (x <= hi)))
-    else:
-        n_pts = int(x.size)
+    """Degrees of freedom of the full fit: the points its residual uses
+    (``fit.fit_points``: the window or the zones, every k-th point with a fit
+    step) minus the parameters it varies (linked ones are not free)."""
+    sel, _hi, _lo = fitmod.fit_points(recipe, np.asarray(exp_ppm, float), window_ppm)
+    n_pts = int(np.count_nonzero(sel))
     n_free = sum(1 for s in recipe.sites for p in s.params.values()
                  if p.vary and not p.expr)
     return max(n_pts - n_free, 1)
@@ -470,11 +531,17 @@ class MonteCarloResult:
     #: False): their values are points on a slope, and a σ that includes
     #: them is too small (a stalled refit barely moves from its start)
     n_unconverged: int = 0
+    #: "white" (independent points, the default) or "correlated"
+    noise_model: str = "white"
+    #: for correlated noise: where its autocorrelation came from
+    noise_note: str = ""
 
     @property
     def summary(self) -> str:
         s = (f"Monte-Carlo errors from {self.n_ok}/{self.trials} synthetic "
              f"refits · noise σ = {self.noise:.4g}")
+        if self.noise_model != "white":
+            s += " · " + (self.noise_note or "correlated noise")
         if self.n_unconverged:
             s += (f" · {self.n_unconverged} refit(s) stopped before a minimum: "
                   "σ may be too small")
@@ -528,8 +595,20 @@ def monte_carlo_errors(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
                        noise: float | None = None, progress=None,
                        should_stop=None, parallel="auto",
                        max_workers: int | None = None,
-                       executor=None, heartbeat=None) -> MonteCarloResult:
+                       executor=None, heartbeat=None,
+                       noise_model: str = "white") -> MonteCarloResult:
     """Estimate parameter errors by Monte-Carlo (synthetic-noise refits).
+
+    ``noise_model``: "white" (the default) draws independent Gaussian noise
+    at every point. "correlated" draws Gaussian noise of the same σ with the
+    autocorrelation of the data's noise: predicted from TopSpin's processing
+    when the recipe's source allows it (``noisecorr.predict_for_recipe``;
+    the draw is then exactly windowed complex noise, zero-filled and Fourier
+    transformed), else the fit residual's autocorrelation over
+    ``noisecorr.DEFAULT_MAX_LAG`` lags. White noise on a processed spectrum
+    makes every Monte-Carlo σ too small by the same factor as the covariance
+    errors (coverage study 2026-12-08: 68 % coverage 0.22-0.26 instead of
+    0.68 with correlated noise). The result's ``noise_note`` says which.
 
     The recipe is fitted once to fix the best fit and estimate the noise level
     (residual std over the window, unless `noise` is given). Then `n_trials`
@@ -557,6 +636,9 @@ def monte_carlo_errors(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
     """
     from larmor import engine
 
+    if noise_model not in MC_NOISE_MODELS:
+        raise ValueError(f"noise_model {noise_model!r}: use one of "
+                         + ", ".join(MC_NOISE_MODELS))
     rng = np.random.default_rng(seed)
     exp_ppm = np.asarray(exp_ppm, float)
     exp_amp = np.asarray(exp_amp, float)
@@ -597,8 +679,8 @@ def monte_carlo_errors(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
     # and therefore the whole result, for a fixed seed -- is independent of
     # execution order/worker scheduling.
     base_best = json.dumps(best.to_dict())
-    synths = [model + rng.normal(0.0, sigma, size=model.shape)
-             for _ in range(n_trials)]
+    draw, noise_note = _noise_drawer(best, exp_ppm, exp_amp - model, m, noise_model)
+    synths = [model + draw(rng, sigma) for _ in range(n_trials)]
     items = [(base_best, exp_ppm, synth, window_ppm, tracked) for synth in synths]
 
     done = 0
@@ -666,4 +748,49 @@ def monte_carlo_errors(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
     return MonteCarloResult(trials=n_trials, n_ok=n_ok, noise=sigma, seed=seed,
                             params=params, site_integrals=site_ints,
                             window_ppm=mc_window, ran_parallel=ran_parallel,
-                            moved=moved, n_unconverged=n_unconverged)
+                            moved=moved, n_unconverged=n_unconverged,
+                            noise_model=noise_model, noise_note=noise_note)
+
+
+#: Monte-Carlo noise models (``monte_carlo_errors(noise_model=…)``)
+MC_NOISE_MODELS = ("white", "correlated")
+
+
+def _noise_drawer(recipe: Recipe, exp_ppm: np.ndarray, resid: np.ndarray,
+                  window_mask: np.ndarray, noise_model: str):
+    """``(draw(rng, sigma) -> noise on exp_ppm, note)`` for a Monte-Carlo
+    noise model (see ``monte_carlo_errors``). Correlated noise is drawn along
+    the axis in ppm order and put back in the caller's order."""
+    from larmor import noisecorr
+
+    if noise_model not in MC_NOISE_MODELS:
+        raise ValueError(f"noise_model {noise_model!r}: use one of "
+                         + ", ".join(MC_NOISE_MODELS))
+    n = exp_ppm.size
+    if noise_model == "white":
+        return (lambda rng, sigma: rng.normal(0.0, sigma, size=n)), ""
+    order = np.argsort(exp_ppm, kind="stable")
+    pn, why = noisecorr.predict_for_recipe(recipe, exp_ppm)
+    if pn is not None and n <= pn.si:
+        rho, period = pn.acf_period(), True
+        note = (f"correlated noise predicted from the processing (lag-1 "
+                f"{pn.lag1():.2f}, zero fill ×{pn.zero_fill:.2f})")
+    else:
+        w = np.asarray(window_mask, bool)[order]
+        r = np.asarray(resid, float)[order][w]
+        rc = noisecorr.residual_correlation(r, noisecorr.segments_of(np.flatnonzero(w)))
+        if rc is None:
+            return (lambda rng, sigma: rng.normal(0.0, sigma, size=n)), \
+                "white noise (too few points for a correlation)"
+        rho, period = rc.rho, False
+        note = (f"correlated noise with the fit residual's autocorrelation over "
+                f"{rc.max_lag} lags (lag-1 {rc.lag1:.2f}; no processing "
+                f"prediction: {why})")
+
+    def draw(rng, sigma):
+        e = noisecorr.correlated_noise(rng, n, sigma, rho, period=period)
+        out = np.empty(n)
+        out[order] = e
+        return out
+
+    return draw, note
