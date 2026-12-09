@@ -286,11 +286,41 @@ def cmd_fit(args: argparse.Namespace) -> int:
             print(note)
 
     window = tuple(args.window) if args.window else None
+    # noise-correlation options: written into the recipe, so the saved fit
+    # says how it was made (and a later `fit` without the flags repeats it)
+    every = getattr(args, "fit_every", None)
+    if every is not None:
+        if str(every).strip().lower() == "auto":
+            from larmor import noisecorr
+
+            pn, why = noisecorr.predict_for_recipe(recipe, exp_ppm)
+            if pn is None:
+                print(f"--fit-every auto: no prediction ({why}); fitting every point")
+                recipe.fit_every = 1
+            else:
+                recipe.fit_every = pn.suggested_step
+                print(f"--fit-every auto: every {pn.suggested_step}th point "
+                      f"(SI {pn.si} / {pn.n_complex} complex points = "
+                      f"{pn.zero_fill:.2f})")
+        else:
+            try:
+                recipe.fit_every = max(1, int(every))
+            except ValueError:
+                print(f"--fit-every: {every!r} is neither a whole number nor 'auto'",
+                      file=sys.stderr)
+                return 1
+    corr = getattr(args, "stderr_correction", None)
+    if corr is not None:
+        recipe.stderr_correction = "" if corr == "none" else corr
     print("building kernel (one-time, cached per session)...")
     result = fitmod.fit(recipe, exp_ppm, exp_amp, window_ppm=window)
 
     print(result.report)
     print(f"\nnormalized RMSD: {result.rmsd:.4f}")
+    # noise correlation, next to the RMSD: the residual's lag-1
+    # autocorrelation, the processing prediction, any error factor applied
+    for line in result.noise_lines():
+        print(line)
     # why some parameters read "(fixed)" in the report above although the
     # recipe leaves them free: the same facts the recipe's notes record
     if result.at_bounds:
@@ -792,6 +822,16 @@ def main(argv: list[str] | None = None) -> int:
     p_fit.add_argument("-o", "--output", help="output recipe path (default: in place)")
     p_fit.add_argument("--window", nargs=2, type=float, metavar=("HI_PPM", "LO_PPM"))
     p_fit.add_argument("--plot", help="write an overlay PNG")
+    p_fit.add_argument("--fit-every", dest="fit_every", metavar="K|auto",
+                       help="fit every K-th point of the window only; 'auto' "
+                            "takes K = round(SI / (TDeff/2)) from the Bruker "
+                            "processing (written into the recipe)")
+    p_fit.add_argument("--stderr-correction", dest="stderr_correction",
+                       choices=["none", "processing", "residual"],
+                       help="multiply the standard errors by the noise-"
+                            "correlation inflation predicted from the "
+                            "processing or measured on the residual (written "
+                            "into the recipe; 'none' = covariance errors)")
     p_fit.set_defaults(func=cmd_fit)
 
     p_desk = sub.add_parser("desktop", help="launch the desktop application")

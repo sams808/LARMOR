@@ -27,6 +27,17 @@ correlations…** shows which pairs the data cannot separate, and
 **Fit > Errors > χ² map (parameter pair)…** draws χ² over a plane of two
 parameters.
 
+All three also assume that neighbouring points carry independent noise. A
+processed spectrum is zero-filled and apodised, so they do not: for this
+spectrum (400 complex points zero-filled to 2048, EM 100 Hz) the errors of
+well-determined parameters come out about 2.6 times too small. Every fit
+reports the residual's lag-1 autocorrelation and the prediction from the
+processing; **Fit > Errors > Correlated noise…** sets the remedies (fit
+every 5th point here, or multiply the errors by the predicted factor). The
+**Error analysis** manual (Help > User manuals) explains them; the numbers
+below are the plain covariance errors.
+<!-- measured 0.17 development (worktree branch after 1bca162), 2026-12-09: `larmor fit copy_27Al.recipe.json` on a fresh copy of the shipped recipe prints "processing: 400 of 1024 complex points, zero-filled ×5.12 to SI 2048, window EM 100 Hz: predicted noise lag-1 autocorrelation 0.89, error inflation ×2.64; fitting every 5th point would remove most of it" -->
+
 ## 2. Covariance — what every fit prints
 
 Copy the ²⁷Al recipe to `copy_27Al.recipe.json` in the repository root and
@@ -163,8 +174,9 @@ not the fitted value. The readout under the plot, and the note below it:
 
 ```
 s1.isotropic_chemical_shift_ppm = 41.3 [1σ: 40.08 … 41.34]
-1σ interval narrower than the scan step — rerun with a smaller `span` to resolve it · the scan reached a χ² 1.2 % below the fit's own (isotropic_chemical_shift_ppm = 41.3 there): the fit had not converged — Fit again (Auto fit finds it), then rescan
+1σ interval narrower than the scan step: an interpolation inside one step, not a result — rescan finer (span 1, 31 points); if a side then opens, widen the span · the scan reached a χ² 1.2 % below the fit's own (isotropic_chemical_shift_ppm = 41.3 there): the fit had not converged — Fit again (Auto fit finds it), then rescan
 ```
+<!-- measured 0.17 development (worktree branch after 1bca162, profile wording with open bounds and rescans), 2026-12-09: the same error_profile call as above on a fresh `fit.fit` of the shipped recipe (window 150 … -80, RMSD 0.006232); the summary and the scanned values are unchanged, the note is the new wording -->
 
 Two things are wrong. The 1.3 ppm interval is not a measurement: the
 crossings are interpolated inside a 9 ppm step, because the scan range —
@@ -180,7 +192,7 @@ scanned δiso (ppm):   17.4   18.3   19.2   20.1   21.0   21.9   22.7   23.6   2
 
 s1.isotropic_chemical_shift_ppm = 22.75 [1σ: 22.67 … 26.41]
 ```
-<!-- measured 0.17 development (ci-0.17-dev after 4f62ec8, with the narrow-line Czjzek render), 2026-12-07: the same call with span=0.3; span=0.1 (±2 ppm) stays within 0.1 % of the minimum above 22.4 ppm and reports "1σ not bracketed — widen `span`; the parameter may be poorly determined" -->
+<!-- measured 0.17 development (worktree branch after 1bca162, profile wording with open bounds and rescans), 2026-12-09: the same call with span=0.3 (unchanged from the 2026-12-07 measurement after 4f62ec8); span=0.1 (±2 ppm) stays within 0.1 % of the minimum above 22.4 ppm and reports "s1.isotropic_chemical_shift_ppm = 22.75; 1σ: ≥ 22.39 (upper side not bounded within the scan, which ends at 25.69)" with the note "1σ not bounded on the upper side within the scan: read it as an open bound, not an interval; … rescan wider and finer (span 2, 31 points)" -->
 
 Now the bottom of the valley is visible, and it is lopsided: χ² doubles
 within 6 ppm on the low side, while on the high side it is flat to within
@@ -188,6 +200,15 @@ within 6 ppm on the low side, while on the high side it is flat to within
 interval at this minimum is about 23–26 ppm — four ppm wide rather than the
 ±21 ppm of §2. A flat or lopsided profile is the signature of an
 undetermined parameter; a determined one gives a parabola.
+
+**Rescan as suggested** runs the scan the first note proposed instead:
+`span` 1 (±21 ppm) with 31 points, 1.4 ppm apart. It covers both minima. It
+finds the χ² 1.8 % below the fit's own at 38.75 ppm, reports
+`38.75 [1σ: 38.72 … 40.2]` around that point, and again says the fit had not
+converged. A narrower scan that leaves a side open reports an open bound, not
+an interval, e.g. `1σ: ≥ 22.39 (upper side not bounded within the scan, which
+ends at 25.69)` for `span` 0.1.
+<!-- measured 0.17 development (worktree branch after 1bca162), 2026-12-09: error_profile(..., n_points=31, span=1.0) on the fit of §2; scanned 3.0 … 44.2 ppm; the note reads "the scan reached a χ² 1.8 % below the fit's own (isotropic_chemical_shift_ppm = 38.75 there): the fit had not converged — Fit again (Auto fit finds it), then rescan" -->
 
 The wide scan already showed where the valley leads. **Fit > Auto fit…**
 (restarts from perturbed starting points) lands on the lower minimum:

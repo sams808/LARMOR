@@ -123,8 +123,9 @@ class ErrorsDialog(QDialog):
         self.span.setToolTip("how far to scan each way, in multiples of the "
                              "parameter's error bar (25 % of its value when the "
                              "fit gave none); the 1σ crossings must fall inside "
-                             "the scan -- widen when 'not bracketed', narrow when "
-                             "'narrower than the scan step'")
+                             "the scan -- a side 'not bounded within the scan' "
+                             "is an open bound: widen; 'narrower than the scan "
+                             "step': scan finer (Rescan as suggested does both)")
         opts.addWidget(self.span)
         opts.addWidget(QLabel("points"))
         self.points = QSpinBox()
@@ -142,6 +143,12 @@ class ErrorsDialog(QDialog):
                                 "are needed for an interval)")
         self.btnStop.clicked.connect(lambda: setattr(self, "_stop", True))
         opts.addWidget(self.btnStop)
+        self.btnRescan = QPushButton("Rescan as suggested")
+        self.btnRescan.setEnabled(False)
+        self.btnRescan.setToolTip("Not available: the last scan needs no rescan "
+                                  "(or none has run yet)")
+        self.btnRescan.clicked.connect(self._rescan)
+        opts.addWidget(self.btnRescan)
         opts.addStretch(1)
         v.addLayout(opts)
         self.site.currentIndexChanged.connect(self._fill_params)
@@ -168,6 +175,16 @@ class ErrorsDialog(QDialog):
         self.note.setStyleSheet(f"color: {theme.active().text_dim};")
         v.addWidget(self.note)
 
+    def _rescan(self):
+        """Set the span and points the last profile proposed (wider when a
+        side was open, finer always) and scan again."""
+        rs = getattr(self.prof, "rescan", None)
+        if not rs:
+            return
+        self.span.setValue(min(float(rs["span"]), self.span.maximum()))
+        self.points.setValue(min(int(rs["n_points"]), self.points.maximum()))
+        self._run()
+
     def _fill_params(self):
         i = self.site.currentData()
         self.param.clear()
@@ -187,6 +204,7 @@ class ErrorsDialog(QDialog):
         self._stop = False
         self.prof = None
         self.btnRun.setEnabled(False)
+        self.btnRescan.setEnabled(False)
         self.btnStop.setEnabled(True)
         self.prog.setRange(0, n)
         self.prog.setValue(0)
@@ -232,6 +250,12 @@ class ErrorsDialog(QDialog):
         except (KeyError, TypeError, ValueError):
             pass
         self.res.setText(prof.summary + ("   ·   stopped early" if self._stop else ""))
+        rs = getattr(prof, "rescan", None)
+        self.btnRescan.setEnabled(bool(rs))
+        self.btnRescan.setToolTip(
+            f"scan again with span {rs['span']:g} and {rs['n_points']} points, "
+            "the setting the note proposes" if rs else
+            "Not available: the last scan needs no rescan")
         notes = list(prof.notes)
         if notes:
             self.note.setText(" · ".join(notes))

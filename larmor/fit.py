@@ -182,6 +182,9 @@ def amplitude_uvars(lmfit_result, recipe: Recipe) -> dict | None:
 class FitResult:
     recipe: Recipe
     lmfit_result: lmfit.minimizer.MinimizerResult
+    #: the data axis sorted ascending; ``y_exp``, ``y_fit`` and every
+    #: ``per_site`` curve are on these points, whatever order the caller's
+    #: axis was in (a Bruker axis is descending)
     x_ppm: np.ndarray
     y_exp: np.ndarray
     y_fit: np.ndarray
@@ -201,10 +204,39 @@ class FitResult:
     #: why not (the same text as the recipe note, after
     #: NOT_CONVERGED_NOTE_PREFIX). Never set on a fit the user stopped.
     not_converged: str | None = None
+    #: the residual's autocorrelation on the fitted points
+    #: (noisecorr.ResidualCorrelation: lag1, f, n_eff); None below 3 points
+    residual_correlation: object = None
+    #: the noise correlation predicted from TopSpin's processing
+    #: (noisecorr.ProcessingNoise), when the data allow it and the fit
+    #: computed error bars
+    processing_noise: object = None
+    #: the factor every standard error was multiplied by
+    #: (recipe.stderr_correction); None = the covariance errors as they are
+    stderr_factor: float | None = None
+    #: the fit step: the residual was evaluated on every k-th point
+    fit_every: int = 1
 
     @property
     def converged(self) -> bool:
         return self.not_converged is None
+
+    def noise_lines(self) -> list[str]:
+        """Calm report lines on noise correlation: the residual's lag-1
+        autocorrelation, the processing prediction, the error factor."""
+        out = []
+        if self.fit_every > 1:
+            out.append(f"fitted every {self.fit_every}th point of the window")
+        if self.residual_correlation is not None:
+            out.append(self.residual_correlation.text())
+        if self.processing_noise is not None:
+            out.append(self.processing_noise.text(self.fit_every))
+        if self.stderr_factor is not None:
+            src = getattr(self.recipe, "stderr_correction", "") or ""
+            out.append(f"standard errors ×{self.stderr_factor:.2f} for correlated "
+                       f"noise ({src}); covariance errors = these ÷ "
+                       f"{self.stderr_factor:.2f}")
+        return out
 
     @property
     def report(self) -> str:
@@ -412,11 +444,124 @@ def _model(recipe: Recipe, params: lmfit.Parameters, ctx,
     return np.sum(per_site, axis=0), per_site
 
 
+#: the recipe note fit() writes (and prunes before rewriting) when the
+#: standard errors were multiplied by the noise-correlation inflation
+STDERR_NOTE_PREFIX = "standard errors multiplied by"
+
+
+def _fit_step(recipe: Recipe, fit_every=None) -> int:
+    """The fit step k (every k-th point): the argument, else the recipe's
+    ``fit_every``; at least 1."""
+    k = fit_every if fit_every is not None else getattr(recipe, "fit_every", 1)
+    try:
+        return max(1, int(k or 1))
+    except (TypeError, ValueError):
+        return 1
+
+
+def fit_points(recipe: Recipe, exp_ppm: np.ndarray,
+               window_ppm: tuple[float, float] | None = None,
+               fit_every: int | None = None) -> tuple[np.ndarray, float, float]:
+    """``(mask, hi, lo)``: the points of ``exp_ppm`` the residual of a fit is
+    evaluated on, and the window's ends. The window is ``window_ppm``, else
+    the recipe's, else the whole axis; the recipe's ``fit_zones`` (dmfit's
+    Zones), when set, replace it by the union of the regions. With a fit
+    step k > 1 (``fit_every``, else ``recipe.fit_every``) every k-th of those
+    points is kept, counted in ppm order from the lowest. The χ² profile's
+    degrees of freedom and its comparison χ² use the same points."""
+    exp_ppm = np.asarray(exp_ppm, float)
+    zones = [z for z in (recipe.fit_zones or []) if z and len(z) == 2]
+    if zones:
+        # dmfit-style Zones: residual evaluated on the union of the regions
+        sel = np.zeros(exp_ppm.shape, dtype=bool)
+        for zhi, zlo in zones:
+            sel |= (exp_ppm >= min(zhi, zlo)) & (exp_ppm <= max(zhi, zlo))
+        hi = max(max(z) for z in zones)
+        lo = min(min(z) for z in zones)
+    else:
+        window = window_ppm or recipe.fit_window_ppm
+        if window is None:
+            window = (float(np.max(exp_ppm)), float(np.min(exp_ppm)))
+        hi, lo = max(window), min(window)
+        sel = (exp_ppm >= lo) & (exp_ppm <= hi)
+    step = _fit_step(recipe, fit_every)
+    if step > 1:
+        idx = np.flatnonzero(sel)
+        idx = idx[np.argsort(exp_ppm[idx], kind="stable")][::step]
+        sel = np.zeros(exp_ppm.shape, dtype=bool)
+        sel[idx] = True
+    return sel, hi, lo
+
+
+def _scale_errors(result, factor: float) -> None:
+    """Multiply every standard error of an lmfit result by ``factor`` and its
+    covariance by factor², and rebuild the correlated values the population
+    errors are propagated with, so every table reads the same errors. The
+    correlations are unchanged (a common factor cancels)."""
+    for p in result.params.values():
+        if p.stderr is not None:
+            p.stderr = float(p.stderr) * factor
+    covar = getattr(result, "covar", None)
+    if covar is not None:
+        result.covar = np.asarray(covar, float) * factor ** 2
+        if getattr(result, "uvars", None):
+            try:
+                result.uvars = result.params.create_uvars(covar=result.covar)
+            except Exception:                            # noqa: BLE001
+                result.uvars = None
+
+
+def _noise_record(recipe: Recipe, exp_ppm, sel, resid_w, xw, step: int,
+                  correction: str, predict: bool):
+    """The noise-correlation facts of a fit: the residual's autocorrelation
+    on the fitted points (ppm order, split at gaps), the processing
+    prediction (only when ``predict``), the error factor to apply and why.
+    Returns ``(ResidualCorrelation|None, ProcessingNoise|None, reason,
+    factor|None, note|None)``."""
+    from larmor import noisecorr
+
+    order_w = np.argsort(xw, kind="stable")
+    rank = np.empty(exp_ppm.size, int)
+    rank[np.argsort(exp_ppm, kind="stable")] = np.arange(exp_ppm.size)
+    ranks = rank[sel][order_w]
+    rc = noisecorr.residual_correlation(
+        np.asarray(resid_w, float)[order_w], noisecorr.segments_of(ranks, step))
+    pn, why = None, ""
+    if predict or correction == "processing":
+        try:
+            pn, why = noisecorr.predict_for_recipe(recipe, exp_ppm)
+        except Exception as exc:                         # noqa: BLE001
+            pn, why = None, f"processing not readable ({exc})"
+    factor, note = None, None
+    if correction == "processing":
+        factor = pn.inflation(step) if pn is not None else None
+        if factor is not None:
+            note = (f"{STDERR_NOTE_PREFIX} {factor:.2f} for noise correlation "
+                    f"predicted from the processing (fit step {step}); the "
+                    "covariance errors are this divided by the factor")
+        else:
+            note = ("correlation-corrected errors (processing) not available: "
+                    + (why or "no prediction") + "; the errors are the covariance ones")
+    elif correction == "residual":
+        factor = rc.f if rc is not None else None
+        if factor is not None:
+            note = (f"{STDERR_NOTE_PREFIX} {factor:.2f} for the residual's "
+                    f"autocorrelation over {rc.max_lag} lags (fit step {step}); "
+                    "the residual also holds model misfit, so this factor is "
+                    "an upper estimate of the noise part")
+        else:
+            note = ("correlation-corrected errors (residual) not available: the "
+                    "residual autocorrelation is not positive; the errors are the "
+                    "covariance ones")
+    return rc, pn, why, factor, note
+
+
 def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
         window_ppm: tuple[float, float] | None = None,
         kernel=None, iter_cb=None, tol=None, frame_cb=None,
         frame_every: int = 10, compute_errorbars: bool = True,
-        follow_stalls: bool = True) -> FitResult:
+        follow_stalls: bool = True, fit_every: int | None = None,
+        stderr_correction: str | None = None) -> FitResult:
     """Refine `recipe` against (exp_ppm, exp_amp). Modifies recipe in place.
 
     `kernel` is accepted for backward compatibility and ignored; kernels are
@@ -441,21 +586,28 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
     only reports the stall (``FitResult.not_converged``): for callers that
     run many fits from scattered starts and keep the best (Auto fit), which
     finish the winner themselves.
+
+    `fit_every` (default: ``recipe.fit_every``, 1): evaluate the residual on
+    every k-th point of the window only (``fit_points``). `stderr_correction`
+    (default: ``recipe.stderr_correction``, ""): "processing" or "residual"
+    multiplies every standard error (and the covariance) by the
+    noise-correlation inflation f of ``larmor.noisecorr``, says so in a
+    recipe note and in ``FitResult.stderr_factor``; "" leaves the covariance
+    errors as they are. Every fit records the residual's autocorrelation
+    (``FitResult.residual_correlation``, ``recipe.fit_noise``); with
+    ``compute_errorbars`` it also records the processing prediction.
     """
-    zones = [z for z in (recipe.fit_zones or []) if z and len(z) == 2]
-    if zones:
-        # dmfit-style Zones: residual evaluated on the union of the regions
-        sel = np.zeros(exp_ppm.shape, dtype=bool)
-        for zhi, zlo in zones:
-            sel |= (exp_ppm >= min(zhi, zlo)) & (exp_ppm <= max(zhi, zlo))
-        hi = max(max(z) for z in zones)
-        lo = min(min(z) for z in zones)
-    else:
-        window = window_ppm or recipe.fit_window_ppm
-        if window is None:
-            window = (float(np.max(exp_ppm)), float(np.min(exp_ppm)))
-        hi, lo = max(window), min(window)
-        sel = (exp_ppm >= lo) & (exp_ppm <= hi)
+    from larmor import noisecorr
+
+    exp_ppm = np.asarray(exp_ppm, float)
+    exp_amp = np.asarray(exp_amp, float)
+    step = _fit_step(recipe, fit_every)
+    correction = str((stderr_correction if stderr_correction is not None
+                      else getattr(recipe, "stderr_correction", "")) or "").strip().lower()
+    if correction not in noisecorr.STDERR_SOURCES:
+        raise ValueError(f"stderr_correction {correction!r}: use one of "
+                         + ", ".join(repr(s) for s in noisecorr.STDERR_SOURCES))
+    sel, hi, lo = fit_points(recipe, exp_ppm, window_ppm, step)
     xw, yw = exp_ppm[sel], exp_amp[sel]
     # chi2 at or below this is the rounding level (see RESIDUAL_FLOOR)
     _floor = float(RESIDUAL_FLOOR ** 2 * np.dot(yw, yw))
@@ -872,7 +1024,20 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
     # the returned curve always spans the FULL experimental axis, whether or
     # not the optimisation itself ran on a restricted grid
     y_fit, per_site = _model(recipe, result.params, ctx_full)
-    # (after the last _model call, which rewrites every stderr)
+    y_fit_w = np.interp(xw, ctx_full.x_ppm, y_fit)
+    # noise correlation: the residual's autocorrelation on the fitted points,
+    # the processing prediction (interactive fits only: Monte-Carlo trials
+    # and profile points pass compute_errorbars=False and read neither), and
+    # the error factor when the recipe asks for corrected errors
+    has_errors = bool(compute_errorbars and getattr(result, "errorbars", False)
+                      and not _stop["hit"])
+    rc, pn, pn_why, stderr_factor, stderr_note = _noise_record(
+        recipe, exp_ppm, sel, yw - y_fit_w, xw, step,
+        correction if has_errors else "", predict=compute_errorbars)
+    if stderr_factor is not None:
+        _scale_errors(result, stderr_factor)
+        _apply_params(recipe, result.params)
+    # (after the last _model / _apply_params call, which rewrite every stderr)
     # lmfit writes stderr 0 on a parameter held for the covariance pass; for
     # one that was held because the model ignores it, "+- 0" would read as
     # "known exactly": it has no error estimate at all
@@ -880,11 +1045,23 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
         for pname in site.params:
             if _lmfit_name(i, site, pname) in inert_internal:
                 site.params[pname].stderr = None
-    y_fit_w = np.interp(xw, ctx_full.x_ppm, y_fit)
     rmsd = float(np.sqrt(np.mean((y_fit_w - yw) ** 2)) / (yw.max() or 1.0))
 
     recipe.fit_window_ppm = (hi, lo)
     recipe.fit_rmsd = rmsd
+    recipe.fit_noise = {
+        "fit_every": int(step),
+        "residual": rc.to_dict() if rc is not None else None,
+        "processing": (pn.to_dict(step) if pn is not None
+                       else ({"unavailable": pn_why} if compute_errorbars else None)),
+        "stderr_correction": correction,
+        "stderr_factor": None if stderr_factor is None else float(stderr_factor),
+    }
+    recipe.notes = [n for n in recipe.notes
+                    if not (n.startswith(STDERR_NOTE_PREFIX)
+                            or n.startswith("correlation-corrected errors"))]
+    if stderr_note and has_errors:
+        recipe.notes.append(stderr_note)
     # the software that produced THIS fit -- every fitting path (workbench
     # worker, batch, sequential, batch report, CLI, autofit) funnels here
     recipe.software = software_stamp()
@@ -910,7 +1087,13 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
     recipe.notes = [n for n in recipe.notes if not n.startswith(NOT_CONVERGED_NOTE_PREFIX)]
     if not_converged:
         recipe.notes.append(NOT_CONVERGED_NOTE_PREFIX + ": " + not_converged)
+    # the data on the same points as x_ppm / y_fit: the context axis is the
+    # data axis sorted ascending (engine.make_context, the same argsort), so a
+    # descending input would otherwise come back mirrored against x_ppm
+    y_exp = np.asarray(exp_amp)[np.argsort(np.asarray(exp_ppm, float))]
     return FitResult(recipe=recipe, lmfit_result=result, x_ppm=ctx_full.x_ppm,
-                     y_exp=exp_amp, y_fit=y_fit, per_site=per_site, rmsd=rmsd,
+                     y_exp=y_exp, y_fit=y_fit, per_site=per_site, rmsd=rmsd,
                      frozen_sites=frozen, at_bounds=at_bounds,
-                     inert_params=inert, not_converged=not_converged)
+                     inert_params=inert, not_converged=not_converged,
+                     residual_correlation=rc, processing_noise=pn,
+                     stderr_factor=stderr_factor, fit_every=int(step))

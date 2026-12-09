@@ -32,7 +32,8 @@ class MonteCarloDialog(QDialog):
         v = QVBoxLayout(self)
 
         intro = QLabel(
-            "Adds Gaussian noise at the residual level to the best-fit model and "
+            "Adds Gaussian noise at the residual level (white, or correlated as "
+            "in a zero-filled spectrum) to the best-fit model and "
             "re-fits N times; the spread of each parameter is its error. Captures "
             "correlations and non-linearity that the covariance matrix misses "
             "(dmfit ▸ Errors ▸ Monte Carlo).")
@@ -48,6 +49,18 @@ class MonteCarloDialog(QDialog):
         row.addWidget(QLabel("seed"))
         self.seed = QSpinBox(); self.seed.setRange(0, 10_000); self.seed.setValue(0)
         row.addWidget(self.seed)
+        row.addWidget(QLabel("noise"))
+        self.noise = QComboBox()
+        self.noise.addItem("white", "white")
+        self.noise.addItem("correlated", "correlated")
+        self.noise.setToolTip(
+            "white: independent noise at every point (the classic Monte Carlo). "
+            "correlated: noise with the autocorrelation of the processed "
+            "spectrum -- predicted from TopSpin's acqus/procs, else measured on "
+            "the residual -- as zero filling and apodisation make it; white "
+            "noise under-reports the errors of a zero-filled spectrum")
+        self.noise.setFocusPolicy(Qt.StrongFocus)
+        row.addWidget(self.noise)
         self.btnRun = QPushButton("Run"); self.btnRun.setDefault(True)
         self.btnRun.clicked.connect(self._run)
         row.addWidget(self.btnRun)
@@ -81,6 +94,7 @@ class MonteCarloDialog(QDialog):
         v.addWidget(self.plot)
 
         self.status = QLabel("")
+        self.status.setWordWrap(True)        # the correlated-noise note is long
         self.status.setStyleSheet(f"font-weight:600; color:{theme.active().accent};")
         v.addWidget(self.status)
 
@@ -123,7 +137,8 @@ class MonteCarloDialog(QDialog):
                 Recipe.from_dict(self.recipe), self.ppm, self.amp,
                 window_ppm=self.window, n_trials=n, seed=self.seed.value(),
                 progress=prog, should_stop=lambda: self._stop, parallel="auto",
-                heartbeat=QApplication.processEvents)
+                heartbeat=QApplication.processEvents,
+                noise_model=self.noise.currentData() or "white")
         except Exception as exc:
             self.status.setText(f"failed: {exc}")
             self.btnRun.setEnabled(True); self.btnStop.setEnabled(False)

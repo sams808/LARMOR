@@ -50,7 +50,7 @@ repository root: run from there.
 |---|---|
 | `info PATH` | Identify a source (Bruker EXPNO, pdata, `1r`, dmfit `.fxml`/`.fxmla`): nucleus, frequency, pulse program, MAS rate, lines of a dmfit fit. Run this first. |
 | `import FILE.fxml -o OUT.recipe.json` | Convert a dmfit fit to a recipe (Czjzek `sigma = sCZ_CQ / 2`). |
-| `fit RECIPE [--window HI LO] [-o OUT] [--plot PNG]` | Refine a recipe against its source data. Without `-o` the recipe is rewritten **in place**. |
+| `fit RECIPE [--window HI LO] [-o OUT] [--plot PNG] [--fit-every K\|auto] [--stderr-correction none\|processing\|residual]` | Refine a recipe against its source data. Without `-o` the recipe is rewritten **in place**. Prints the residual's lag-1 autocorrelation and, for a TopSpin 1r, the noise correlation predicted from acqus/procs. `--fit-every` fits every K-th window point (`auto`: K = round(SI / (TDeff/2))); `--stderr-correction` multiplies every standard error by the noise-correlation inflation (§9). Both are written into the recipe. |
 | `multifit R1 R2 … [--share NAMES] [--weighting max\|equal]` | One simultaneous fit of several datasets (e.g. two fields) sharing physical parameters. `--weighting max` (default) scales each spectrum to its maximum, so it weighs by its number of points; `equal` makes each contribute its mean square residual. Rewrites the recipes in place. |
 | `batchfit SPECTRA… [--model R] [--window HI LO] [--release P] [--release-frac F] [--tol T] [-o DIR] [--curves]` | Same model on many spectra, parameters released within ±frac. |
 | `seqfit SPECTRA… [--model R] [--passes N] [--start first\|last] [--smooth W] [-o DIR] [--curves]` | Sequential forward–backward fit of an ordered series. |
@@ -82,6 +82,9 @@ Top-level fields of a `*.recipe.json`:
 | `processing` | Ordered list of steps `{"op": name, …}` (§6) replayed on the source before anything else. `processing_from_raw` is true when the chain starts from the raw `fid`. |
 | `fit_window_ppm` | `[hi, lo]`. `fit_zones` (list of `[hi, lo]`) replaces it by a union of regions. |
 | `fit_rmsd` | Normalized RMSD of the last fit. |
+| `fit_every` | Fit every k-th point of the window only (default 1, not written when 1). For a processed spectrum, k = round(SI / (TDeff/2)) leaves about one point per independent noise value (§9). Used by `fit`, batch, sequential, Monte-Carlo and χ²-profile fits; not by co-fits or 2D fits. |
+| `stderr_correction` | `""` (default, not written): covariance errors as computed. `"processing"`: every standard error × the noise-correlation inflation predicted from TopSpin's acqus/procs. `"residual"`: × the inflation measured on the fit residual over 10 lags (includes misfit, so an upper estimate). A recipe note states the factor. |
+| `fit_noise` | Written by every fit: `fit_every`, the residual's `lag1` / `f` / `n_eff`, the processing prediction (`lag1`, `f`, `zero_fill`, `suggested_step`, or `unavailable` with the reason), `stderr_correction` and the `stderr_factor` applied. |
 | `notes` | Caveats written by the program (parameters at a bound, frozen sites, Auto-fit findings). **Read them.** |
 | `acquisition`, `provenance`, `software` | Acquisition parameters read from the instrument files, and the versions that produced the fit. Cite `software.larmor`. |
 | `mqmas_f1_ref_ppm`, `mqmas_f1_scale`, `mqmas_f1_ref_vary` | 2D MQMAS fits only. |
@@ -180,6 +183,7 @@ r = Recipe.from_dict(rec)                 # or Recipe.load(path)
 res = fit.fit(r, ppm, amp, window_ppm=(150, -80))   # modifies r in place
 res.rmsd, res.report, res.at_bounds, res.frozen_sites, res.inert_params
 res.converged, res.not_converged          # False / why: the fit ended on a slope
+res.x_ppm, res.y_exp, res.y_fit           # one axis, ascending, whatever the input order
 r.save("my_fit.recipe.json")
 
 best = autofit.auto_fit(r, ppm, amp, window_ppm=(150, -80), n_starts=12, seed=0)
@@ -241,7 +245,12 @@ baseline.
    data; its two values and their errors are not individually meaningful.
 8. **Estimate uncertainty with more than one tool** when a number matters:
    the covariance error (printed by every fit), the χ² profile, the
-   Monte-Carlo run.
+   Monte-Carlo run. On a processed spectrum read `res.residual_correlation`
+   and `res.processing_noise` first (§9, correlated noise): fit every k-th
+   point (`fit_every`) or correct the errors (`stderr_correction`), and use
+   `noise_model="correlated"` for the Monte Carlo. A profile side reported
+   as "not bounded within the scan" is an open bound; rescan with
+   `prof.rescan`.
 9. **Constrain only with independent information** (MQMAS, a second field,
    composition). Compare the RMSD of the constrained fit with the free one:
    a wrong constraint returns small error bars and a higher RMSD.
@@ -297,6 +306,20 @@ baseline.
   `larmor/help/shift-ranges.md`, other experiments such as MQMAS), bound
   each line to its species' range, say when the spectrum cannot decide, and
   report the plausible fits and their spread.
+- **Processed spectra have correlated noise; every estimator assumes it
+  does not.** TopSpin transforms TDeff/2 complex points zero-filled to SI,
+  so neighbouring points share their noise (lag-1 autocorrelation 0.86–0.99
+  on the spectra checked). The covariance error, the χ² profile and the
+  white-noise Monte Carlo then come out too small by
+  f = √(1 + 2 Σ ρ_k): about 2.5 on the shipped ²⁷Al example (measured
+  2.45–2.76 over 500 synthetic fits, 2026-12-08), 3.6 predicted from
+  acqus/procs for a spectrum zero-filled about ×26. Every fit reports the
+  residual's ρ(1) and, for a TopSpin 1r, the prediction from acqus/procs
+  (`res.processing_noise`, `recipe.fit_noise`).
+  Remedies: `fit_every` = round(SI / (TDeff/2)) (1.1–1.3 left, 2 % less
+  precise), `stderr_correction`, `noise_model="correlated"` in
+  `monte_carlo_errors`. The residual's own ρ also holds model misfit; in a
+  degenerate valley no stderr-based number is valid.
 - **Monte-Carlo errors assume the model is right** and treat a structured
   residual as noise. For a degenerate parameter the Monte-Carlo σ is not a
   confidence interval.
