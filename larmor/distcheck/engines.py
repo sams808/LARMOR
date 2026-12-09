@@ -421,7 +421,7 @@ def processing_stage(say, ctx):
     s = _dephased()
     copy = lambda s_: dataclasses.replace(s_, y=np.array(s_.y, copy=True), x_ppm=np.array(s_.x_ppm, copy=True))  # noqa: E731
     p0, p1 = processing.autophase_angles(copy(s))
-    _check(abs(p0 + 37.0) < 3.0 and abs(p1 - 20.0) < 8.0, f"autophase_angles found ({p0:.1f}, {p1:.1f}), expected (-37, 20)")
+    _check(abs(p0 - 37.0) < 3.0 and abs(p1 - 20.0) < 8.0, f"autophase_angles found ({p0:.1f}, {p1:.1f}), expected (37, 20)")
     try:
         p0a, p1a = processing.autophase_angles(copy(s), method="acme")
         say(f"autophase: scan ({p0:.1f}, {p1:.1f}) deg, acme ({p0a:.1f}, {p1a:.1f}) deg")

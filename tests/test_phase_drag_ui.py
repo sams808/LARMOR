@@ -419,7 +419,7 @@ def test_pivot_move_while_phasing_keeps_the_spectrum_and_reexpresses_p0(
     win.view._pivot.sigPositionChangeFinished.emit(win.view._pivot)
     f_new = win.view.phase_pivot_frac()
     assert f_new != f_old
-    assert pp.p0v.value() == pytest.approx(wrap_p0(180.0 * (f_new - f_old)),
+    assert pp.p0v.value() == pytest.approx(wrap_p0(180.0 * (f_old - f_new)),
                                            abs=0.011)   # 2-decimal spin box
     assert pp.p1v.value() == 180.0
     assert np.allclose(win.exp_amp, amp0, atol=3e-4 * amp0.max())   # unchanged

@@ -42,11 +42,12 @@ def compensate_p0(p0: float, p1: float, old_frac: float,
     """The zero order that leaves the spectrum unchanged when the p1 pivot
     moves from ``old_frac`` to ``new_frac`` (0..1 fractions along the axis).
 
-    ``processing.op_phase`` applies ``p0 + p1 * (idx - pivot_frac)``, so
-    ``op_phase(y, p0, p1, old) == op_phase(y, p0 + p1*(new - old), p1, new)``
+    ``processing.op_phase`` applies theta = ``p0 + p1 * (pivot_frac - idx)``
+    (TopSpin's sense, LARMOR 0.17), so
+    ``op_phase(y, p0, p1, old) == op_phase(y, p0 + p1*(old - new), p1, new)``
     exactly; the result is wrapped like every other p0.
     """
-    return wrap_p0(float(p0) + float(p1) * (float(new_frac) - float(old_frac)))
+    return wrap_p0(float(p0) + float(p1) * (float(old_frac) - float(new_frac)))
 
 
 @dataclass

@@ -41,7 +41,7 @@ from larmor import recipe as _recipe
 #: bundle schema version written by :func:`build_bundle`. v1: 1D workspaces
 #: only, no ``kind`` on the entries. v2: every entry carries a ``kind`` and
 #: 2D maps, figures and batch-fit sessions are included.
-PROJECT_BUNDLE_VERSION = 2
+PROJECT_BUNDLE_VERSION = 3
 
 #: entry kinds that are documents (they own the central view when active)
 DOC_KINDS = ("1d", "2d")
@@ -61,8 +61,46 @@ def _v1_to_v2(d: dict) -> dict:
     return d
 
 
+def _migrate_embedded_recipes(obj):
+    """Every recipe dict inside a bundle (1D / 2D workspaces, batch
+    sessions...) brought to the current recipe schema: the desktop keeps a
+    restored workspace's recipe as a dict, so the recipe loader's own
+    migration would never see it."""
+    if isinstance(obj, list):
+        return [_migrate_embedded_recipes(o) for o in obj]
+    if not isinstance(obj, dict):
+        return obj
+    out = {k: _migrate_embedded_recipes(v) for k, v in obj.items()}
+    v = out.get("larmor_recipe_version")
+    if (isinstance(v, int) and not isinstance(v, bool)
+            and v < _recipe.RECIPE_VERSION):
+        out, _ = _recipe.run_migrations(out, v, _recipe._MIGRATIONS,
+                                        _recipe.RECIPE_VERSION)
+        out["larmor_recipe_version"] = _recipe.RECIPE_VERSION
+    return out
+
+
+def _v2_to_v3(d: dict) -> dict:
+    """v3 (LARMOR 0.17): phases in TopSpin's PHC0/PHC1 sense. A 2D view's
+    recorded ``phase`` ops keep p1 and change the sign of p0 (twod.Data2D.
+    phased); embedded recipes go through the recipe migration."""
+    d = _migrate_embedded_recipes(dict(d))
+    for ws in d.get("workspaces") or []:
+        if not isinstance(ws, dict) or ws.get("kind") != "2d":
+            continue
+        view = ws.get("view")
+        if isinstance(view, dict) and isinstance(view.get("ops"), list):
+            ops = []
+            for op in view["ops"]:
+                if isinstance(op, dict) and op.get("op") == "phase":
+                    op = {**op, "p0": -float(op.get("p0", 0.0) or 0.0)}
+                ops.append(op)
+            ws["view"] = {**view, "ops": ops}
+    return d
+
+
 #: {from_version: transform(dict) -> dict}, walked by recipe.run_migrations
-_MIGRATIONS: dict[int, Callable[[dict], dict]] = {1: _v1_to_v2}
+_MIGRATIONS: dict[int, Callable[[dict], dict]] = {1: _v1_to_v2, 2: _v2_to_v3}
 
 
 def migrate_bundle(d: dict) -> tuple[dict, list[str]]:
@@ -79,7 +117,12 @@ def migrate_bundle(d: dict) -> tuple[dict, list[str]]:
     if v < PROJECT_BUNDLE_VERSION:
         d, notes = _recipe.run_migrations(d, v, _MIGRATIONS,
                                           PROJECT_BUNDLE_VERSION, "project")
-        d["larmor_project_version"] = v + len(notes)
+        # the hops walked (a hop that changed nothing leaves no note, so the
+        # notes do not count them); the chain stops at the first missing hop
+        reached = v
+        while reached < PROJECT_BUNDLE_VERSION and reached in _MIGRATIONS:
+            reached += 1
+        d["larmor_project_version"] = reached
     elif v > PROJECT_BUNDLE_VERSION:
         notes.append(
             f"this project was saved by a newer LARMOR (bundle v{v}, this "

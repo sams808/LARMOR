@@ -138,9 +138,9 @@ more than a quarter — a frequency-swept refocusing pulse can imprint such a
 phase. On this train the linear phase suffices:
 
 ```
-sum echo · scale unit max · zero-fill ×16 · p0 -101.6° p1 141.5° · carrier -0.04 ppm
+sum echo · scale max · zero-fill ×16 · p0 -101.0° p1 -147.7° · carrier -0.04 ppm
 ```
-<!-- measured v0.12.1, 2026-09-22: qcpmg.autophase_best on the summed echo; the residual negative area is 0.45 % of full scale with p0/p1, so p2 stays 0 -->
+<!-- measured 0.17 dev (ci-0.17-dev), 2026-12-09: the dialog on 30/fid, Use matched LB (1,125.9 Hz), Autophase (qcpmg.autophase_best), stage-5 readout; the residual negative area is 0.45 % of full scale (autophase_best's neg_frac) with p0/p1, so p2 stays 0. p1 changed sign with the 0.17 phase convention (same spectrum: HEAD before it gave p1 +147.7) -->
 
 Tick `spikelets` to overlay the spikelet spectrum (the comb TopSpin
 produced): its envelope must trace the sum-echo lineshape. `magnitude (mc)`

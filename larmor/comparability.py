@@ -29,7 +29,7 @@ per-spectrum flag.
 TopSpin conventions pinned on real data (tests/test_comparability.py):
 ``TDeff`` counts real points while the fid is complex, so the LARMOR
 ``tdeff`` step takes ``TDeff // 2`` points; the stored phase replays as
-``phase(p0=-PHC0, p1=PHC1, pivot_frac=1.0)`` on ``op_ft``'s ascending axis.
+``phase(p0=PHC0, p1=PHC1, pivot_frac=1.0)`` on ``op_ft``'s ascending axis.
 ``abs`` (ABSG) and ``BC_mod`` are reported but never replayed -- the batch
 dialog's *Fit baseline...* applies one identical method to every spectrum.
 
@@ -725,7 +725,7 @@ def ops_for(params: SpectrumParams, template: dict | None = None,
     if phase == "own":
         ph_mod = int(params.proc.get("PH_mod") or 0)
         if ph_mod == 1:
-            ops.append({"op": "phase", "p0": -float(params.proc.get("PHC0") or 0.0),
+            ops.append({"op": "phase", "p0": float(params.proc.get("PHC0") or 0.0),
                         "p1": float(params.proc.get("PHC1") or 0.0),
                         "pivot_frac": 1.0})
         elif ph_mod == 2:

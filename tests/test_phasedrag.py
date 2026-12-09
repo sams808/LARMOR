@@ -85,4 +85,5 @@ def test_pivot_move_compensation_is_exact_against_op_phase():
     s2 = proc.op_phase(proc.from_processed(x, y.copy(), 100.0),
                        compensate_p0(p0, p1, 0.30, 0.62), p1, pivot_frac=0.62)
     assert np.allclose(s1.y, s2.y, atol=1e-9)
-    assert compensate_p0(170, 100, 0.0, 0.5) == -140     # wrapped
+    # p0' = p0 + p1*(f_old - f_new): 170 - 100*(0.0 - 0.5) = 220 -> -140
+    assert compensate_p0(170, -100, 0.0, 0.5) == -140    # wrapped

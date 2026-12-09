@@ -16,9 +16,11 @@ def test_hypercomplex_phasing_is_exact():
     x = (f2 - 10) / 2.0
     absorption = (1 / (1 + x ** 2))[None, :] * np.ones((n1, 1))
     dispersion = (x / (1 + x ** 2))[None, :] * np.ones((n1, 1))
+    # rr + i*ri = (A + iD) * exp(-i*50deg): the error TopSpin's PHC0 = 50
+    # undoes, as rr' = Re((rr + i*ri) * exp(+i*PHC0)) (p0 = PHC0 since 0.17)
     th = np.deg2rad(50.0)
-    rr = absorption * np.cos(th) - dispersion * np.sin(th)
-    ri = absorption * np.sin(th) + dispersion * np.cos(th)
+    rr = absorption * np.cos(th) + dispersion * np.sin(th)
+    ri = -absorption * np.sin(th) + dispersion * np.cos(th)
     d = twod.Data2D(f2_ppm=f2, f1_ppm=f1, z=rr, ri=ri,
                     ir=np.zeros_like(rr), ii=np.zeros_like(rr))
     assert d.has_hyper

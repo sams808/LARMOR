@@ -156,7 +156,8 @@ need the raw `fid`; frequency-domain steps run on the processed spectrum.
   `lp` (`n_predict`, `n_coeff`, `mode`, `n_replace`), `swap_echo` (`point`),
   `echo_apodize` (`lb_hz`).
 - Transform: `ft` (`offset_ppm`), `ift`.
-- Phase: `phase` (`p0`, `p1` in degrees, `pivot_frac`), `autophase`
+- Phase: `phase` (`p0`, `p1` in degrees = TopSpin's PHC0 / PHC1 when
+  `pivot_frac` is 1.0, the high-frequency end; recipe schema 2), `autophase`
   (`method`), `magnitude`, `hilbert`, `real`, `imag`, `conj`.
 - Baseline: `baseline` (`order`, automatic polynomial; `order` 0 is a
   constant), `flat_baseline` (`edge_frac`), `subtract_avg` (`hi_ppm`,

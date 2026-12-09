@@ -44,7 +44,7 @@ def test_site_family_round_trips_empty_is_omitted_and_unknown_site_keys_are_note
     d = tagged.to_dict()
     assert d["sites"][0]["family"] == "BO4"
     assert "family" not in d["sites"][1]                  # empty -> omitted
-    assert d["larmor_recipe_version"] == RECIPE_VERSION == 1
+    assert d["larmor_recipe_version"] == RECIPE_VERSION == 2
     back = Recipe.from_dict(d)
     assert [s.family for s in back.sites] == ["BO4", ""]
     assert back.notes == []

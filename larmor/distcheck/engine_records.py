@@ -378,10 +378,10 @@ def _racq_comparability(say, E, T, out):
            and summ.startswith("✓ 2 spectra") and f"D1 {t['d'][1]:g} s" in summ and f"NS {t['ns']}" in summ,
            f"compare(3616, 3616): level {same.level}, flagged {[r.key for r in same.flagged()]}: {summ}")
     # TopSpin's procs as LARMOR ops: TDeff counts real points (complex fid -> TDeff // 2), the stored
-    # phase replays as phase(-PHC0, PHC1) pivoted at 1.0, the carrier sits at (SFO1 - SF) / SF
+    # phase replays as phase(PHC0, PHC1) pivoted at 1.0 (TopSpin's sense since 0.17), the carrier sits at (SFO1 - SF) / SF
     ops = {o["op"]: o for o in C.ops_for(pb)}
     want_ops = {"em": {"op": "em", "lb_hz": t["lb"]}, "zf": {"op": "zf", "si": t["si"]},
-                "phase": {"op": "phase", "p0": -t["phc0"], "p1": t["phc1"], "pivot_frac": 1.0}}
+                "phase": {"op": "phase", "p0": t["phc0"], "p1": t["phc1"], "pivot_frac": 1.0}}
     if 0 < t["tdeff"] < t["td"]:
         want_ops["tdeff"] = {"op": "tdeff", "points": t["tdeff"] // 2}
     carrier = (t["sfo1"] - t["sf"]) / t["sf"] * 1e6
@@ -1090,13 +1090,23 @@ def _rtab_recipes(say, out: Path, fits, ex):
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
         d = json.loads(json.dumps(rec.to_dict()))
         changed = sorted(k for k in raw if k not in d or d[k] != raw[k])
+        # a file at an older schema comes back at the current one (its
+        # migration hops changed nothing else, or 'changed' lists the rest)
+        if (isinstance(raw.get("larmor_recipe_version"), int)
+                and raw["larmor_recipe_version"] < R.RECIPE_VERSION
+                and d.get("larmor_recipe_version") == R.RECIPE_VERSION):
+            changed = [k for k in changed if k != "larmor_recipe_version"]
         added = sorted(k for k in d if k not in raw)
         # an older file lacks the fields added since: they come back at their defaults
         _check(not changed and all(d[k] == blank[k] for k in added),
                f"{name}: load -> to_dict changed {changed}, added non-default {[k for k in added if d[k] != blank[k]]}")
         added_all += added
         _check(rec.sites and all(s.model in models.REGISTRY for s in rec.sites) and rec.nucleus
-               and rec.larmor_frequency_MHz > 0 and raw.get("larmor_recipe_version") == R.RECIPE_VERSION,
+               # a shipped file may predate the current schema (it loads through
+               # the migration, checked lossless above); never a newer one
+               and rec.larmor_frequency_MHz > 0
+               and isinstance(raw.get("larmor_recipe_version"), int)
+               and raw["larmor_recipe_version"] <= R.RECIPE_VERSION,
                f"{name}: {len(rec.sites)} sites {[s.model for s in rec.sites]}, nucleus {rec.nucleus!r}, "
                f"version {raw.get('larmor_recipe_version')}")
         if ex is not None:
@@ -1111,7 +1121,8 @@ def _rtab_recipes(say, out: Path, fits, ex):
     rec0 = fits[0][1]
     # the migration hook: an old-version dict passes through _MIGRATIONS hop by
     # hop, each noted -- driven exactly as tests/test_recipe_diff does, with a
-    # temporary v0 hop (the shipped table is empty while the schema is v1)
+    # temporary v0 hop in front of the shipped v1 -> v2 one (which leaves a
+    # recipe without a phase step unchanged, so it adds no note)
     old = rec0.to_dict()
     old["larmor_recipe_version"] = 0
     old["sample"] = "v0 file"

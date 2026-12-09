@@ -55,25 +55,16 @@ def keep_fit_prompt(existing_nucleus, incoming_nucleus) -> tuple[str, bool]:
 
 
 def _imag_for(path: str, recipe: dict, npts: int):
-    """TopSpin's imaginary channel for the spectrum just loaded: the 1i next
-    to a Bruker 1r, or the 1i of the 1r a reopened recipe points at. None
-    when there is none or its length does not match the real part (a chain
-    with ``extract`` / ``zf`` changes the length -- the base is then rebuilt
-    from the raw source anyway). Never raises."""
-    from larmor.io import bruker
+    """The imaginary part of the spectrum just loaded, in LARMOR's phase
+    convention (minus TopSpin's 1i): :func:`larmor.loader.imag_part`, the
+    same channel the recipe replay uses. None when there is none or its
+    length does not match the real part. Never raises."""
+    from larmor.loader import imag_part
 
-    candidates = [path]
-    src = (recipe or {}).get("source_path")
-    if src and (recipe or {}).get("source_kind") == "bruker":
-        candidates.append(str(src))
-    for cand in candidates:
-        try:
-            imag = bruker.read_imag(cand)
-        except Exception:                                 # noqa: BLE001
-            imag = None
-        if imag is not None:
-            return imag if imag.size == npts else None
-    return None
+    rec = dict(recipe or {})
+    if rec.get("source_path") and rec.get("source_kind") != "bruker":
+        rec.pop("source_path")
+    return imag_part(path, rec, npts)
 
 
 def _nmrdata_to_data2d(data):

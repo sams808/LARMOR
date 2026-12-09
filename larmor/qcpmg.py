@@ -1440,8 +1440,12 @@ def phase_spectrum(spec: np.ndarray, p0_deg: float = 0.0, p1_deg: float = 0.0,
     and no amount of p0/p1 removes it: on a real WCPMG 81Br dataset the
     residual negative dips fall from -47 % to about -4 % once p2 is allowed.
     """
+    # the convention of larmor.processing.op_phase (TopSpin's PHC0/PHC1 at
+    # pivot 1.0): theta = p0 + p1 (pivot - idx) [+ p2 (2 (pivot - idx))^2].
+    # Before 0.17 the p1 ramp ran the other way here (idx - pivot), opposite
+    # to the main panel: a p1 typed in one meant -p1 in the other.
     n = np.asarray(spec).size
-    ramp = np.arange(n) / max(n - 1, 1) - float(pivot_frac)
+    ramp = float(pivot_frac) - np.arange(n) / max(n - 1, 1)
     phi = (np.deg2rad(p0_deg) + np.deg2rad(p1_deg) * ramp
            + np.deg2rad(p2_deg) * (2.0 * ramp) ** 2)
     return spec * np.exp(-1j * phi)
@@ -1473,7 +1477,8 @@ def autophase(spec: np.ndarray, order: int = 1):
 
     spec = np.asarray(spec)
     n = spec.size
-    ramp = np.arange(n) / max(n - 1, 1) - 0.5          # pivot at the centre
+    ramp = 0.5 - np.arange(n) / max(n - 1, 1)          # pivot at the centre
+    #                                         (phase_spectrum's convention)
     norm = np.abs(spec).sum() or 1.0
 
     quad = (2.0 * ramp) ** 2

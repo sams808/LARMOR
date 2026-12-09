@@ -123,10 +123,12 @@ def test_bruker_1r_phases_with_its_own_1i(win, qapp):
     assert win._exp_imag is not None and win._exp_imag.shape == win.exp_amp.shape
     real0, imag0 = win.exp_amp.copy(), win._exp_imag.copy()
 
-    # a 90 degree zero-order rotation: the real channel becomes -imag
+    # a 90 degree zero-order rotation (TopSpin PHC0 = 90): the real channel
+    # becomes the stored imaginary channel, which LARMOR holds as -1i
+    # (TopSpin's 1r + i*1i is the complex conjugate of LARMOR's convention)
     win.apply_processing([{"op": "phase", "p0": 90.0, "p1": 0.0}], False)
     qapp.processEvents()
-    assert np.allclose(win.exp_amp, -imag0, atol=1e-6 * np.abs(real0).max())
+    assert np.allclose(win.exp_amp, imag0, atol=1e-6 * np.abs(real0).max())
     assert not win.proc_panel.chkHilbert.isChecked()    # the true 1i, no stand-in
     assert win.recipe["processing"] == [{"op": "phase", "p0": 90.0, "p1": 0.0,
                                          "pivot_frac": win.view.phase_pivot_frac()}]

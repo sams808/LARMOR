@@ -164,7 +164,9 @@ class Data2D:
             return self
         piv = _pivot_index(coords, pivot_ppm)
         ramp = (np.arange(n) - piv) / max(n - 1, 1)
-        phase = np.deg2rad(p0_deg + p1_deg * ramp)
+        # op_phase's convention (TopSpin's PHC0 sense) on TopSpin's quadrants,
+        # which hold the conjugate: phi = -theta (see phase_1d)
+        phase = np.deg2rad(-p0_deg + p1_deg * ramp)
         shape = [1, 1]; shape[ax] = n
         if self.has_hyper:
             # exact hypercomplex rotation of all four quadrants
@@ -200,7 +202,7 @@ class Data2D:
         n = rr.size
         piv = _pivot_index(coords, pivot_ppm)
         ramp = (np.arange(n) - piv) / max(n - 1, 1)
-        phase = np.deg2rad(p0_deg + p1_deg * ramp)
+        phase = np.deg2rad(-p0_deg + p1_deg * ramp)
         return rr * np.cos(phase) + im * np.sin(phase)
 
 
@@ -223,7 +225,10 @@ def phase_1d(y: np.ndarray, coords: np.ndarray, p0_deg: float, p1_deg: float,
     n = y.size
     piv = _pivot_index(coords, pivot_ppm)
     ramp = (np.arange(n) - piv) / max(n - 1, 1)
-    return np.real(hilbert(y) * np.exp(-1j * np.deg2rad(p0_deg + p1_deg * ramp)))
+    # scipy's analytic signal y + iH(y) is in TopSpin's (conjugate) sense:
+    # Re[(y + iH) exp(-i phi)] with phi = -theta is op_phase's theta on
+    # y - iH (op_hilbert); before 0.17 phi was +p0 + p1*ramp
+    return np.real(hilbert(y) * np.exp(-1j * np.deg2rad(-p0_deg + p1_deg * ramp)))
 
 
 def read_bruker_2d(expno: str | Path, procno: int = 1) -> Data2D:

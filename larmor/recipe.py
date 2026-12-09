@@ -13,7 +13,7 @@ import json
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
-RECIPE_VERSION = 1
+RECIPE_VERSION = 2
 
 #: schema migrations: {from_version: transform(dict) -> dict}. A recipe at
 #: version v is passed through _MIGRATIONS[v], then _MIGRATIONS[v+1], ...
@@ -23,23 +23,82 @@ RECIPE_VERSION = 1
 #: written and then discarded on load. The project bundle's table
 #: (larmor.project._MIGRATIONS, v1 -> v2) runs through the same
 #: run_migrations loop, so both formats share one tested migration path.
-_MIGRATIONS: dict = {}
+def migrate_phase_ops_v1(ops: list | None, from_raw: bool = False) -> list:
+    """Recorded 1D phase steps of a v1 recipe rewritten in the v2 (TopSpin-
+    identical) convention of processing.op_phase, so the chain replays the
+    spectrum it replayed before.
+
+    v1 applied exp(+i(p0 + p1 (idx - f))) to whatever complex spectrum the
+    chain held. That spectrum was in LARMOR's convention (numpy's FFT) when
+    it came from the fid or from a ``hilbert`` step, and in TopSpin's
+    conjugate convention when it was a processed 1r with its 1i (an ``ft``
+    after ``ift`` keeps the convention it started from). v2 applies
+    exp(-i(p0 + p1 (f - idx))) to LARMOR's convention, and a 1r now carries
+    -1i (loader.imag_part). Equal spectra need, at each step:
+    LARMOR convention: p0 -> -p0, p1 unchanged; TopSpin's (1r + 1i, or a
+    real-only source, where only cos(theta) survives): p0 unchanged,
+    p1 -> -p1."""
+    if not ops:
+        return list(ops or [])
+    if not from_raw:
+        try:
+            from larmor.processing import chain_start_domain
+            from_raw = chain_start_domain(ops) == "time"
+        except Exception:                                 # noqa: BLE001
+            from_raw = False
+    larmor_conv = bool(from_raw)
+    out = []
+    for step in ops:
+        step = dict(step) if isinstance(step, dict) else step
+        name = step.get("op") if isinstance(step, dict) else None
+        if name == "hilbert":
+            larmor_conv = True
+        elif name == "phase":
+            if larmor_conv:
+                step["p0"] = -float(step.get("p0", 0.0) or 0.0)
+            else:
+                step["p1"] = -float(step.get("p1", 0.0) or 0.0)
+        out.append(step)
+    return out
+
+
+def _v1_to_v2(d: dict) -> dict:
+    """Schema v2 (LARMOR 0.17): phase steps in TopSpin's PHC0/PHC1 sense
+    (processing.op_phase, convention note); see migrate_phase_ops_v1."""
+    d = dict(d)
+    if isinstance(d.get("processing"), list):
+        d["processing"] = migrate_phase_ops_v1(
+            d["processing"], bool(d.get("processing_from_raw")))
+    # the QCPMG dialog's phase record (provenance, never replayed): v1 applied
+    # exp(-i(p0 + p1 (idx - f) + ...)), v2 exp(-i(p0 + p1 (f - idx) + ...)),
+    # so the same spectrum is p1 -> -p1 with p0 and p2 unchanged
+    prov = d.get("provenance")
+    if isinstance(prov, dict) and isinstance(prov.get("qcpmg_p1_deg"), (int, float)):
+        d["provenance"] = {**prov, "qcpmg_p1_deg": -float(prov["qcpmg_p1_deg"])}
+    return d
+
+
+_MIGRATIONS: dict = {1: _v1_to_v2}
 
 
 def run_migrations(d: dict, version: int, migrations: dict, target: int,
                    label: str = "recipe") -> tuple[dict, list[str]]:
     """Walk ``d`` from schema ``version`` towards ``target`` through
     ``migrations`` ({from_version: transform}), one hop at a time, noting each
-    hop. Stops at the first missing hop (nothing to do for it) exactly as the
-    recipe loader always has. Returns ``(migrated dict, notes)``."""
+    hop that changed something (a v1 recipe without a phase step passes the
+    v1 -> v2 hop as it was, and a note would only be noise). Stops at the
+    first missing hop (nothing to do for it) exactly as the recipe loader
+    always has. Returns ``(migrated dict, notes)``."""
     notes: list[str] = []
     v = version
     while v < target:
         step = migrations.get(v)
         if step is None:
             break                        # nothing to do for this hop
+        before = d
         d = step(d)
-        notes.append(f"{label} migrated from schema v{v} to v{v + 1}")
+        if d != before:
+            notes.append(f"{label} migrated from schema v{v} to v{v + 1}")
         v += 1
     return d, notes
 

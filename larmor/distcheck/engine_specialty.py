@@ -887,8 +887,9 @@ def _sstr_twod(say, ctx) -> None:
         absn = np.tile(1.0 / (1.0 + xl ** 2), (f1.size, 1))
         disp = np.tile(xl / (1.0 + xl ** 2), (f1.size, 1))
         th = np.deg2rad(50.0)
-        d = twod.Data2D(f2_ppm=f2, f1_ppm=f1, z=absn * np.cos(th) - disp * np.sin(th),
-                        ri=absn * np.sin(th) + disp * np.cos(th), ir=np.zeros_like(absn), ii=np.zeros_like(absn))
+        # rr + i*ri = (A + iD) exp(-i 50 deg): the error TopSpin's PHC0 = 50 undoes
+        d = twod.Data2D(f2_ppm=f2, f1_ppm=f1, z=absn * np.cos(th) + disp * np.sin(th),
+                        ri=-absn * np.sin(th) + disp * np.cos(th), ir=np.zeros_like(absn), ii=np.zeros_like(absn))
         done = twod.replay_ops(d, [{"op": "phase", "axis": "f2", "p0": 50.0, "p1": 0.0, "pivot": 10.0},
                                    {"op": "shift", "d2": 1.5, "d1": -2.0}])
         dot = np.zeros((f1.size, f2.size))

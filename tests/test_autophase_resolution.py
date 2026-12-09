@@ -52,7 +52,8 @@ def test_autophase_angles_reproduce_op_autophase_and_find_the_rotation():
     assert np.allclose(a.y, b.y, atol=1e-9 * np.abs(b.y).max())
     # and it undoes the rotation the line was given (p0 wrapped to +-180)
     assert -180.0 < p0 <= 180.0
-    assert p0 == pytest.approx(-37.0, abs=3.0)
+    # phase multiplies by exp(-i*theta) (TopSpin sign, 0.17): +37 undoes +37
+    assert p0 == pytest.approx(37.0, abs=3.0)
     assert p1 == pytest.approx(20.0, abs=8.0)
     # the result is upright: hardly any negative area
     yr = b.y.real

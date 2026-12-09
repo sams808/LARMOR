@@ -180,7 +180,8 @@ def ft2d(ser: np.ndarray, sw2_Hz: float, sw1_Hz: float,
 def _phase_axis(z: np.ndarray, p0: float, p1: float, axis: int) -> np.ndarray:
     n = z.shape[axis]
     idx = np.arange(n) / max(n - 1, 1)
-    ph = np.exp(1j * np.deg2rad(p0 + p1 * (idx - 0.5)))
+    # larmor.processing.op_phase's convention (TopSpin's sense), centre pivot
+    ph = np.exp(-1j * np.deg2rad(p0 + p1 * (0.5 - idx)))
     shape = [1, 1]
     shape[axis] = n
     return z * ph.reshape(shape)

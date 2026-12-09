@@ -301,7 +301,7 @@ def _dumps(recipe) -> str:
 
 
 # ------------------------------------------------------------- schema (Qt-free)
-def test_project_bundle_v1_migrates_to_v2_with_defaults():
+def test_project_bundle_v1_migrates_to_current_with_defaults():
     from larmor import project
 
     d = {"larmor_project_version": 1, "active": 0,
@@ -309,21 +309,23 @@ def test_project_bundle_v1_migrates_to_v2_with_defaults():
                          "exp_ppm": [1, 2], "exp_amp": [0, 1]}]}
     out, notes = project.migrate_bundle(d)
     assert out["workspaces"][0]["kind"] == "1d"
-    assert out["larmor_project_version"] == 2
-    assert any("project migrated from schema v1 to v2" in n for n in notes)
+    # v3 (0.17): the phase sign follows TopSpin, a second hop
+    assert out["larmor_project_version"] == 3 == project.PROJECT_BUNDLE_VERSION
+    # a hop that changes nothing (no 2D view phase, no embedded recipe) is silent
+    assert notes == ["project migrated from schema v1 to v2"]
     assert "kind" not in d["workspaces"][0]          # the caller's dict is untouched
 
-    v2 = {"larmor_project_version": 2, "active": None,
+    v3 = {"larmor_project_version": 3, "active": None,
           "workspaces": [{"kind": "figure", "title": "f", "spec": {"kind": "1d"}}]}
-    ref = copy.deepcopy(v2)
-    out2, notes2 = project.migrate_bundle(v2)
+    ref = copy.deepcopy(v3)
+    out2, notes2 = project.migrate_bundle(v3)
     assert notes2 == [] and out2 == ref
 
-    out3, notes3 = project.migrate_bundle({"larmor_project_version": 3, "workspaces": []})
+    out3, notes3 = project.migrate_bundle({"larmor_project_version": 4, "workspaces": []})
     assert len(notes3) == 1 and "newer LARMOR" in notes3[0] and out3["workspaces"] == []
 
     out4, _ = project.migrate_bundle({"workspaces": [{"title": "x"}]})   # no version: v1
-    assert out4["workspaces"][0]["kind"] == "1d" and out4["larmor_project_version"] == 2
+    assert out4["workspaces"][0]["kind"] == "1d" and out4["larmor_project_version"] == 3
 
 
 def test_project_migration_chain_runs_every_hop_through_run_migrations(monkeypatch):
@@ -446,7 +448,7 @@ def test_build_bundle_remaps_active_and_counts_drops(tmp_path):
         {"label": "k", "color": "#000", "visible": False, "source": "f.csv",
          "scale": 1.0, "shift": 0.0, "yoff": 0.0}]
     assert bundle["workspaces"][1]["spec"]["figsize"] == [3, 2]
-    assert bundle["larmor_project_version"] == 2
+    assert bundle["larmor_project_version"] == 3
     assert project.summary(bundle) == "1 spectrum, 1 figure"
     json.dumps(bundle)
     bundle2, _ = project.build_bundle([ws_2d_gone, ws_1d], 0, tmp_path)
@@ -601,9 +603,9 @@ def test_contour_view_records_ops_and_persisted_view_replays(qapp):
 
 # ------------------------------------------------------------- bundle open / save
 def test_open_project_reads_a_v1_file_unchanged(win, monkeypatch, tmp_path):
-    """A bundle written by the previous release (no 'kind') still opens:
-    every entry is a 1D workspace, the migration is the only note, and no
-    Replace / Add / Cancel prompt fires for an empty session."""
+    """A bundle written by an older release (no 'kind') still opens:
+    every entry is a 1D workspace, the migration is the only note (the v2 ->
+    v3 phase hop changes nothing here), and no Replace / Add / Cancel prompt fires for an empty session."""
     w = win
     path = _v1_file(tmp_path / "old.larproj.json", [("glassA", 15.0), ("glassB", 20.0)])
     w._confirm_open_mode = lambda: pytest.fail("no prompt for an empty session")
@@ -613,7 +615,7 @@ def test_open_project_reads_a_v1_file_unchanged(win, monkeypatch, tmp_path):
     msg = w.statusBar().currentMessage()
     assert "project opened" in msg and "2 spectra" in msg
     assert len(w._note_calls) == 1 and len(w._note_calls[0]) == 1
-    assert "migrated from schema v1 to v2" in w._note_calls[0][0]
+    assert "migrated from schema v1 to v2" in w._note_calls[0][0]   # v2 -> v3: no change
     assert w.active_ws == 0 and w.central_stack.currentWidget() is w.view
 
 

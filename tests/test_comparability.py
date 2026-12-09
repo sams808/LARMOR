@@ -369,7 +369,8 @@ def test_ops_for_maps_topspin_codes_and_template(tmp_path):
     assert ops[2] == {"op": "zf", "si": 32768}
     off = qcpmg.carrier_ppm({"larmor_MHz": 192.430693, "sf_MHz": 192.431528})[0]
     assert ops[3]["offset_ppm"] == pytest.approx(off) and off == pytest.approx(-4.34, abs=0.01)
-    assert ops[4] == {"op": "phase", "p0": 160.0, "p1": pytest.approx(29.9),
+    # p0 = PHC0 (-160 here) since 0.17: LARMOR's p0/p1 are TopSpin's
+    assert ops[4] == {"op": "phase", "p0": -160.0, "p1": pytest.approx(29.9),
                       "pivot_frac": 1.0}
     assert proc.chain_start_domain(ops) == "time"
     assert all(o["op"] in proc.OPS for o in ops)
@@ -403,8 +404,8 @@ def test_ops_for_maps_topspin_codes_and_template(tmp_path):
          "fcor": 1.0}
     ops_t = C.ops_for(p, t)
     assert [o["op"] for o in ops_t] == ["tdeff", "zf", "ft", "phase"]
-    assert ops_t[-1]["p0"] == 160.0 and ops_t[2]["offset_ppm"] == pytest.approx(off)
-    assert C.ops_for(gm, t)[-1]["p0"] == 160.0        # its own PHC0, not p's
+    assert ops_t[-1]["p0"] == -160.0 and ops_t[2]["offset_ppm"] == pytest.approx(off)
+    assert C.ops_for(gm, t)[-1]["p0"] == -160.0       # its own PHC0, not p's
     assert C.template_from(p) == {"wdw": 1, "lb_hz": 100.0, "gb": 0.0, "ssb": 0.0,
                                   "tdeff": 1024, "si": 32768, "fcor": 1.0}
     same = C.compare([C.read_params(_fake_expno(tmp_path, f"I{k}")) for k in range(3)])
@@ -503,8 +504,9 @@ def test_law_ca_11b_series_real_data():
 def test_reprocess_2702_from_fid_matches_the_1r():
     """The two conventions the whole reprocess path rests on, pinned on the
     27Al 2702 fid/1r pair: TopSpin's stored phase replays as
-    phase(p0=-PHC0, p1=+PHC1, pivot 1.0) -- r = +0.9994 against the 1r (the
-    opposite sign gives r = -0.83) -- and TDeff counts real points, so the
+    phase(p0=PHC0, p1=PHC1, pivot 1.0) -- LARMOR's p0/p1 are TopSpin's
+    since 0.17 -- r = +0.9994 against the 1r (both signs flipped gives
+    r = -0.83) -- and TDeff counts real points, so the
     tdeff step takes TDeff // 2 complex points: unhalved, the peak lands
     0.9 ppm off the 1r's instead of 0.4 ppm (the FWHM alone does not
     discriminate: 31.3 ppm either way, 1r 31.5 ppm)."""
@@ -514,7 +516,7 @@ def test_reprocess_2702_from_fid_matches_the_1r():
     assert p.has_fid and p.proc["TDeff"] == 512 and p.proc["PHC0"] == pytest.approx(269.3149)
     ops = C.ops_for(p)
     assert ops[0] == {"op": "tdeff", "points": 256}
-    assert ops[-1] == {"op": "phase", "p0": pytest.approx(-269.3149),
+    assert ops[-1] == {"op": "phase", "p0": pytest.approx(269.3149),
                        "p1": pytest.approx(36.40312), "pivot_frac": 1.0}
     ref = bruker.read(BRUKER_1R)
     x1, y1 = np.asarray(ref.axes[0].values), np.asarray(ref.data, float)

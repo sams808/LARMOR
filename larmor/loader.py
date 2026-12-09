@@ -18,10 +18,49 @@ import numpy as np
 from larmor.recipe import Recipe
 
 
+def imag_part(path: str | None, recipe: dict | None, npts: int):
+    """The imaginary part, in LARMOR's convention, of the processed Bruker
+    1r just loaded from ``path`` (or of the 1r a recipe points at): MINUS
+    TopSpin's 1i. TopSpin stores the conjugate of numpy's FFT of the fid --
+    its pk rotates (R + iI) by exp(+i a) where LARMOR's op_phase on the fid
+    rotates by exp(-i a) (processing.op_phase, convention note) -- so
+    1r - i * 1i is the spectrum op_ft would give, and one phase step means
+    the same rotation on both. None when there is no 1i or its length does
+    not match ``npts`` (a chain with extract / zf rebuilds from the raw
+    source anyway). Never raises."""
+    from larmor.io import bruker
+
+    rec = recipe or {}
+    candidates = [path] if path else []
+    src = rec.get("source_path")
+    if src and rec.get("source_kind", "bruker") == "bruker":
+        try:
+            procno = int((rec.get("acquisition") or {}).get("procno") or 1)
+        except (TypeError, ValueError):
+            procno = 1
+        if procno != 1:
+            candidates.append(str(Path(src) / "pdata" / str(procno)))
+        candidates.append(str(src))
+    for cand in candidates:
+        try:
+            imag = bruker.read_imag(cand)
+        except Exception:                                 # noqa: BLE001
+            imag = None
+        if imag is not None:
+            return -imag if imag.size == npts else None
+    return None
+
+
 def apply_processing(recipe: Recipe, ppm: np.ndarray, amp: np.ndarray,
                      source_path: str | None = None,
                      ) -> tuple[np.ndarray, np.ndarray, list[str]]:
-    """Replay recipe.processing. Returns (ppm, amp, notes)."""
+    """Replay recipe.processing. Returns (ppm, amp, notes).
+
+    A chain replayed from a processed Bruker 1r gets the 1r's imaginary
+    channel (:func:`imag_part`), as the phase controls had it. Before 0.17
+    the replay dropped it, so a recorded phase step came back as
+    1r x cos(theta): 10-12 % off what the panel showed on
+    examples/pCABS2-4/3616 (paper/measurements/ssnake_compare, bug 5)."""
     ops = list(recipe.processing or [])
     if not ops:
         return ppm, amp, []
@@ -40,6 +79,13 @@ def apply_processing(recipe: Recipe, ppm: np.ndarray, amp: np.ndarray,
                 f"source is not a Bruker EXPNO: {source_path}")
         s = proc.from_bruker_fid(source_path)
     else:
+        amp = np.asarray(amp)
+        imag = None
+        if not np.iscomplexobj(amp) and amp.size:
+            imag = imag_part(source_path, recipe.to_dict(), amp.size)
+        if imag is not None:
+            amp = amp + 1j * imag
+            notes.append("phase steps replayed on the 1r with its 1i")
         s = proc.from_processed(ppm, amp, recipe.larmor_frequency_MHz or 0.0)
     s = proc.apply(s, ops)
     if s.domain != "freq":

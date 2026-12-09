@@ -83,7 +83,7 @@ def test_recipe_roundtrip_keeps_acquisition_and_software_without_version_bump(tm
     p = tmp_path / "a.recipe.json"
     r.save(p)
     d = json.loads(p.read_text(encoding="utf-8"))
-    assert d["larmor_recipe_version"] == 1 == RECIPE_VERSION
+    assert d["larmor_recipe_version"] == 2 == RECIPE_VERSION   # v2: phase sign
     back = Recipe.load(p)
     assert back.acquisition == {"ns": 14, "d1_s": 300.0} and back.software == {"larmor": "0.13.0"}
     old = {k: v for k, v in d.items() if k not in ("acquisition", "software")}

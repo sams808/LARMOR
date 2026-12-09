@@ -220,15 +220,37 @@ def op_ft(s: Spectrum1D, offset_ppm: float = 0.0) -> Spectrum1D:
     return s
 
 
+#: PHASE CONVENTION (LARMOR >= 0.17, "TopSpin-identical"). A phase step
+#: with angles p0, p1 (degrees) and pivot f (fraction of the axis, points in
+#: ascending-ppm order, idx = i / (n - 1)) multiplies the complex spectrum by
+#: exp(-i * theta), theta = p0 + p1 * (f - idx). LARMOR's complex spectrum is
+#: numpy's FFT of the fid (op_ft), a Hilbert reconstruction (op_hilbert), or
+#: TopSpin's 1r - i * 1i (TopSpin stores the conjugate: see
+#: loader.imag_part). With f = 1.0 (the high-frequency end) p0 and p1 are
+#: TopSpin's PHC0 and PHC1: TopSpin's pk computes (R + iI) exp(+i a),
+#: a = PHC0 + (i - 1) PHC1 / SI from the first stored point (the high-
+#: frequency end), on its conjugate data (TopSpin 4.5 Commands and
+#: Parameters, pk; measured on 8 datasets in paper/measurements/
+#: ssnake_compare, r >= 0.936 on 7, 1.000 on examples/pCABS2-4/3616).
+#: Before 0.17 the step was exp(+i (p0 + p1 (idx - f))): p0 = -PHC0 on fid-
+#: derived and Hilbert spectra, +PHC0 on 1r + 1i, and the QCPMG dialog used a
+#: third combination. recipe._v1_to_v2 converts recorded steps.
+
+
+def phase_angles_rad(n: int, p0: float, p1: float, pivot_frac: float) -> np.ndarray:
+    """theta (radians) of every point of an ``n``-point spectrum for a phase
+    step (p0, p1, pivot_frac): theta = p0 + p1 (pivot_frac - idx)."""
+    idx = np.arange(n) / max(n - 1, 1)
+    return np.deg2rad(float(p0) + float(p1) * (float(pivot_frac) - idx))
+
+
 def op_phase(s: Spectrum1D, p0: float = 0.0, p1: float = 0.0,
              pivot_frac: float = 0.5) -> Spectrum1D:
-    """Zero- and first-order phase (degrees); p1 pivots at pivot_frac."""
+    """Zero- and first-order phase (degrees, TopSpin's PHC0/PHC1 sense; see
+    the convention above); p1 pivots at pivot_frac (1.0 = TopSpin's)."""
     if s.domain != "freq":
         raise ValueError("phase correction needs frequency-domain data")
-    n = s.y.size
-    idx = np.arange(n) / max(n - 1, 1)
-    ph = np.deg2rad(p0 + p1 * (idx - pivot_frac))
-    s.y = s.y * np.exp(1j * ph)
+    s.y = s.y * np.exp(-1j * phase_angles_rad(s.y.size, p0, p1, pivot_frac))
     return s
 
 
@@ -262,7 +284,9 @@ def autophase_angles(s: Spectrum1D, method: str = "scan") -> tuple[float, float]
         # p0 + p1*i/n  ==  p0' + p1'*(i/(n-1) - 0.5)  with
         # p1' = p1*(n-1)/n and p0' = p0 + p1'/2
         p1c = float(p1) * (n - 1) / n if n > 1 else 0.0
-        return _wrap_deg(float(p0) + 0.5 * p1c), p1c
+        # nmrglue applies exp(+i(...)): in LARMOR's exp(-i theta) form the
+        # zero order changes sign and the first order keeps it
+        return _wrap_deg(-(float(p0) + 0.5 * p1c)), p1c
 
     scale = np.abs(y).max() or 1.0
 
@@ -279,7 +303,8 @@ def autophase_angles(s: Spectrum1D, method: str = "scan") -> tuple[float, float]
                    method="Nelder-Mead",
                    options={"xatol": 1e-4, "fatol": 1e-6})
     p0, p1 = res.x
-    return _wrap_deg(np.rad2deg(p0)), float(np.rad2deg(p1))
+    # scored as exp(+i(q0 + q1 (idx - 0.5))) == exp(-i(-q0 + q1 (0.5 - idx)))
+    return _wrap_deg(-np.rad2deg(p0)), float(np.rad2deg(p1))
 
 
 def op_autophase(s: Spectrum1D, method: str = "scan") -> Spectrum1D:
@@ -321,9 +346,9 @@ def resolve_autophase(s: Spectrum1D, ops: list, pivot_frac: float = 0.5,
             w = apply(w, [step])
             continue
         p0c, p1c = autophase_angles(w, step.get("method", "scan"))
-        # centre-pivot -> the controls' pivot:  p0 + p1*(idx-0.5)
-        #   = [p0 + p1*(f-0.5)] + p1*(idx-f)
-        p0 = _wrap_deg(p0c + p1c * (float(pivot_frac) - 0.5))
+        # centre-pivot -> the controls' pivot:  p0 + p1*(0.5-idx)
+        #   = [p0 + p1*(0.5-f)] + p1*(f-idx)
+        p0 = _wrap_deg(p0c + p1c * (0.5 - float(pivot_frac)))
         p1 = p1c
         j = _phase_slot(out, float(pivot_frac))
         if j is not None and out[j].get("op") == "phase":

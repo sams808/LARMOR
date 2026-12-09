@@ -548,7 +548,7 @@ class _ProcessingMixin:
     def _on_pivot_moved(self, new_frac: float):
         """The pivot line was dragged. While phasing, p0 is re-expressed so
         the spectrum on screen does not change (op_phase applies
-        p0 + p1*(idx - pivot_frac)) and the recipe records the new pivot with
+        p0 + p1*(pivot_frac - idx)) and the recipe records the new pivot with
         the re-expressed p0; no undo entry -- dragging the pivot back is the
         undo. With the mode off the pre-existing behaviour stays (the pivot
         governs the next apply)."""
