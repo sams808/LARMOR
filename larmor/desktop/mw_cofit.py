@@ -55,7 +55,7 @@ class _CofitMixin:
         self.cbCofitEqual.setToolTip(
             "Weigh the 1D and the 2D equally: each contributes its mean square "
             "residual.\nUnticked, each dataset weighs by its number of points, "
-            "and the 2D map's grid usually outnumbers the 1D about 30 to 1.")
+            "and the 2D map usually outnumbers the 1D about 20 to 1.")
         ctl.addWidget(self.cbCofitEqual)
         ctl.addStretch(1)
         self.cofit_rmsd = QLabel("")

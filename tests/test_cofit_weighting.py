@@ -130,3 +130,47 @@ def test_mixed_cofit_by_default_recovers_a_map_and_a_1d_with_different_widths():
     tied = fit_cofit([(czjzek(28.0, 2.5), (x, y1)), (czjzek(28.0, 2.5), d2)],
                      share=DEFAULT_SHARE)
     assert tied.rmsd[0] > 2 * res.rmsd[0]
+
+
+def _bo4_maps():
+    """Two noisy 3QMAS maps of one 11B Czjzek site (tests/test_twod_edge.py's): the whole map
+    and the same map cut at F1 -2.2 ppm, through the line's tail, so that part of the padded
+    kernel F1 window lies off the cut map."""
+    from larmor import twod
+    from test_twod_edge import LARMOR, NUC, TRUTH, _kernel, _site
+
+    f2 = np.arange(-6.0, 6.0001, 0.1)
+    f1 = np.arange(-6.0, 8.0001, 0.25)
+    z = twod.simulate_site_2d(_site(TRUTH), _kernel(f1, f2))
+    z = z / z.max() + np.random.default_rng(7).normal(0.0, 0.01, z.shape)
+    full = twod.Data2D(f2_ppm=f2, f1_ppm=f1, z=z, nucleus=NUC, larmor_MHz=LARMOR)
+    return full, full.region(f1_range=(-2.2, 8.0)), _kernel, _site, NUC, LARMOR
+
+
+@pytest.mark.parametrize("weighting", ["max", "equal"])
+def test_chi2_bookkeeping_holds_for_2d_maps_with_kernel_points_off_the_map(weighting, monkeypatch):
+    """The same definitions as above for MQMAS maps: a 2D dataset's residual points are the
+    kernel points on the measured map (the kernel F1 window is padded past it and those points
+    carry no residual since commit 35f8c14). Until 0.17 "equal" and the reported points used
+    the whole kernel grid, which gave the cut map about 3/4 of an equal weight."""
+    from larmor import twod
+    from larmor.multifit import fit_cofit
+    from larmor.recipe import Recipe
+
+    full, cut, kern, site, nuc, lar = _bo4_maps()
+    kernel = kern(np.arange(-4.0, 8.0001, 0.1), full.f2_ppm)
+    monkeypatch.setattr(twod, "_kernel_for", lambda rec, d, method="3QMAS": kernel)
+
+    def rec():
+        r = Recipe(nucleus=nuc, larmor_frequency_MHz=lar, spin_rate_Hz=30000.0,
+                   sites=[site({"isotropic_chemical_shift_ppm": 0.5, "sigma_Cq_MHz": 0.15,
+                                "shift_fwhm_ppm": 2.7, "line_fwhm_ppm": 1.2})])
+        r.mqmas_f1_ref_ppm = 0.0
+        return r
+
+    res = fit_cofit([(rec(), full), (rec(), cut)], weighting=weighting, compute_errorbars=False)
+    n_grid = kernel.f1_ppm.size * kernel.f2_ppm.size
+    assert res.points[1] < 0.9 * n_grid            # part of the kernel lies off the cut map
+    w = res.points if weighting == "max" else [1, 1]
+    expect = sum(n * r ** 2 for n, r in zip(w, res.rmsd))
+    assert res.lmfit_result.chisqr == pytest.approx(expect, rel=1e-6)

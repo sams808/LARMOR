@@ -37,9 +37,10 @@ DEFAULT_SHARE = ("isotropic_chemical_shift_ppm", "sigma_Cq_MHz", "Cq_MHz",
 #: kernel has no such efficiency, so the map sees a narrower or shifted part of
 #: each distribution than the 1D. Measured on the shipped pCABS2-4 27Al data
 #: (3QMAS 3620 + 1D 3616, three Czjzek sites): shared, these widths put the 1D
-#: RMSD at 4.3x its own fit's (0.0266 against 0.0062); per dataset, with equal
-#: weights, both datasets end within 2 % of their single fits, and the AlO6
-#: sigma_Cq is 0.80 MHz in the map against 1.63 MHz in the 1D.
+#: RMSD at 3.4x its own fit's (0.0211 against 0.0062); per dataset, with equal
+#: weights, both datasets end within 1 % of their single fits, and the AlO6
+#: sigma_Cq is 0.14 MHz in the map against 1.73 MHz in the 1D
+#: (paper/measurements/scripts/cofit_weighting_help.py, 2026-12-08).
 MQMAS_UNSHARED = ("sigma_Cq_MHz", "eps", "shift_fwhm_ppm")
 #: the default share of a co-fit that mixes 1D spectra and 2D (MQMAS) maps
 MQMAS_1D_SHARE = tuple(p for p in DEFAULT_SHARE if p not in MQMAS_UNSHARED)
@@ -62,7 +63,9 @@ class MultiFitResult:
     per_dataset: list[dict]          # {"x":..., "y_fit":..., "per_site":...}
     share: tuple[str, ...] = ()      # the parameter names that were tied
     weighting: str = "max"           # see fit_cofit
-    points: list[int] | None = None  # residual points per dataset
+    #: residual points per dataset: a 1D's window points; for a 2D map the kernel points
+    #: on the measured map at the final F1 reference (sum of twod.data_weight, a float)
+    points: list[float] | None = None
 
     @property
     def report(self) -> str:
@@ -147,8 +150,8 @@ def fit_cofit(entries: list[tuple], share: tuple[str, ...] | None = None,
     and 2D are mixed, the distribution widths (MQMAS_UNSHARED) stay per
     dataset. ``weighting``: ``"max"`` divides each dataset's residual by its
     largest |experiment| value, so a dataset weighs in proportion to its number
-    of residual points (an MQMAS map's kernel grid usually outnumbers a 1D
-    window 30 to 1); ``"equal"`` also divides by the square root of that
+    of residual points (an MQMAS map's measured points usually outnumber a 1D
+    window about 20 to 1); ``"equal"`` also divides by the square root of that
     number, so every dataset contributes its mean square residual and none
     dominates by point count.
     """
@@ -181,11 +184,25 @@ def fit_cofit(entries: list[tuple], share: tuple[str, ...] | None = None,
             ppm, amp = spec
             prep.append(_prepare_1d(rec, np.asarray(ppm, float),
                                     np.asarray(amp, float), win))
-    points = [int(np.prod(e["kernel"].shape)) if e["kind"] == "2d" else int(e["sel"].sum())
-              for e in prep]
-    if weighting == "equal":
-        for e, n in zip(prep, points):
-            e["w"] /= np.sqrt(max(n, 1))
+    # residual points per dataset: a 1D's window, a 2D's kernel points that fall on the
+    # measured map (the sum of twod.data_weight: the kernel's F1 window is padded past the
+    # map, and those points carry no residual). The 2D count depends on the F1 reference
+    # beta, so for "equal" it is re-evaluated at every beta (scale_2d). Before 0.17 the 2D
+    # count was the whole kernel grid, which with the weighting of commit 35f8c14 gave a 2D
+    # map about 0.75 of an equal weight (pCABS2-4 3620: 18432 kernel points, 13870 on the
+    # map); found by the chi2 bookkeeping of paper/measurements/scripts/m8_cofit.py.
+    for e in prep:
+        e["equal"] = weighting == "equal"
+        if e["equal"] and e["kind"] == "1d":
+            e["w"] /= np.sqrt(max(int(e["sel"].sum()), 1))
+
+    def scale_2d(e, b):
+        """(data weight, residual scale) of a 2D dataset at F1 reference ``b``."""
+        w = e["weight"](b)
+        sc = e["w"]
+        if e["equal"]:
+            sc = sc / np.sqrt(max(float(w.sum()), 1e-12))
+        return w, sc
 
     # ---------------- parameters
     params = lmfit.Parameters()
@@ -258,8 +275,8 @@ def fit_cofit(entries: list[tuple], share: tuple[str, ...] | None = None,
             return (model - e["exp"]) * e["w"]
         total, _ = twod.simulate_2d(r, e["kernel"])
         exp = e["sample_exp"](r.mqmas_f1_ref_ppm)    # experiment at (f1_iso + β)
-        sw = np.sqrt(e["weight"](r.mqmas_f1_ref_ppm))
-        return (sw * (total - exp)).ravel() * e["w"]
+        w, sc = scale_2d(e, r.mqmas_f1_ref_ppm)
+        return (np.sqrt(w) * (total - exp)).ravel() * sc
 
     def residual(p):
         apply_params(p)
@@ -322,16 +339,20 @@ def fit_cofit(entries: list[tuple], share: tuple[str, ...] | None = None,
                 result = retry
     apply_params(result.params)
 
-    rmsds, per_dataset = [], []
+    rmsds, per_dataset, points = [], [], []
     for e in prep:
         r = e["r"]
-        rv = resid_vec(e) / (e["w"] or 1.0)          # model - experiment
         norm = np.abs(e["z_exp"] if e["kind"] == "2d" else e["exp"]).max() or 1.0
         if e["kind"] == "2d":   # mean over the points with an experiment value
-            wsum = float(e["weight"](r.mqmas_f1_ref_ppm).sum()) or 1.0
+            w, sc = scale_2d(e, r.mqmas_f1_ref_ppm)
+            rv = resid_vec(e) / (sc or 1.0)          # sqrt(weight) * (model - experiment)
+            wsum = float(w.sum()) or 1.0
             rmsds.append(float(np.sqrt((rv ** 2).sum() / wsum)) / norm)
+            points.append(wsum)
         else:
+            rv = resid_vec(e) / (e["w"] or 1.0)      # model - experiment
             rmsds.append(float(np.sqrt(np.mean(rv ** 2)) / norm))
+            points.append(int(e["sel"].sum()))
         r.fit_rmsd = rmsds[-1]
         if e["kind"] == "1d":
             total = np.sum([simulate_site(s, e["ctx"]) for s in r.sites], axis=0)

@@ -557,7 +557,7 @@ def cmd_multifit(args: argparse.Namespace) -> int:
     print(f"fitting {len(entries)} datasets, sharing: {', '.join(share)}; "
           f"weighting: {weighting}")
     result = fit_multi(entries, share=share, weighting=weighting)
-    print("residual points per dataset: " + " / ".join(str(n) for n in result.points))
+    print("residual points per dataset: " + " / ".join(f"{n:.0f}" for n in result.points))
     print(result.report)
     for k, (recipe, rp) in enumerate(zip(result.recipes, args.recipes)):
         print(f"dataset {k}: RMSD {result.rmsd[k]:.4f}  "

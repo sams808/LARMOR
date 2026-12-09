@@ -130,9 +130,9 @@ choose, parameter by parameter, what is **tied**:
   of each distribution more strongly than the 1D does; the 2D kernel does not
   model that efficiency. On the shipped pCABS2-4 ²⁷Al data (3QMAS `3620` with the
   1D `3616`, three Czjzek sites), tying σ(Cq) and dCS as well leaves the 1D at
-  4.3 × the RMSD of its own fit (0.0266 against 0.0062); untied, with equal
-  weights, both datasets end within 2 % of their single fits, and the AlO₆
-  σ(Cq) comes out at 0.80 MHz in the map against 1.63 MHz in the 1D. The ext.
+  3.4 × the RMSD of its own fit (0.0211 against 0.0062); untied, with equal
+  weights, both datasets end within 1 % of their single fits, and the AlO₆
+  σ(Cq) comes out at 0.14 MHz in the map against 1.73 MHz in the 1D. The ext.
   Czjzek mean $C_Q$ and $\eta$ share their names with the single-valued
   crystalline parameters and stay tied by default; untie them by hand for a
   glass.
@@ -152,16 +152,18 @@ choose, parameter by parameter, what is **tied**:
   values, with errors, are written back into each panel's table.
 - **Equal weight** (control bar). Each dataset's residual is divided by its
   largest data value, so both are on a 0–1 scale — but a dataset still weighs in
-  proportion to its number of points, and an MQMAS kernel grid (18 432 points by
-  default) outweighs a 1D window (614 points on the shipped example) about 30 to
-  1: the map then decides the tied parameters and the 1D takes the misfit.
+  proportion to its number of points, and an MQMAS map (about 13 900 points on
+  the shipped example) outweighs a 1D window (614 points) about 22 to 1: the map
+  then decides the tied parameters and the 1D takes the misfit. A map point
+  counts only where the kernel lies on the measured map; kernel points beyond
+  the map's F1 edge carry no data and no weight.
   Ticked, each residual is also divided by the square root of its number of
   points, so each dataset contributes its mean square residual and neither
   dominates. The status bar says which weighting ran, with the point counts.
   The weighting can move a site the data barely determine: on the shipped
-  example the AlO₆ δ_iso comes out at 0.6 ppm weighted by points and at 4.7 ppm
+  example the AlO₆ δ_iso comes out at 0.6 ppm weighted by points and at 4.1 ppm
   with equal weights, while the map's RMSD changes by 0.7 % (the 1D's drops
-  from 0.0083 to 0.0063, as the 1D gains weight). Report such a site with that
+  from 0.0082 to 0.0062, as the 1D gains weight). Report such a site with that
   spread.
   From the command line: `larmor multifit … --weighting equal`; in Python:
   `multifit.fit_cofit(..., weighting="equal")`.
