@@ -274,6 +274,29 @@ STALL_PREDICTED_DECREASE = 1e-2
 FIRST_PASS_CONTINUATIONS = 2
 CONTINUATION_JACOBIANS = 20
 
+#: scipy statuses that end a least_squares pass as "converged" on its own
+#: tests (1 gtol, 2 ftol, 3 xtol, 4 ftol and xtol). Any of them can leave a
+#: slope (see STALL_PREDICTED_DECREASE). Measured (0.17, 2026-12-09,
+#: paper/measurements/scripts/m2q_b11_stall_probe.py): the 11B example with
+#: eta <= 0.4, started at s0.eta = 0.1, restarted from the covariance pass's
+#: lower point and stopped with status 4 and 37 % predicted at chi2 7.13e11,
+#: reported as converged; refits from nudges of 0.01 ppm on one position
+#: reach 6.12e11 (-14 %). Status 3 alone was tested before.
+CONVERGED_STATUSES = (1, 2, 3, 4)
+
+#: A first pass still stalled after the continuations and the covariance
+#: pass is started again from its end point moved by this fraction of each
+#: free value not on a bound (max(|v|, 1e-3)), once in each direction; the
+#: lower end is kept only if it lowers chi2. The trust region cannot leave
+#: such a point (the 11B case above: the continuation ends on ftol at the
+#: same chi2 with 55 % still predicted), while any small displacement does:
+#: measured from that end point, fractions 1e-3 / 3e-3 / 1e-2 / 3e-2 of both
+#: signs all end 6.2-14 % lower (eta_bound/kick_sizes.log). Fits that end at a
+#: minimum never reach this step (predicted 9e-5 to 4e-3 at the minima of
+#: the same probe).
+STALL_KICK = 3e-3
+STALL_KICKS = 1
+
 
 
 #: a residual whose norm is at most this fraction of the data's is at the
@@ -792,7 +815,7 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
         # pass cut there ends with an ordinary pass from its last point, so
         # that the result carries a status and a Jacobian again.
         for _cont in range(FIRST_PASS_CONTINUATIONS if follow_stalls else 0):
-            if _stop["hit"] or getattr(result, "status", None) != 3:
+            if _stop["hit"] or getattr(result, "status", None) not in CONVERGED_STATUSES:
                 break
             skip = [n for n, q in result.params.items()
                     if q.vary and bound_side(q.value, q.min, q.max) is not None]
@@ -851,6 +874,7 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
     # there; CONVERGENCE_RESTARTS times at most. "Lower" is the round
     # loop's own test below: chi2 down by more than 1 part in 1e6.
     not_converged: str | None = None
+    _kicks_done = 0
     for _restart in range(CONVERGENCE_RESTARTS + 1):
         first_chisqr = getattr(result, "chisqr", None)
         # lmfit ends a pass at its evaluation limit by aborting it (no status)
@@ -866,7 +890,7 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
         # a bound at chi2 7.38e11, the three line positions unmoved from
         # their start (relative change < 1e-7), and nothing said so.
         predicted = None
-        if getattr(result, "status", None) == 3 and not _stop["hit"]:
+        if getattr(result, "status", None) in CONVERGED_STATUSES and not _stop["hit"]:
             predicted = _predicted_decrease(result, at_bounds_internal, _floor)
         stalled = predicted is not None and predicted >= STALL_PREDICTED_DECREASE
         # held in the first pass: they were not fitted, whatever the error pass does
@@ -994,6 +1018,34 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
             restart_from.update_constraints()
             result, pre_inert = _first_pass(restart_from)
             continue
+        # still stalled with no lower point to restart from: move the end
+        # point a little each way and fit again (STALL_KICK); keep the lower
+        # end only if it lowers chi2, then go round again (stall test,
+        # error pass, restart) from there
+        if (stalled and follow_stalls and not _stop["hit"]
+                and _kicks_done < STALL_KICKS and _restart < CONVERGENCE_RESTARTS):
+            _kicks_done += 1
+            end_c = getattr(result, "chisqr", None)
+            best_kick = None
+            for sign in (-1.0, 1.0):
+                kicked = params.copy()
+                for n, q in result.params.items():
+                    if n not in kicked or kicked[n].expr:
+                        continue
+                    v = q.value
+                    if kicked[n].vary and bound_side(v, q.min, q.max) is None:
+                        v = min(max(v + sign * STALL_KICK * max(abs(v), 1e-3), q.min), q.max)
+                    kicked[n].value = v
+                kicked.update_constraints()
+                cand = _first_pass(kicked)
+                if _stop["hit"]:
+                    break
+                if best_kick is None or cand[0].chisqr < best_kick[0].chisqr:
+                    best_kick = cand
+            if (best_kick is not None and end_c is not None and not _stop["hit"]
+                    and best_kick[0].chisqr < (1.0 - 1e-6) * end_c):
+                result, pre_inert = best_kick
+                continue
         # leaving: did the fit end at a minimum, as far as it can tell?
         if not _stop["hit"]:
             end_chisqr = getattr(result, "chisqr", None)
@@ -1003,7 +1055,9 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
                     f"the error pass found a chi2 {1 - lowest.chisqr / end_chisqr:.1%} "
                     f"lower after {CONVERGENCE_RESTARTS} restarts of the fit; "
                     "fit again from here")
-            elif stalled and not checked:
+            elif stalled:
+                # also after the error pass and the kick found nothing lower:
+                # a slope is still predicted, so do not call it a minimum
                 not_converged = (
                     f"the solver stopped on its step size with a chi2 decrease of "
                     f"about {predicted:.0%} still predicted; fit again from here")

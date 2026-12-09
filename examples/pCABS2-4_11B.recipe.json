@@ -35,7 +35,7 @@
           "stderr": null,
           "vary": true,
           "min": 0.0,
-          "max": 1.0,
+          "max": 0.4,
           "expr": null
         },
         "Cq_fwhm_MHz": {
@@ -115,7 +115,7 @@
           "stderr": null,
           "vary": true,
           "min": 0.0,
-          "max": 1.0,
+          "max": 0.4,
           "expr": null
         },
         "Cq_fwhm_MHz": {

@@ -130,6 +130,8 @@ def test_a_stall_nothing_could_follow_is_reported(monkeypatch):
     fit ends on the slope, and says so in the result, the recipe and the
     health verdict; the next fit that converges takes the note away."""
     monkeypatch.setattr(fitmod, "FIRST_PASS_CONTINUATIONS", 0)
+    # ... and no kick from the end point (fit.STALL_KICK), the other follower
+    monkeypatch.setattr(fitmod, "STALL_KICKS", 0)
     calls = _stop_first_pass_early(monkeypatch)
     r, x, y = _gauss_case()
     res = fitmod.fit(r, x, y, window_ppm=WINDOW, compute_errorbars=False)
@@ -145,6 +147,22 @@ def test_a_stall_nothing_could_follow_is_reported(monkeypatch):
     assert res2.converged and _notes(r) == []
     h2 = fithealth.assess(r, y, res2.y_fit, lmfit_result=res2.lmfit_result)
     assert "unconverged" not in h2.kinds()
+
+
+def test_the_kick_alone_finishes_a_stall(monkeypatch):
+    """Continuation off and no error pass: only the kick (fit.STALL_KICK)
+    can leave the slope. It fits again from the end point moved a little
+    each way, and the fit reaches the Gaussian it was generated from."""
+    monkeypatch.setattr(fitmod, "FIRST_PASS_CONTINUATIONS", 0)
+    calls = _stop_first_pass_early(monkeypatch)
+    r, x, y = _gauss_case()
+    res = fitmod.fit(r, x, y, window_ppm=WINDOW, compute_errorbars=False)
+    assert calls[0][2] == 3                                   # stopped on the step test
+    assert [c[0] for c in calls[1:3]] == ["least_squares", "least_squares"]   # the two kicks
+    p = r.sites[0].params
+    for name, true in TRUE.items():
+        assert p[name].value == pytest.approx(true, abs=0.01)
+    assert res.converged and _notes(r) == []
 
 
 def test_a_pass_stopped_on_the_step_test_at_its_minimum_is_left_alone(monkeypatch):
@@ -180,7 +198,15 @@ def test_the_11b_example_started_at_eta_01_reaches_a_minimum():
     pinned: this example has several within 1 % of each other near eta = 0
     (6.641e11 and 6.694e11 were both measured, the first in a fresh process,
     the second after one unrelated LAPACK call had changed the rounding of
-    the model at the 1e-7 level)."""
+    the model at the 1e-7 level).
+
+    Since the shipped recipe bounds the BO3 eta at 0.4 (2026-12-09) the same
+    start found a second stall: restarted from the error pass's lower point,
+    scipy stopped with status 4 (not 3) and 37 % still predicted, at chi2
+    7.13e11, and the fit reported convergence; refits from nudges of 0.01 ppm
+    reached 6.12e11. With status 1-4 tested and the stall kick (fit.
+    STALL_KICK) it ends at 6.12e11, where no nudge lowers chi2
+    (paper/measurements/scripts/m2q_b11_stall_probe.py)."""
     import copy
     from pathlib import Path
 
