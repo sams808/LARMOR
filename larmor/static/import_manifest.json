@@ -1736,6 +1736,7 @@
    "larmor.io.fxmla",
    "larmor.models",
    "larmor.models._singlesite",
+   "larmor.models.csa",
    "larmor.twod"
   ],
   "larmor.multifit": [
@@ -2127,16 +2128,19 @@
    "larmor.distcheck.engines",
    "larmor.engine",
    "larmor.models._singlesite",
+   "larmor.models.csa",
    "larmor.twod"
   ],
   "mrsimulator.method": [
    "larmor.engine",
    "larmor.models._singlesite",
+   "larmor.models.csa",
    "larmor.twod"
   ],
   "mrsimulator.method.lib": [
    "larmor.engine",
    "larmor.models._singlesite",
+   "larmor.models.csa",
    "larmor.twod"
   ],
   "mrsimulator.models": [
@@ -2152,6 +2156,7 @@
    "larmor.dft",
    "larmor.engine",
    "larmor.models._singlesite",
+   "larmor.models.csa",
    "larmor.models.quadrupolar",
    "larmor.nuclei",
    "larmor.qcpmg_fields",
@@ -2163,6 +2168,7 @@
   ],
   "mrsimulator.utils.collection": [
    "larmor.engine",
+   "larmor.models.csa",
    "larmor.twod"
   ],
   "multiprocessing": [
@@ -2550,6 +2556,7 @@
   "scipy.special": [
    "larmor.distcheck.engine_specialty",
    "larmor.models.analytic",
+   "larmor.models.csa",
    "larmor.models.quadrupolar"
   ],
   "scipy.stats": [

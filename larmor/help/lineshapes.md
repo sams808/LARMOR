@@ -715,6 +715,24 @@ distribution width **σ_ζ**, η, and a Gaussian broadening. **Limitations:** a
 pragmatic Gaussian-on-ζ model (not derived from a 5-D CLT argument like the
 quadrupolar Czjzek); report the mean and width of ζ, not a single value.
 
+**How it is computed.** The Gaussian of ζ is cut at ±4 σ_ζ and divided into bins
+whose exact Gaussian masses weight one powder pattern each, by area, in a single
+mrsimulator run. The bins are no wider than σ_ζ/2 and half the pattern's
+resolution — the broadening FWHM, or under MAS the spin rate in ppm if larger
+(the sidebands stay where they are and their intensities change with ζ on that
+scale) — at most 800 bins; the number of sidebands is sized from the largest
+|ζ| as for `csa_mas`. Measured against the same render with bins 8× narrower
+(³¹P 161.98 MHz, ζ 80 ppm, η 0.3, static to 10 kHz, σ_ζ 5–40 ppm, FWHM
+0.5–5 ppm): at most 0.05 % of the peak.
+
+Before 0.17 the average was five patterns at ζ₀ + (−2…2) σ_ζ, each scaled to its
+own maximum before the Gaussian weights (weighted by height, not area), with 16
+sidebands. Against a 121–481-bin mrsimulator ensemble that was 6.2 % (RMSD of the
+peak) off with five maxima instead of one for a static line at σ_ζ 20 ppm and
+FWHM 1 ppm, 5.5 % at 3 kHz and σ_ζ 40 ppm (centre of gravity 0.43 ppm off);
+now 0.05 % and 0.03 % (0.0000 ppm). A static line with σ_ζ above 50 × its FWHM
+reaches the 800-bin limit and can show the edges of the individual patterns.
+
 ---
 
 ## 5 · Dynamic lineshapes
