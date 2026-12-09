@@ -405,29 +405,22 @@ four different places:
 
 | | A | B (the fit above) | C | D |
 |---|---|---|---|---|
-| reached from | η and its width fixed at 0 | `larmor fit` from the shipped recipe; η start 0.05, 0.2, 0.4 | Auto fit from the shipped recipe | Auto fit from η start 0.05 |
+| reached from | η and its width fixed at 0 | `larmor fit` from the shipped recipe; η start 0.05, 0.1, 0.2, 0.4 | Auto fit from the shipped recipe | Auto fit from η start 0.05 |
 | RMSD | 0.0035 | 0.0031 | 0.0023 | 0.0022 |
 | χ² | 6.65 × 10¹¹ | 5.41 × 10¹¹ | 2.76 × 10¹¹ | 2.68 × 10¹¹ |
 | first line: δiso, C_Q, η | 16.35 ppm, 2.10 MHz, 0 | 17.24 ppm, 2.15 MHz, 0.77 | 17.29 ppm, 2.59 MHz, 0.30 | 17.39 ppm, 2.62 MHz, 0.51 |
 | second line: δiso, C_Q, η | 11.60 ppm, 2.60 MHz, 0.34 | 11.45 ppm, 2.58 MHz, 0.26 | 5.24 ppm, 1.65 MHz, 0.8 (bound) | 1.8 ± 2.8 ppm, 0.7 ± 1.8 MHz, 0.8 (bound) |
 | BO₄ position (ppm) | −0.3145 ± 0.0026 | −0.3229 ± 0.0029 | −0.3296 ± 0.0029 | −0.3897 ± 0.0066 |
-<!-- measured 0.17 development (ci-0.17-dev after 77b5e24, shipped recipe with eta <= 0.8), 2026-12-09: A = `larmor fit` with s0 eta and eta_fwhm fixed at 0 (a refit from its result returns the same chi2); B = the fit above; C = autofit.auto_fit(recipe, ppm, amp, window_ppm=(30, -30), n_starts=12, seed=0) on the shipped recipe ("best RMSD 0.00225 over 13 starts (4 beat the plain fit)", chi2 2.763e11); D = the same call with s0.eta = 0.05 ("best RMSD 0.00221 over 13 starts (4 beat the plain fit)", chi2 2.676e11; paper/measurements/scripts/m2l_b11_autofit.py). Free fits in one process (m2k_b11_starts.py): shipped start 5.4116e11 (eta 0.767); eta starts 0.05, 0.2, 0.4 at 5.4134e11, 5.4117e11, 5.4119e11 (eta 0.766 to 0.768); eta 0.1 at 5.807e11 (eta 0.677); eta 0 at 6.681e11 with eta 0 and eta_fwhm 0.38; eta_fwhm start 0 at 6.650e11 with both at 0. Measured with the covariance-pass cap (fit.COVARIANCE_JACOBIANS); without it the eta 0.1 start reached 5.4119e11 after a 15 711-evaluation pass -->
+<!-- measured 0.17 development (ci-0.17-dev after 77b5e24, shipped recipe with eta <= 0.8), 2026-12-09: A = `larmor fit` with s0 eta and eta_fwhm fixed at 0 (a refit from its result returns the same chi2); B = the fit above; C = autofit.auto_fit(recipe, ppm, amp, window_ppm=(30, -30), n_starts=12, seed=0) on the shipped recipe ("best RMSD 0.00225 over 13 starts (4 beat the plain fit)", chi2 2.763e11); D = the same call with s0.eta = 0.05 ("best RMSD 0.00221 over 13 starts (3 beat the plain fit)", chi2 2.676e11; paper/measurements/scripts/m2l_b11_autofit.py). Free fits in one process (m2k_b11_starts.py): shipped start 5.4111e11 (eta 0.767); eta starts 0.05, 0.1, 0.2, 0.4 at 5.4122e11, 5.4119e11, 5.4117e11, 5.4119e11 (eta 0.764 to 0.767); eta 0 at 6.681e11 with eta 0 and eta_fwhm 0.38; eta_fwhm start 0 at 6.650e11 with both at 0. Measured with the covariance-pass cap (fit.COVARIANCE_JACOBIANS) handing its lowest point to the restart; without the cap the eta 0.1 start reached the same chi2 after a 15 711-evaluation pass -->
 
 A free fit started at η = 0 ends next to A (χ² 6.68 × 10¹¹, η 0 with an
-η width of 0.38). Started at η = 0.1 it ends at a fifth point, χ² 5.80 ×
-10¹¹ (RMSD 0.0033, η 0.68). The same start does not always lead to the same
-place. In another script, which calls the fit identically after other fits
-in the same process, the η = 0.1 start ends at B, and the starts at η = 0
-and 0.2 end at the fifth point. So does the shipped start there, and that
-time the fit says it did not finish:
-
-```
-the solver stopped on its step size with a chi2 decrease of about 7% still predicted; fit again from here
-```
-
-Details as small as the rounding of the model in its last digits decide
-between neighbouring basins.
-<!-- measured 0.17 development (ci-0.17-dev after 77b5e24, shipped recipe with eta <= 0.8), 2026-12-09, with the covariance-pass cap: fit.fit from the shipped recipe with s0.eta set, window (30, -30), after two 27Al fits in the same process (paper/measurements/scripts/m2p_stall_check.py): shipped -> 5.802e11 (eta 0.668), not converged with the message quoted; then eta 0 -> 5.805e11 (eta 0.665), 0.05 -> 5.412e11, 0.1 -> 5.412e11, 0.2 -> 5.803e11 (eta 0.682), 0.4 -> 5.412e11; in m2k_b11_starts.py eta 0 -> 6.681e11, eta 0.1 -> 5.807e11 (eta 0.677), eta 0.2 -> 5.412e11. Before the cap the shipped start in m2p_stall_check.py reached 5.410e11 after 35 322 evaluations (27 min). On 2026-12-05 (without the eta bound) one unrelated np.linalg.lstsq call before the fit moved the eta 0.1 start from 6.641e11 to 6.694e11 -->
+η width of 0.38). The same start does not always lead to the same place,
+though. In another script, which calls the fit identically after other
+fits in the same process, the starts at η = 0 and 0.2 both end at a fifth
+point (χ² 5.80 × 10¹¹, RMSD 0.0033, η 0.67 to 0.68). Details as small as
+the rounding of the model in its last digits decide between neighbouring
+basins.
+<!-- measured 0.17 development (ci-0.17-dev after 77b5e24, shipped recipe with eta <= 0.8), 2026-12-09, with the covariance-pass cap: fit.fit from the shipped recipe with s0.eta set, window (30, -30), after two 27Al fits in the same process (paper/measurements/scripts/m2p_stall_check.py): shipped -> 5.411e11 (eta 0.771, 1708 evaluations, 56 s; before the cap 35 322 evaluations, 27 min); eta 0 -> 5.805e11 (eta 0.665), 0.05 -> 5.412e11, 0.1 -> 5.412e11, 0.2 -> 5.803e11 (eta 0.682), 0.4 -> 5.412e11, all reported converged; in m2k_b11_starts.py eta 0 -> 6.681e11 and eta 0.2 -> 5.412e11. On 2026-12-05 (without the eta bound) one unrelated np.linalg.lstsq call before the fit moved the eta 0.1 start from 6.641e11 to 6.694e11 -->
 
 Each step down in χ² is large: B is 19 % below A, C 49 % below B, D 3 %
 below C. On χ² alone D is the answer. Now compare each line with the ranges

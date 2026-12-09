@@ -165,35 +165,58 @@ def test_the_kick_alone_finishes_a_stall(monkeypatch):
     assert res.converged and _notes(r) == []
 
 
-def test_an_error_pass_cut_at_its_cap_hands_its_point_to_the_restart(monkeypatch):
+def test_an_error_pass_cut_at_its_cap_hands_its_lowest_point_to_the_restart(monkeypatch):
     """The covariance pass gets COVARIANCE_JACOBIANS Jacobians' worth of
     evaluations (on the 11B example one ran 15 711, 473 s). Cut there, it
-    has no errors but a lower point; the restart must go on from it and
-    reach the Gaussian the data were generated from. Continuation and kick
-    off, so that nothing else can leave the slope."""
+    has no errors but has been downhill; the restart must go on from the
+    LOWEST point it evaluated -- lmfit's result holds the last one, a
+    Jacobian probe or a rejected trial step (chi2 282 against 12.7 at the
+    start of the pass on the hosted Linux runner) -- and reach the Gaussian
+    the data were generated from. Continuation and kick off, so that nothing
+    else can leave the slope."""
     monkeypatch.setattr(fitmod, "FIRST_PASS_CONTINUATIONS", 0)
     monkeypatch.setattr(fitmod, "STALL_KICKS", 0)
-    monkeypatch.setattr(fitmod, "COVARIANCE_JACOBIANS", 2)
+    monkeypatch.setattr(fitmod, "COVARIANCE_JACOBIANS", 3)
     real = fitmod.lmfit.minimize
     calls = []
 
     def spy(fcn, params, **k):
+        rec = {"method": k.get("method"), "max_nfev": k.get("max_nfev"),
+               "start": float(np.sum(np.square(fcn(params)))), "evaluated": []}
         if k.get("method") == "least_squares" and not calls:
             k = dict(k, xtol=0.5)                     # stop the first pass early
+        if k.get("method") == "leastsq":
+            inner = k.get("iter_cb")
+            # its last evaluation before the cap behaves as a rejected trial
+            # step does (100 x the residual), as on the Linux runner, so that
+            # the last point is never the lowest on any platform
+            n, cap, f0 = {"i": 0}, k.get("max_nfev"), fcn
+
+            def fcn(p, *a, **kw):
+                n["i"] += 1
+                out = f0(p, *a, **kw)
+                return 100.0 * out if cap and n["i"] == cap else out
+
+            def seen(p, it, resid, *a, **kw):
+                rec["evaluated"].append(float(np.sum(np.square(resid))))
+                return inner(p, it, resid, *a, **kw) if inner is not None else None
+            k = dict(k, iter_cb=seen)
         out = real(fcn, params, **k)
-        calls.append((k.get("method"), k.get("max_nfev"),
-                      bool(getattr(out, "aborted", False)), getattr(out, "chisqr", None)))
+        rec["aborted"] = bool(getattr(out, "aborted", False))
+        calls.append(rec)
         return out
 
     monkeypatch.setattr(fitmod.lmfit, "minimize", spy)
     r, x, y = _gauss_case()
     res = fitmod.fit(r, x, y, window_ppm=WINDOW)
-    cut = [c for c in calls if c[0] == "leastsq" and c[2]]
-    assert cut, calls                                  # the cap was reached ...
-    assert cut[0][1] == 2 * (3 + 1)                    # ... at 2 Jacobians, 3 free
-    assert cut[0][3] < calls[0][3]                     # ... below the stalled pass
-    i = calls.index(cut[0])
-    assert calls[i + 1][0] == "least_squares"          # the restart went on from it
+    cut = [c for c in calls if c["method"] == "leastsq" and c["aborted"]]
+    assert cut, [(c["method"], c["aborted"]) for c in calls]   # the cap was reached ...
+    assert cut[0]["max_nfev"] == 3 * (3 + 1)                     # ... at 3 Jacobians, 3 free
+    lowest = min(cut[0]["evaluated"])
+    assert lowest < calls[0]["start"]                    # the pass went downhill
+    nxt = calls[calls.index(cut[0]) + 1]
+    assert nxt["method"] == "least_squares"              # the restart ...
+    assert nxt["start"] == pytest.approx(lowest, rel=1e-9)   # ... from the lowest point
     p = r.sites[0].params
     for name, true in TRUE.items():
         assert p[name].value == pytest.approx(true, abs=0.01)

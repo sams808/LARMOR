@@ -982,14 +982,32 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
                 if not any(p.vary for p in retry_params.values()):
                     break
                 n_retry = sum(1 for q in retry_params.values() if q.vary and not q.expr)
+                # the lowest point the pass evaluates: lmfit ends a pass cut at
+                # its evaluation limit on the LAST point it evaluated, which
+                # can be a Jacobian probe or a rejected trial step (measured on
+                # the hosted Linux runner: chi2 282 at the cut, 12.7 where the
+                # pass started; on this machine the last point was lower)
+                seen: dict = {"c": None, "v": None}
+
+                def _track(p, it, resid, *a, **k):
+                    c = float(np.sum(np.square(resid)))
+                    if np.isfinite(c) and (seen["c"] is None or c < seen["c"]):
+                        seen["c"], seen["v"] = c, {n: q.value for n, q in p.items()}
+                    return iter_cb(p, it, resid, *a, **k) if iter_cb is not None else None
+
                 retry = lmfit.minimize(residual, retry_params, method="leastsq",
-                                       iter_cb=iter_cb, **_retry_kws, **_tol_kws(tol),
+                                       iter_cb=_track, **_retry_kws, **_tol_kws(tol),
                                        max_nfev=COVARIANCE_JACOBIANS * (n_retry + 1))
                 if _stop["hit"]:
                     break
                 # a pass cut at COVARIANCE_JACOBIANS (aborted, the user's Stop
-                # is handled above) still ends at a point with its chi2: the
-                # restart below goes on from it if it is lower
+                # is handled above) hands the lowest point it evaluated to the
+                # restart below, if it is lower
+                if getattr(retry, "aborted", False) and seen["v"] is not None:
+                    for n, v in seen["v"].items():
+                        if n in retry.params:
+                            retry.params[n].value = v
+                    retry.chisqr = seen["c"]
                 rc = getattr(retry, "chisqr", None)
                 if rc is not None and (lowest is None or rc < lowest.chisqr):
                     lowest = retry
