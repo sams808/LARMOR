@@ -132,6 +132,20 @@ class Recipe:
     #: the fit residual is evaluated only inside their union
     fit_zones: list = field(default_factory=list)
     fit_rmsd: float | None = None
+    #: fit every k-th point of the window only (1 = every point). Processed
+    #: spectra are oversampled by the zero fill, so neighbouring points carry
+    #: correlated noise; k near SI / (TDeff/2) leaves about one point per
+    #: independent one (larmor.noisecorr). Omitted from the file when 1.
+    fit_every: int = 1
+    #: multiply the covariance standard errors by the noise-correlation
+    #: inflation f (larmor.noisecorr): "processing" (predicted from TopSpin's
+    #: acqus/procs) or "residual" (from the fit residual's autocorrelation);
+    #: "" keeps the covariance errors (the default). Omitted when "".
+    stderr_correction: str = ""
+    #: written by every fit: the residual's lag-1 autocorrelation and
+    #: inflation, the processing prediction, the fit step and the error factor
+    #: applied (larmor.fit). Omitted when empty.
+    fit_noise: dict = field(default_factory=dict)
     #: MQMAS isotropic-axis (F1) reference offset in ppm. mrsimulator's ThreeQ_VAS
     #: puts a pure-CS site on the diagonal (F1 = δiso); an experimental Bruker/
     #: dmfit F1 axis is referenced by its own convention, so the model must be
@@ -176,6 +190,15 @@ class Recipe:
                 s.pop("family", None)
             if not s.get("sideband"):
                 s.pop("sideband", None)
+        # the noise-correlation fields are written only when they say
+        # something, so a recipe that does not use them keeps opening in
+        # versions that predate them without an "unknown field" note
+        if int(d.get("fit_every") or 1) == 1:
+            d.pop("fit_every", None)
+        if not d.get("stderr_correction"):
+            d.pop("stderr_correction", None)
+        if not d.get("fit_noise"):
+            d.pop("fit_noise", None)
         d["larmor_recipe_version"] = RECIPE_VERSION
         return d
 
