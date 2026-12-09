@@ -179,6 +179,7 @@ r = Recipe.from_dict(rec)                 # or Recipe.load(path)
 res = fit.fit(r, ppm, amp, window_ppm=(150, -80))   # modifies r in place
 res.rmsd, res.report, res.at_bounds, res.frozen_sites, res.inert_params
 res.converged, res.not_converged          # False / why: the fit ended on a slope
+res.x_ppm, res.y_exp, res.y_fit           # one axis, ascending, whatever the input order
 r.save("my_fit.recipe.json")
 
 best = autofit.auto_fit(r, ppm, amp, window_ppm=(150, -80), n_starts=12, seed=0)

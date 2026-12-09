@@ -926,11 +926,11 @@ def error_tools_stage(say, ctx):
     quant_rows = quantify.quantify(res.recipe)["rows"]
     h = fithealth.assess(res.recipe, res.y_exp, res.y_fit, lmfit_result=res.lmfit_result, at_bounds=res.at_bounds or [],
                          frozen=res.frozen_sites or [], window=res.recipe.fit_window_ppm, rmsd=res.rmsd,
-                         quant_rows=quant_rows, fitted=True, ppm=x, x_fit=res.x_ppm)
+                         quant_rows=quant_rows, fitted=True, ppm=res.x_ppm, x_fit=res.x_ppm)
     _check(h.fitted and h.level in ("ok", "check") and h.pill_text() and h.chi_text().startswith("RMSD")
            and h.redchi is not None, f"fithealth on a clean fit: {h.level} {h.flags}")
     hb = fithealth.assess(bad, res.y_exp, res.y_fit, lmfit_result=res.lmfit_result, window=res.recipe.fit_window_ppm,
-                          rmsd=res.rmsd, ppm=x, x_fit=res.x_ppm)
+                          rmsd=res.rmsd, ppm=res.x_ppm, x_fit=res.x_ppm)
     _check(hb.level == "bad" and any(f.kind == "physical" for f in hb.flags), f"fithealth on an impossible value: {hb.level}")
     say(f"diagnostics: residual runs z {white['runs_z']:.2f}, lag1 {white['lag1']:.2f} -> {white['message']}; "
         f"fithealth: {h.pill_text()} · {h.chi_text()} · {h.summary()[:60]}; impossible gl -> {hb.pill_text()}")

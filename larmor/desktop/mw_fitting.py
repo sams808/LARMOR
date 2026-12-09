@@ -281,7 +281,9 @@ class _FittingMixin:
             result.recipe, result.y_exp, result.y_fit, lmfit_result=rl,
             at_bounds=result.at_bounds or [], frozen=result.frozen_sites or [],
             window=getattr(result.recipe, "fit_window_ppm", None),
-            rmsd=result.rmsd, quant_rows=rows, fitted=True, ppm=self.exp_ppm,
+            rmsd=result.rmsd, quant_rows=rows, fitted=True,
+            # y_exp and y_fit are both on the FitResult's own (ascending) axis
+            ppm=getattr(result, "x_ppm", None),
             x_fit=getattr(result, "x_ppm", None), acquisition=self._acq_facts())
         h.recipe_sig = fithealth.recipe_signature(self.recipe)
         h.data_sig = fithealth.data_signature(self.exp_ppm, self.exp_amp)

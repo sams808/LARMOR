@@ -182,6 +182,9 @@ def amplitude_uvars(lmfit_result, recipe: Recipe) -> dict | None:
 class FitResult:
     recipe: Recipe
     lmfit_result: lmfit.minimizer.MinimizerResult
+    #: the data axis sorted ascending; ``y_exp``, ``y_fit`` and every
+    #: ``per_site`` curve are on these points, whatever order the caller's
+    #: axis was in (a Bruker axis is descending)
     x_ppm: np.ndarray
     y_exp: np.ndarray
     y_fit: np.ndarray
@@ -910,7 +913,11 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
     recipe.notes = [n for n in recipe.notes if not n.startswith(NOT_CONVERGED_NOTE_PREFIX)]
     if not_converged:
         recipe.notes.append(NOT_CONVERGED_NOTE_PREFIX + ": " + not_converged)
+    # the data on the same points as x_ppm / y_fit: the context axis is the
+    # data axis sorted ascending (engine.make_context, the same argsort), so a
+    # descending input would otherwise come back mirrored against x_ppm
+    y_exp = np.asarray(exp_amp)[np.argsort(np.asarray(exp_ppm, float))]
     return FitResult(recipe=recipe, lmfit_result=result, x_ppm=ctx_full.x_ppm,
-                     y_exp=exp_amp, y_fit=y_fit, per_site=per_site, rmsd=rmsd,
+                     y_exp=y_exp, y_fit=y_fit, per_site=per_site, rmsd=rmsd,
                      frozen_sites=frozen, at_bounds=at_bounds,
                      inert_params=inert, not_converged=not_converged)
