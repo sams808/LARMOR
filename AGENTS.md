@@ -281,27 +281,31 @@ baseline.
   parameters for the error estimate and lists them in `res.inert_params` and
   in the recipe `notes` ("parameters with no effect on the model"). They
   carry no `stderr`; do not report them as fitted, and state that the other
-  errors are conditional on them. In the shipped ¹¹B example five of 19 free
+  errors are conditional on them. In the shipped ¹¹B example three of 19 free
   parameters are in that case.
 - **Covariance errors are conditional on what the fit held.** A parameter
   on a bound (`res.at_bounds`) or without effect (`res.inert_params`) is held
   for the covariance pass. A χ² profile and a Monte-Carlo run refit the
   recipe as written, with those parameters free, and can give larger
-  errors. On the ¹¹B example (Tutorial 6 §7), with one η width held at its
-  bound: BO₄ position 0.0029 ppm from the covariance, 0.0038–0.0057 ppm from
-  the profile; for the first BO₃ line, Monte-Carlo errors 1.7 to 2.9 times
-  the covariance ones, which agree with it (0.98 to 1.10 times) once the six
+  errors. On the ¹¹B example (Tutorial 6 §7), with three widths held at
+  their bounds: BO₄ position 0.0029 ppm from the covariance, 0.0019 below
+  and 0.0038–0.0062 ppm above from the profile, 0.0033 ppm from Monte Carlo;
+  for the first BO₃ line, Monte-Carlo errors 1.2 to 1.45 times the
+  covariance ones, which agree with it (0.95 to 1.15 times) once the six
   held parameters are fixed in the recipe. Quote the larger, and name what
   was held.
 - **The lowest residual is not the physical answer by itself.** The ¹¹B
-  example has at least three minima, reached from different starts of one
-  η (Tutorial 6 §7). The fit from the shipped recipe lowers χ² by 18 % from
-  the η ≈ 0 one, with the η distribution of the first BO₃ line at its
-  bound 1. **Fit > Auto fit** finds one 26.5 % lower still (RMSD 0.0027)
-  whose first line sits at 4.7 ppm with C_Q 1.5 MHz, outside the BO₃ and
-  BO₄ ranges: the lowest residual is the least physical fit. The BO₄
-  position spreads over 0.032 ppm across the three, 7 to 12 times each
-  quoted error; no error bar contains the choice of minimum. Check fitted
+  example has at least four minima (Tutorial 6 §7); its recipe bounds the
+  BO₃ η at 0.8, the top of the literature range. The fit from the shipped
+  recipe lowers χ² by 19 % from the η = 0 one, with the η distribution of
+  the first BO₃ line at its bound 1. **Fit > Auto fit** finds two about
+  50 % lower still (RMSD 0.0023 and 0.0022) whose second line moves to
+  5.2 ppm with C_Q 1.65 MHz, or to 1.8 ppm under the BO₄ line, outside the
+  BO₃ and BO₄ ranges: the lowest residual is the least physical fit, and
+  the η bound does not exclude it. The BO₄ position spreads over 0.075 ppm
+  across the four, 11 to 29 times each quoted error; no error bar contains
+  the choice of minimum. The same start can also end in different minima
+  from one run to the next. Check fitted
   parameters against what is known of the material (literature ranges in
   `larmor/help/shift-ranges.md`, other experiments such as MQMAS), bound
   each line to its species' range, say when the spectrum cannot decide, and

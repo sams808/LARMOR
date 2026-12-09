@@ -165,6 +165,41 @@ def test_the_kick_alone_finishes_a_stall(monkeypatch):
     assert res.converged and _notes(r) == []
 
 
+def test_an_error_pass_cut_at_its_cap_hands_its_point_to_the_restart(monkeypatch):
+    """The covariance pass gets COVARIANCE_JACOBIANS Jacobians' worth of
+    evaluations (on the 11B example one ran 15 711, 473 s). Cut there, it
+    has no errors but a lower point; the restart must go on from it and
+    reach the Gaussian the data were generated from. Continuation and kick
+    off, so that nothing else can leave the slope."""
+    monkeypatch.setattr(fitmod, "FIRST_PASS_CONTINUATIONS", 0)
+    monkeypatch.setattr(fitmod, "STALL_KICKS", 0)
+    monkeypatch.setattr(fitmod, "COVARIANCE_JACOBIANS", 2)
+    real = fitmod.lmfit.minimize
+    calls = []
+
+    def spy(fcn, params, **k):
+        if k.get("method") == "least_squares" and not calls:
+            k = dict(k, xtol=0.5)                     # stop the first pass early
+        out = real(fcn, params, **k)
+        calls.append((k.get("method"), k.get("max_nfev"),
+                      bool(getattr(out, "aborted", False)), getattr(out, "chisqr", None)))
+        return out
+
+    monkeypatch.setattr(fitmod.lmfit, "minimize", spy)
+    r, x, y = _gauss_case()
+    res = fitmod.fit(r, x, y, window_ppm=WINDOW)
+    cut = [c for c in calls if c[0] == "leastsq" and c[2]]
+    assert cut, calls                                  # the cap was reached ...
+    assert cut[0][1] == 2 * (3 + 1)                    # ... at 2 Jacobians, 3 free
+    assert cut[0][3] < calls[0][3]                     # ... below the stalled pass
+    i = calls.index(cut[0])
+    assert calls[i + 1][0] == "least_squares"          # the restart went on from it
+    p = r.sites[0].params
+    for name, true in TRUE.items():
+        assert p[name].value == pytest.approx(true, abs=0.01)
+    assert res.converged and _notes(r) == []
+
+
 def test_a_pass_stopped_on_the_step_test_at_its_minimum_is_left_alone(monkeypatch):
     """The 27Al example stops on the step test at its minimum: no continuation
     and no extra pass may run (its evaluations, and the M1 timings, stand).
@@ -206,7 +241,12 @@ def test_the_11b_example_started_at_eta_01_reaches_a_minimum():
     7.13e11, and the fit reported convergence; refits from nudges of 0.01 ppm
     reached 6.12e11. With status 1-4 tested and the stall kick (fit.
     STALL_KICK) it ends at 6.12e11, where no nudge lowers chi2
-    (paper/measurements/scripts/m2q_b11_stall_probe.py)."""
+    (paper/measurements/scripts/m2q_b11_stall_probe.py).
+
+    With the bound at 0.8 (same day) it ends at the shipped start's minimum
+    (5.4116e11, eta 0.768), but one covariance pass took 15 711 evaluations
+    (473 s) on the way; capped at COVARIANCE_JACOBIANS the fit takes 63 s
+    to the same chi2 within 1e-5 (m2u_b11_call_log.py)."""
     import copy
     from pathlib import Path
 

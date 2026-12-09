@@ -297,6 +297,18 @@ CONVERGED_STATUSES = (1, 2, 3, 4)
 STALL_KICK = 3e-3
 STALL_KICKS = 1
 
+#: The covariance pass (Levenberg-Marquardt from the first pass's end) gets
+#: at most this many Jacobians' worth of evaluations; lmfit's own limit is
+#: 2000 x (free + 1). Where the first pass stalled, the pass is the descent
+#: itself and can creep: measured on the 11B example (eta <= 0.8) started at
+#: s0.eta = 0.1, one pass took 15 711 evaluations and 473 s to go from chi2
+#: 7.24e11 to 5.57e11, and in another process a pass ran to lmfit's limit
+#: (34 000, 27 min) from the shipped start; the passes that end at a minimum
+#: took 24 to 317 (paper/measurements/scripts/m2u_b11_call_log.py). A pass
+#: cut here hands its point to the restart (least_squares) like any lower
+#: point it finds.
+COVARIANCE_JACOBIANS = 50
+
 
 
 #: a residual whose norm is at most this fraction of the data's is at the
@@ -969,13 +981,17 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
                     held_inert.append(n)
                 if not any(p.vary for p in retry_params.values()):
                     break
+                n_retry = sum(1 for q in retry_params.values() if q.vary and not q.expr)
                 retry = lmfit.minimize(residual, retry_params, method="leastsq",
-                                       iter_cb=iter_cb, **_retry_kws, **_tol_kws(tol))
+                                       iter_cb=iter_cb, **_retry_kws, **_tol_kws(tol),
+                                       max_nfev=COVARIANCE_JACOBIANS * (n_retry + 1))
                 if _stop["hit"]:
                     break
+                # a pass cut at COVARIANCE_JACOBIANS (aborted, the user's Stop
+                # is handled above) still ends at a point with its chi2: the
+                # restart below goes on from it if it is lower
                 rc = getattr(retry, "chisqr", None)
-                if (not getattr(retry, "aborted", False) and rc is not None
-                        and (lowest is None or rc < lowest.chisqr)):
+                if rc is not None and (lowest is None or rc < lowest.chisqr):
                     lowest = retry
                 if retry.errorbars:
                     best, best_held = retry, list(held_bounds)
