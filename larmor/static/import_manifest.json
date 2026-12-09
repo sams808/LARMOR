@@ -1587,6 +1587,7 @@
    "larmor.io.bundle",
    "larmor.io.varian",
    "larmor.loader",
+   "larmor.processing",
    "larmor.provenance",
    "larmor.qcpmg_fields",
    "larmor.quantitativity",
@@ -1830,6 +1831,7 @@
    "larmor.desktop.qcpmg_dialog",
    "larmor.desktop.qcpmg_fields_dialog",
    "larmor.distcheck.engine_specialty",
+   "larmor.fourier",
    "larmor.qcpmg_fields",
    "larmor.sidebands"
   ],
@@ -2175,6 +2177,9 @@
    "larmor.processing",
    "larmor.referencing",
    "larmor.series"
+  ],
+  "nmrglue.fileio.bruker": [
+   "larmor.io.bruker"
   ],
   "numpy": [
    "larmor.app",
@@ -2537,6 +2542,7 @@
   ],
   "scipy.signal": [
    "larmor.distcheck.engine_specialty",
+   "larmor.models.quadrupolar",
    "larmor.processing",
    "larmor.sidebands",
    "larmor.twod"
@@ -2680,6 +2686,7 @@
    "mrsimulator.spin_system.tensors",
    "mrsimulator.utils.collection",
    "nmrglue",
+   "nmrglue.fileio.bruker",
    "numpy",
    "pybaselines",
    "pydantic",

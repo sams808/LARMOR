@@ -321,9 +321,37 @@ def _read_2rr(ref: BrukerRef) -> NMRData:
                    is_pseudo2d=pseudo, warnings=warnings, hyper=hyper)
 
 
+def remove_digital_filter(dic: dict, data: np.ndarray) -> np.ndarray:
+    """Remove the Bruker DSP group delay (GRPDLY, or the DSPFVS/DECIM table
+    value nmrglue uses) from a FID or a ser, the fractional part included.
+
+    nmrglue shifts by the integer part (truncate=True); the fraction is a
+    linear phase over SIGNED frequencies, exp(2 pi i frac f / SW), applied
+    here. nmrglue's truncate=False applies the whole delay as a ramp over the
+    UNsigned bin index 0..N-1 instead, which puts a step of
+    360 x frac(GRPDLY) degrees at the carrier: every line on the negative
+    side carried it (4.6 deg at the shipped 68.0127, 180 deg at 67.5) --
+    LARMOR 0.17-dev f915225 to this fix (found in the ssNake comparison,
+    paper/measurements/ssnake_compare)."""
+    from nmrglue.fileio.bruker import bruker_dsp_table
+
+    acq = dic["acqus"]
+    g = float(acq.get("GRPDLY", 0) or 0)
+    if g <= 0:
+        dspfvs, decim = int(acq.get("DSPFVS", 0)), acq.get("DECIM")
+        g = float(bruker_dsp_table[dspfvs][decim]) if dspfvs < 14 else 0.0
+    out = ng.bruker.remove_digital_filter(dic, data, truncate=True)
+    frac = g - np.floor(g)
+    if frac > 0.0:
+        k = np.fft.fftfreq(out.shape[-1])
+        out = np.fft.ifft(np.fft.fft(out, axis=-1)
+                          * np.exp(2j * np.pi * frac * k), axis=-1)
+    return out
+
+
 def _read_fid(ref: BrukerRef) -> NMRData:
     dic, fid = ng.bruker.read(str(ref.expno))
-    fid = ng.bruker.remove_digital_filter(dic, fid, truncate=False)
+    fid = remove_digital_filter(dic, fid)
     acqus = dic["acqus"]
     meta = _meta_1d(acqus, _read_title(ref.expno / "pdata" / "1"), ref.expno)
     ax = Axis(meta["nucleus"], "s", None, obs_MHz=meta["larmor_MHz"],
@@ -348,7 +376,7 @@ def _read_ser(ref: BrukerRef) -> NMRData:
             ser = ser.reshape(-1, ncomplex)
         else:
             ser = ser.reshape(td1, -1)
-    ser = ng.bruker.remove_digital_filter(dic, ser, truncate=False)
+    ser = remove_digital_filter(dic, ser)
     # drop trailing all-zero rows: a ser is often stored with one extra blank
     # acquisition beyond the real array length
     nonzero = np.abs(ser).sum(axis=1) > 0

@@ -44,6 +44,10 @@ A window $w(t)$ trades resolution for sensitivity (Lindon & Ferrige 1980):
   first-order phase of almost 360° across the spectral width: a line at a
   quarter of the width from the centre came out about 90° out of phase. Phase
   values saved for raw data with such a GRPDLY need a new first-order phase.
+  The fraction is applied as a phase that is linear in the signed offset from
+  the carrier; an intermediate 0.17 development build applied it over the
+  unsigned point index, which left a phase step of 360° × the fraction at the
+  carrier (4.6° for GRPDLY 68.0127, 180° for 67.5) on every line below it.
 
 ---
 

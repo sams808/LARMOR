@@ -47,7 +47,8 @@ def from_bruker_fid(expno_path: str) -> Spectrum1D:
     import nmrglue as ng
 
     dic, fid = ng.bruker.read(str(expno_path))
-    fid = ng.bruker.remove_digital_filter(dic, fid, truncate=False)
+    from larmor.io.bruker import remove_digital_filter
+    fid = remove_digital_filter(dic, fid)
     acqus = dic["acqus"]
     return Spectrum1D(x_ppm=None, y=fid.astype(complex),
                       sfo1_MHz=float(acqus["SFO1"]),
