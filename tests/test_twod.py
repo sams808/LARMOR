@@ -360,6 +360,100 @@ def test_2d_symmetrize():
     assert np.max(np.abs(ds.z - ds.z.T)) < 1e-9            # symmetric now
 
 
+def _mrsimulator_3qmas_map(cq, eta, iso, fwhm, f2w, f1w, n2=256, n1=128, larmor=130.3):
+    """27Al 3QMAS map of one site straight from mrsimulator's ThreeQ_VAS (not
+    through larmor.twod): F1 converted to the δ1-isotropic convention with the
+    analytic spin-5/2 scale -17/31, Gaussian broadening of `fwhm` ppm on both
+    axes with scipy."""
+    from mrsimulator import Simulator
+    from mrsimulator.method import SpectralDimension
+    from mrsimulator.method.lib import ThreeQ_VAS
+    from mrsimulator.spin_system.isotope import Isotope
+    from mrsimulator.utils.collection import single_site_system_generator
+    from scipy.ndimage import gaussian_filter
+
+    cs = -17.0 / 31.0
+    b0 = larmor / abs(Isotope(symbol="27Al").gyromagnetic_ratio)
+    nat = sorted((cs * f1w[0], cs * f1w[1]))
+    m = ThreeQ_VAS(channels=["27Al"], magnetic_flux_density=b0, spectral_dimensions=[
+        SpectralDimension(count=n1, spectral_width=(nat[1] - nat[0]) * larmor,
+                          reference_offset=0.5 * (nat[0] + nat[1]) * larmor),
+        SpectralDimension(count=n2, spectral_width=(f2w[1] - f2w[0]) * larmor,
+                          reference_offset=0.5 * (f2w[0] + f2w[1]) * larmor)])
+    systems = single_site_system_generator(
+        isotope="27Al", isotropic_chemical_shift=[iso],
+        quadrupolar={"Cq": [cq * 1e6], "eta": [eta]}, abundance=[100.0])
+    sim = Simulator(spin_systems=systems if isinstance(systems, list) else [systems],
+                    methods=[m])
+    sim.run()
+    ds = sim.methods[0].simulation
+
+    def ppm(c):
+        return np.asarray(c.value if str(c.unit) == "ppm" else c.to("Hz").value / larmor)
+
+    f2, f1 = ppm(ds.x[0].coordinates), ppm(ds.x[1].coordinates) / cs
+    o2, o1 = np.argsort(f2), np.argsort(f1)
+    f2, f1 = f2[o2], f1[o1]
+    z = np.asarray(ds.y[0].components[0].real, float)[np.ix_(o1, o2)]
+    sig = fwhm / (2.0 * np.sqrt(2.0 * np.log(2.0)))
+    z = gaussian_filter(z, (sig / (f1[1] - f1[0]), sig / (f2[1] - f2[0])))
+    return twod.Data2D(f2_ppm=f2, f1_ppm=f1, z=z / z.max(), nucleus="27Al",
+                       larmor_MHz=larmor)
+
+
+@pytest.mark.parametrize("start", [(4.0, 0.6, 14.0), (4.8, 0.1, 16.0)])
+def test_2d_discrete_site_fit_recovers_an_off_grid_cq_and_eta(start):
+    """mrsimulator's own 3QMAS map of a 27Al site at C_Q 4.37 MHz, η 0.37
+    (between the default basis points, 0.41 MHz and 0.2 apart) is fitted from
+    starts 0.4 MHz and 0.27 in η away, with the F1 reference held at its true
+    0. A discrete site took the nearest basis pattern until 2026-12-09: C_Q and
+    η then stayed at the start exactly (the staircase had no gradient)."""
+    twod.clear_kernel_cache()
+    data = _mrsimulator_3qmas_map(4.37, 0.37, 15.0, 1.5, (-25.0, 40.0), (-15.0, 45.0))
+    cq0, eta0, iso0 = start
+    site = SiteModel(model="quad_ct", label="a", params={
+        "isotropic_chemical_shift_ppm": Param(iso0),
+        "Cq_MHz": Param(cq0, min=1.0, max=8.0), "eta": Param(eta0, min=0.0, max=1.0),
+        "shift_fwhm_ppm": Param(2.0, min=0.1, max=10.0), "amplitude": Param(1.0, min=0.0)})
+    r = Recipe(nucleus="27Al", larmor_frequency_MHz=130.3, sites=[site])
+    r.mqmas_f1_ref_ppm = 0.0
+    r.mqmas_f1_ref_vary = False
+    twod.fit_2d(r, data)
+    p = r.sites[0].params
+    assert p["Cq_MHz"].value == pytest.approx(4.37, abs=0.02)
+    assert p["eta"].value == pytest.approx(0.37, abs=0.02)
+    assert p["isotropic_chemical_shift_ppm"].value == pytest.approx(15.0, abs=0.1)
+    assert p["Cq_MHz"].stderr is not None and p["Cq_MHz"].stderr > 0
+
+
+def _analytic_qis_slope(spin, p):
+    """QIS-axis slope in the δ1-isotropic plane from the second-order coefficients
+    of a symmetric (m, -m) transition, C0(m) = 2m[I(I+1) - 3m²] (isotropic) and
+    C4(m) = 2m[18I(I+1) - 34m² - 5] (fourth rank): the echo ratio k cancels C4,
+    F1 = p-quantum + k·CT, scaled so the CS axis is the diagonal."""
+    a = spin * (spin + 1.0)
+    c0 = lambda m: 2 * m * (a - 3 * m * m)
+    c4 = lambda m: 2 * m * (18 * a - 34 * m * m - 5)
+    m = p / 2.0
+    k = -c4(m) / c4(0.5)
+    return (c0(m) + k * c0(0.5)) / (p + k) / c0(0.5)
+
+
+@pytest.mark.parametrize("nuc,larmor,method,spin,p", [
+    ("27Al", 130.3, "3QMAS", 2.5, 3), ("27Al", 130.3, "5QMAS", 2.5, 5),
+    ("11B", 64.2, "3QMAS", 1.5, 3), ("17O", 54.2, "3QMAS", 2.5, 3),
+    ("51V", 131.5, "3QMAS", 3.5, 3)])
+def test_qis_slope_matches_the_second_order_coefficients(nuc, larmor, method, spin, p):
+    """The simulated QIS slope equals the analytic one (-10/17 in this convention
+    for every spin and p), also at low field: fixed 1 and 6 MHz probes gave
+    -0.5820 for 27Al at 130 MHz and NaN for 11B at 64 MHz (probe outside the
+    simulation window)."""
+    expected = _analytic_qis_slope(spin, p)
+    assert expected == pytest.approx(-10 / 17, abs=1e-12)
+    twod._QIS_SLOPE_CACHE.clear()
+    assert twod.qis_slope(nuc, larmor, method) == pytest.approx(expected, abs=5e-4)
+
+
 def test_qis_slope_is_spin_dependent():
     """The QIS-axis slope (and F1 CS-scale) are computed from the nucleus spin —
     27Al 3QMAS ≈ -0.58 with c = -17/31; a different spin gives different values."""

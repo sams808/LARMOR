@@ -172,6 +172,19 @@ limit remains: the round linewidth is never narrower than one point of the fit
 grid (a box of one point), so a site with line = 0 is drawn at the smallest
 width the grid can show.
 
+**Crystalline (Quad CT) sites.** A discrete site is simulated at its own
+$C_Q$ and $\eta$ on the fit grid, so both are fitted continuously and get an
+error. Before 0.17 such a site took the nearest pattern of the kernel's
+(C_Q, η) grid (0.41 MHz and 0.2 apart by default): the map did not change
+between grid points, and the fit returned the starting $C_Q$ and $\eta$
+unchanged, without an error. On a simulated ²⁷Al map (C_Q 4.37 MHz,
+η 0.37, both between grid points) the fit now ends within 0.004 MHz and
+0.001 of the true values from starts 0.4 MHz and 0.27 away, with the F1
+reference held at its true value. With the F1 reference free, a start far
+from the peak can stop elsewhere, because the reference is placed once by a
+coarse search at the start values: start close to the contour, or fix the
+reference when it is known.
+
 ### Constraining overlapping sites
 
 If a weak site drifts under a strong one (e.g. Al⁽⁵⁾ under Al⁽⁴⁾), constrain it

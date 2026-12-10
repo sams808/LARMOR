@@ -58,6 +58,38 @@ def test_quad_first_carries_enough_sidebands_at_slow_spinning():
     assert abs(float(np.sum(x * y) / np.sum(y))) < 0.5
 
 
+def _manifold_centre_of_gravity(spin, larmor, cq, eta):
+    """Whole-spectrum centre of gravity (ppm) at MAS: every transition m <-> m-1
+    sits at its isotropic second-order shift
+    -(3/40) [I(I+1) - 9m(m-1) - 3] / [I^2 (2I-1)^2] (P_Q/nu0)^2 1e6, weighted
+    I(I+1) - m(m-1); m = 1/2 is the textbook central-transition shift."""
+    a = spin * (spin + 1.0)
+    ms = np.arange(spin, -spin, -1.0)
+    w = a - ms * (ms - 1.0)
+    d = (-(3.0 / 40.0) * (a - 9.0 * ms * (ms - 1.0) - 3.0)
+         / (spin ** 2 * (2 * spin - 1) ** 2)
+         * cq ** 2 * (1.0 + eta ** 2 / 3.0) / larmor ** 2 * 1e6)
+    return float(np.sum(w * d) / np.sum(w))
+
+
+@pytest.mark.parametrize("nuc,spin,larmor,rate,cq", [
+    ("27Al", 2.5, 208.5, 10000.0, 1.0),     # was 64 sidebands: -0.32 ppm, analytic +0.110
+    ("23Na", 1.5, 158.7, 10000.0, 0.576),   # was 64 sidebands: -0.22 ppm, analytic +0.264
+    ("27Al", 2.5, 130.3, 4000.0, 0.5)])
+def test_quad_first_centre_of_gravity_matches_the_second_order_shifts(nuc, spin, larmor,
+                                                                       rate, cq):
+    """The sideband count leaves a margin past the outer satellite: with the
+    bare reach the manifold's centre of gravity fell 0.4-0.5 ppm short of the
+    analytic second-order value when the reach was 90-95 % of the half-span."""
+    x = np.linspace(-3000, 3000, 24001)
+    ctx = SimContext(nuc, larmor, rate, x)
+    v = {"isotropic_chemical_shift_ppm": 0.0, "Cq_MHz": cq, "eta": 0.0,
+         "shift_fwhm_ppm": 3.0, "amplitude": 1.0}
+    y = models.get("quad_first").render(v, ctx)
+    cog = float(np.sum(x * y) / np.sum(y))
+    assert cog == pytest.approx(_manifold_centre_of_gravity(spin, larmor, cq, 0.0), abs=0.01)
+
+
 def test_transition_weights_are_the_textbook_ratios():
     from larmor.models._singlesite import transition_weights
 

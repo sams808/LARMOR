@@ -826,7 +826,7 @@ def _sstr_twod(say, ctx) -> None:
             pos.append(f"C_Q {cq:g} eta {eta:g}: F2 {f2c:.2f} / F1 {f1c:.2f} (analytic {30.0 + d2:.2f} / "
                        f"{30.0 - 10.0 / 17.0 * d2:.2f})")
         slope = twod.qis_slope("27Al", nu0)
-        _check(abs(slope + 10.0 / 17.0) < 0.02, f"qis_slope {slope:.4f}, expected -10/17 = {-10.0 / 17.0:.4f}")
+        _check(abs(slope + 10.0 / 17.0) < 1e-3, f"qis_slope {slope:.4f}, expected -10/17 = {-10.0 / 17.0:.4f}")
         say(f"twod: 3QMAS kernel {k.K.shape} in {t_k:.2f} s, F1 shift scale {k.f1_cs_scale:.5f} (-17/31); "
             f"d_iso 30 ppm sites, {'; '.join(pos)}; QIS slope {slope:.3f} (-10/17)")
         # a Czjzek site is drawn from one ensemble pattern scaled to sigma

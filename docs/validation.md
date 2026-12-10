@@ -77,10 +77,11 @@ the second start 63.0 / 31.2 / +0.4 at 0.017073, dmfit's shapes 0.017499, 2.469 
 A broader real-data check ([§5.7](#fig7)) imports 20 published dmfit fits from
 a peer-reviewed paper (Soudani *et al.* 2024, $^{11}$B pressure series) with
 zero warnings and exact parameter agreement. A fourth check ([§5.8](#fig8))
-fits the same paper's 8 real $^{11}$B 3QMAS datasets with LARMOR's own 2D
-engine: seeded at the published BO₃ parameters, every fit stays there (mean
-|ΔC_Q| = 0.008 MHz across 16 sites), confirming the published values against
-the raw 2D data through a fully independent engine. Two software defects
+fits the same paper's 8 processed $^{11}$B 3QMAS maps with LARMOR's own 2D
+engine: with the F1 reference held at 0, fits from three starts end at the
+same C_Q, 0.00–0.14 MHz from the published BO₃ values (mean 0.036 MHz across
+16 sites); with the reference fitted, C_Q of the Ca-glass sites is not fixed by
+the cropped maps alone. Two software defects
 surfaced during these real-data checks and were fixed with regression tests
 ([§5.9](#issues)).
 
@@ -226,10 +227,12 @@ invariant $\sqrt{\langle P_Q^2\rangle}$ rather than a single $C_Q$.
 ($\delta_\text{iso}=60$ ppm, $\sigma_{C_Q}=1.6$ MHz). LARMOR rescales the F1
 axis to the δ1-isotropic convention, so a pure-chemical-shift site would sit
 on the CS diagonal (dashed). A quadrupolar site's ridge is displaced off the
-diagonal and runs along the QIS axis (slope −0.58, measured from reference
+diagonal and runs along the QIS axis (slope −0.588, measured from reference
 simulations rather than assumed). Projecting the ridge back along the QIS
 axis to the diagonal — the standard graphical construction — recovers
-$\delta_\text{iso} = 59.8$ ppm against the input 60.0 ppm. The fitted
+$\delta_\text{iso} = 60.0$ ppm against the input 60.0 ppm (the ridge maximum
+is a point of the kernel grid, 0.63 ppm in F2 and 1.5 ppm in F1, so the
+construction is good to about ±0.5 ppm; finer kernel grids give 60.05). The fitted
 $\delta_\text{iso}$ is therefore the true isotropic chemical shift (the
 publication quantity), while $C_Q/P_Q$ come from the quadrupolar kernel. A
 single fitted F1 reference offset $\beta$ absorbs residual referencing and
@@ -357,30 +360,40 @@ parameter values match Table 2's BO3-1/BO3-2 columns exactly, so import
 fidelity extends to these files too (28 dmfit files in total round-trip from
 this one paper).
 
-**LARMOR's 2D engine confirms the published BO₃ parameters against the raw
-3QMAS data.** This is the first use of `larmor.twod` on <sup>11</sup>B (every
-prior 2D fit, synthetic or real, was <sup>27</sup>Al). All 8 `2rr` datasets
-were fit with two discrete `quad_ct` sites over the BO₃ ridge (kernel:
-0.1 MHz C<sub>Q</sub> steps; data cropped to F2 ∈ [2, 26], F1 ∈ [15, 29] ppm
-to exclude the dominant, unmodelled BO₄ peak).
+**LARMOR's 2D engine on the processed 3QMAS maps.** All 8 `2rr` maps were fit
+with two discrete `quad_ct` BO₃ sites (η held at the published value; δiso,
+C<sub>Q</sub>, Gaussian width and amplitude fitted), the data cropped to
+F2 ∈ [2, 26], F1 ∈ [15, 29] ppm to leave out the dominant, unmodelled BO₄ peak,
+the kernel built on the wider window F2 ∈ [−20, 40], F1 ∈ [−3, 31] ppm of the
+same map (it must hold the δiso = 0 patterns). Starts: the published values,
+and every C<sub>Q</sub> ±0.2 MHz with δiso ±1 ppm.
+<!-- measured 2026-12-09: paper/measurements/scripts/m2x_b11_mqmas_bo3.py (not in the repository) -->
 
-- Seeded at the published values, every fit stays there. Across all 16 sites,
-  mean |Δδiso| = 0.54 ppm and mean |ΔC<sub>Q</sub>| = 0.008 MHz (max 0.086),
-  with the fitted F1 reference offset |β| ≤ 0.6 ppm; the published parameters
-  sit at (or within noise of) a local optimum of LARMOR's independent
-  mrsimulator-based residual, with peak-normalised RMSD 0.011–0.043.
-- When instead seeded ±0.2 MHz / ±1 ppm off the published values (0.2 MHz
-  being the paper's own stated C<sub>Q</sub> uncertainty), δiso converges
-  back to within ≈1 ppm but C<sub>Q</sub> largely stays within ±0.2 MHz of
-  wherever it started. This measures how strongly the data constrain
-  C<sub>Q</sub> for two overlapping BO₃ distributions: to about ±200 kHz,
-  which is the uncertainty the paper itself quotes. The two analyses agree
-  both on the values and on how well-determined they are.
+- With the F1 reference β held at 0, the three starts end at the same point for
+  all 16 sites (C<sub>Q</sub> within 0.02 MHz of each other), 0.00–0.14 MHz
+  from the published C<sub>Q</sub> (mean 0.036 MHz) and 0.04–2.2 ppm from the
+  published δiso (mean 0.77 ppm; the largest offsets are the weaker BO₃ line
+  of the Ca glasses). Peak-normalised RMSD 0.031–0.075.
+- With β fitted, from the published start: mean |Δδiso| 0.68 ppm (max 2.1),
+  mean |ΔC<sub>Q</sub>| 0.040 MHz (max 0.086), |β| ≤ 0.64 ppm. From the start
+  0.2 MHz below, three of the four Ca maps end with the first BO₃ line at
+  C<sub>Q</sub> 1.85–1.94 MHz and β = +2.1 to +2.7 ppm, at an RMSD slightly
+  below that of the published start (0.0602 against 0.0620 for the 2 GPa
+  Ca21B18 map); the fourth stops at 2.30 MHz (β +1.6 ppm, higher RMSD).
+  C<sub>Q</sub>, δiso and the F1 reference trade off on these cropped maps,
+  so the 2D fit alone does not fix C<sub>Q</sub> there. The four Na maps
+  end within 0.13 MHz of the published values from every start.
+
+Until 0.17 a discrete 2D site took the nearest pattern of the kernel's
+(C<sub>Q</sub>, η) grid, so its C<sub>Q</sub> could not move during a fit.
+The earlier version of this section ("C<sub>Q</sub> largely stays within
+±0.2 MHz of wherever it started", read as the data constraining C<sub>Q</sub>
+to ±200 kHz) measured that grid, not the data.
 
 A workflow note: with an unmodelled dominant peak (here BO₄) inside the
 fitted region, the coarse F1-reference search can lock onto it. Crop the data
-region to the sites actually being modelled; out-of-region experiment samples
-as zero by design.
+region to the sites actually being modelled, and build the kernel on a window
+that holds the δiso = 0 patterns.
 
 ### 5.9 Issues found during validation <a name="issues"></a>
 

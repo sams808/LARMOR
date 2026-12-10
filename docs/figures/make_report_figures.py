@@ -267,21 +267,23 @@ def fig4():
 
     lo, hi = 20, 95
     ax.plot([lo, hi], [lo, hi], color=BLACK, lw=1.2, ls=(0, (5, 4)))
-    ax.text(hi - 2, hi - 5, "CS diagonal\n(pure chemical shift)", color=BLACK,
-            fontsize=8.3, ha="right", va="top")
+    ax.text(44, 33, "CS diagonal\n(pure chemical shift)", color=BLACK,
+            fontsize=8.3, ha="right", va="center")
     # QIS axis through the ridge peak; slope from twod.qis_slope
     f2q = np.array([f2p - 32, f2p + 22])
     f1q = f1p + slope * (f2q - f2p)
     ax.plot(f2q, f1q, color=VERM, lw=1.6)
-    ax.text(f2p - 30, f1p + slope * (-30) - 1.0,
-            "QIS axis\n(slope %.2f)" % slope, color=VERM, fontsize=8.3,
-            ha="left", va="top")
+    ax.text(f2q[0], f1q[0] + 3.0,
+            "QIS axis\n(slope %.3f)" % slope, color=VERM, fontsize=8.3,
+            ha="center", va="top")
     ax.plot([f2p], [f1p], "o", color=BLUE, ms=7, zorder=6)
     # the intersection = recovered delta_iso
     ax.plot([iso_graph], [iso_graph], "*", color=GREEN, ms=15, zorder=7)
     ax.annotate(r"$\delta_{iso}$ = %.1f ppm  (set 60.0)" % iso_graph,
-                (iso_graph, iso_graph), textcoords="offset points",
-                xytext=(10, 8), fontsize=9, color=GREEN, fontweight="bold")
+                (iso_graph, iso_graph), xytext=(93, 38), textcoords="data",
+                ha="left", va="center", fontsize=9, color=GREEN, fontweight="bold",
+                arrowprops=dict(arrowstyle="-|>", color=GREEN, lw=0.9,
+                                shrinkA=2, shrinkB=7))
     ax.set_xlim(95, 5); ax.set_ylim(95, 30)          # both axes NMR-decreasing
     ax.set_xlabel(r"F2 — MAS dimension (ppm)")
     ax.set_ylabel(r"F1 — isotropic dimension ($\delta_1$, ppm)")

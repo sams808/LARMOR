@@ -8,7 +8,9 @@ Architecture mirrors the 1D engine exactly, one dimension up:
   * czjzek / ext_czjzek sites are then just REWEIGHTINGS of that basis, so a
     fit iteration costs one matrix product -- the same trick that makes the
     1D Czjzek fits fast;
-  * discrete sites (quad_ct) simulate on demand with an LRU cache.
+  * discrete sites (quad_ct, quad_csa) are simulated at their own (Cq, eta)
+    on the kernel's grid, cached on 1 kHz / 0.001 keys and interpolated
+    linearly between neighbouring keys (discrete_pattern_2d).
 
 The isotropic dimension follows mrsimulator's convention: its ThreeQ_VAS
 method already applies the standard shearing/scaling affine transform, so F1
@@ -17,15 +19,25 @@ is a true isotropic axis and no manual shear factor has to be hardcoded here.
 from __future__ import annotations
 
 import warnings
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 
 _KERNEL2D_CACHE: dict[tuple, "Kernel2D"] = {}
+#: exact single-site 2D patterns of discrete sites, see discrete_pattern_2d;
+#: least recently used entries go first (a 96 x 192 pattern is 147 kB)
+_DISCRETE2D_CACHE: "OrderedDict[tuple, np.ndarray]" = OrderedDict()
+DISCRETE2D_CACHE_SIZE = 512
 _CZJZEK_UNIT_CACHE: dict[tuple, tuple] = {}
 
 METHODS = {"3QMAS": "ThreeQ_VAS", "5QMAS": "FiveQ_VAS", "ST1": "ST1_VAS"}
+
+#: CT second-order shift (ppm) of the larger probe of qis_slope: 15 ppm keeps both
+#: probes' F1 and F2 positions well inside the +-200 ppm simulation window, with
+#: the smaller probe's pattern spanning several of its 0.39 ppm points.
+QIS_PROBE_PPM = 15.0
 
 #: user-tunable MQMAS kernel resolution (dmfit Computing parameters, nuQ block).
 MQMAS_SETTINGS = {"n2": 192, "n1": 96, "n_cq": 40, "n_eta": 6, "cq_max_MHz": 16.0}
@@ -33,6 +45,7 @@ MQMAS_SETTINGS = {"n2": 192, "n1": 96, "n_cq": 40, "n_eta": 6, "cq_max_MHz": 16.
 
 def clear_kernel_cache():
     _KERNEL2D_CACHE.clear()
+    _DISCRETE2D_CACHE.clear()
     _CZJZEK_UNIT_CACHE.clear()
 
 
@@ -371,8 +384,15 @@ def qis_slope(nucleus: str, larmor_MHz: float, method: str = "3QMAS") -> float:
     """Slope dF1/dF2 of the quadrupolar-induced-shift (QIS) axis in the
     δ1-isotropic MQMAS plane: the direction a site moves as C_Q grows at fixed
     δiso. The chemical-shift (CS) axis is the diagonal (slope 1); the QIS axis
-    slope is spin/coherence dependent (≈ -0.58 for ²⁷Al 3QMAS). Measured from two
-    reference simulations so it is correct for any nucleus/method."""
+    slope is measured from the centres of gravity of two reference simulations, not
+    assumed; it comes out at -10/17 within 0.02 % for spins 3/2, 5/2 and 7/2 and for
+    3QMAS, 5QMAS and ST1 (paper/measurements, 2026-12-09). The two probe C_Q are
+    sized from the analytic central-transition shift
+    (convert.ct_second_order_shift_ppm), so both powder patterns span many points of
+    the simulation grid and stay inside its window at any field. Fixed 1 and 6 MHz
+    probes on 384 points gave -0.5820 for ²⁷Al at 130 MHz (the 1 MHz pattern,
+    0.35 ppm wide, inside one 1-ppm point) and NaN for ¹¹B at 64 MHz (the 6 MHz
+    probe outside the window)."""
     key = (nucleus, float(larmor_MHz), method)   # exact: see build_mqmas_kernel
     if key in _QIS_SLOPE_CACHE:
         return _QIS_SLOPE_CACHE[key]
@@ -382,17 +402,24 @@ def qis_slope(nucleus: str, larmor_MHz: float, method: str = "3QMAS") -> float:
     from mrsimulator.spin_system.isotope import Isotope
     from mrsimulator.utils.collection import single_site_system_generator
 
+    from .convert import ct_second_order_shift_ppm
+
     cs = f1_cs_scale(nucleus, larmor_MHz, method)
-    B0 = larmor_MHz / abs(Isotope(symbol=nucleus).gyromagnetic_ratio)
-    cqs = [1.0e6, 6.0e6]                            # two probe C_Q at δiso = 0
+    iso = Isotope(symbol=nucleus)
+    B0 = larmor_MHz / abs(iso.gyromagnetic_ratio)
+    # two probe C_Q at δiso = 0: the larger puts the CT centre of gravity
+    # QIS_PROBE_PPM below δiso, the smaller (half the C_Q) a quarter of that
+    per_mhz2 = abs(ct_second_order_shift_ppm(1.0, float(iso.spin), larmor_MHz))
+    cq_hi = float(np.sqrt(QIS_PROBE_PPM / per_mhz2))
+    cqs = [0.5 * cq_hi * 1e6, cq_hi * 1e6]
     sw = 400.0 * larmor_MHz
     systems = single_site_system_generator(
         isotope=nucleus, isotropic_chemical_shift=[0.0, 0.0],
         quadrupolar={"Cq": cqs, "eta": [0.0, 0.0]}, abundance=[100.0, 100.0])
     m = getattr(method_lib, METHODS[method])(
         channels=[nucleus], magnetic_flux_density=B0,
-        spectral_dimensions=[SpectralDimension(count=384, spectral_width=sw),
-                             SpectralDimension(count=384, spectral_width=sw)])
+        spectral_dimensions=[SpectralDimension(count=1024, spectral_width=sw),
+                             SpectralDimension(count=1024, spectral_width=sw)])
     sim = Simulator(spin_systems=systems, methods=[m])
     sim.config.decompose_spectrum = "spin_system"; sim.run()
     ds = sim.methods[0].simulation
@@ -423,6 +450,10 @@ class Kernel2D:
     nucleus: str = ""
     larmor_MHz: float = 0.0
     method: str = "3QMAS"
+    # (f2_window, f1_window, n2, n1) of build_mqmas_kernel: discrete sites are
+    # simulated on the same grid (discrete_pattern_2d); None = render them from
+    # the basis (bilinear, discrete_site_weights)
+    grid: tuple | None = None
 
     @property
     def shape(self) -> tuple[int, int]:
@@ -448,31 +479,77 @@ class Kernel2D:
                                   cq_MHz, eta, eps)
 
 
-def build_mqmas_kernel(nucleus: str, larmor_MHz: float,
-                       f2_window: tuple[float, float],
-                       f1_window: tuple[float, float],
-                       n2: int = 192, n1: int = 96,
-                       method: str = "3QMAS",
-                       cq_max_MHz: float = 16.0, n_cq: int = 40,
-                       n_eta: int = 6) -> Kernel2D:
-    """Simulate the (Cq, eta) basis of 2D subspectra once (cached).
+def _linear_pairs(grid: np.ndarray, x: float) -> list[tuple[int, float]]:
+    """(index, weight) of the two grid points bracketing x for linear
+    interpolation; x outside the grid takes the end point."""
+    n = len(grid)
+    if n == 1:
+        return [(0, 1.0)]
+    x = min(max(float(x), float(grid[0])), float(grid[-1]))
+    j = int(np.clip(np.searchsorted(grid, x), 1, n - 1))
+    t = (x - float(grid[j - 1])) / (float(grid[j]) - float(grid[j - 1]))
+    return [(j - 1, 1.0 - t), (j, t)]
 
-    Grids are coarser than in 1D on purpose: a 2D basis is n_cq*n_eta*n1*n2
-    floats, so 40x6 on a 96x192 window is ~35 MB -- large but workable, while
-    the 1D grid (80x11) would be 8x that.
 
-    No spin rate: mrsimulator's named 2D methods fix the rotor frequency at
-    the infinite-spinning limit by design (sidebands are not modelled in
-    MQMAS), and reject any other value.
-    """
-    # Exact values, as in engine.build_kernel: a rounded key let two maps a
-    # few 1e-7 apart share the kernel built from the first one's values.
-    key = (nucleus, float(larmor_MHz), tuple(float(v) for v in f2_window),
-           tuple(float(v) for v in f1_window), int(n2), int(n1), method,
-           float(cq_max_MHz), int(n_cq), int(n_eta))
-    if key in _KERNEL2D_CACHE:
-        return _KERNEL2D_CACHE[key]
+def discrete_site_weights(kernel: "Kernel2D", cq_MHz: float, eta: float) -> np.ndarray:
+    """Basis weights of one discrete (C_Q, η) site, bilinear between the four
+    neighbouring basis patterns: the render of a kernel that does not record
+    its grid (``Kernel2D.grid`` None). A blend of two patterns is not the
+    pattern in between, so a fit has a local minimum in every grid cell; built
+    kernels use discrete_pattern_2d instead."""
+    n_cq = len(kernel.cq_grid_MHz)
+    w = np.zeros(n_cq * len(kernel.eta_grid))
+    for ie, we in _linear_pairs(kernel.eta_grid, eta):      # K is eta-major
+        for ic, wc in _linear_pairs(kernel.cq_grid_MHz, cq_MHz):
+            w[ie * n_cq + ic] += we * wc
+    return w
 
+
+def discrete_pattern_2d(kernel: "Kernel2D", cq_MHz: float, eta: float) -> np.ndarray:
+    """The 2D pattern (n1, n2) of one discrete (C_Q, η) site at δiso = 0 on the
+    kernel's grid, simulated for that site (the basis is not used).
+
+    Patterns are cached on 1 kHz / 0.001 keys and interpolated linearly between
+    the neighbouring keys, as in 1D (render_single_site), so the model changes
+    smoothly with C_Q and η. Until 2026-12-09 a discrete site took the nearest
+    basis pattern: C_Q and η were a staircase (0.41 MHz and 0.2 steps on the
+    default grid) that the fit never left, and 2D fits returned the start C_Q
+    exactly, without an error."""
+    from larmor.models._singlesite import _corners
+
+    f2_window, f1_window, n2, n1 = kernel.grid
+    base = (kernel.nucleus, float(kernel.larmor_MHz), kernel.method,
+            tuple(float(v) for v in f2_window), tuple(float(v) for v in f1_window),
+            int(n2), int(n1))
+    cq = abs(float(cq_MHz))
+    corners = [(kq, wq, ke, we)
+               for kq, wq in _corners(cq, 1e-3)
+               for ke, we in _corners(min(max(float(eta), 0.0), 1.0), 1e-3, hi=1.0)]
+    missing = [(kq, ke) for kq, _, ke, _ in corners
+               if base + (kq, ke) not in _DISCRETE2D_CACHE]
+    if missing:
+        _, _, K, _ = _simulate_2d_basis(
+            kernel.nucleus, kernel.larmor_MHz, f2_window, f1_window, n2, n1,
+            kernel.method, np.array([kq * 1e-3 for kq, _ in missing]),
+            np.array([ke * 1e-3 for _, ke in missing]))
+        for (kq, ke), pattern in zip(missing, K):
+            area = float(pattern.sum())     # unit area: batches differ in abundance
+            _DISCRETE2D_CACHE[base + (kq, ke)] = pattern / area if area > 0 else pattern
+    z = np.zeros(kernel.shape)
+    for kq, wq, ke, we in corners:
+        _DISCRETE2D_CACHE.move_to_end(base + (kq, ke))
+        z = z + (wq * we) * _DISCRETE2D_CACHE[base + (kq, ke)]
+    while len(_DISCRETE2D_CACHE) > DISCRETE2D_CACHE_SIZE:
+        _DISCRETE2D_CACHE.popitem(last=False)
+    return z
+
+
+def _simulate_2d_basis(nucleus: str, larmor_MHz: float, f2_window, f1_window,
+                       n2: int, n1: int, method: str, cqs_MHz: np.ndarray,
+                       etas: np.ndarray):
+    """mrsimulator 2D patterns of single sites (C_Q, η) at δiso = 0 on the
+    window grid: (f2_ppm, f1_ppm in the δ1-isotropic convention, K with one
+    (n1, n2) pattern per site, f1_cs_scale), both axes ascending."""
     from mrsimulator import Simulator
     from mrsimulator.method import SpectralDimension
     from mrsimulator.method import lib as method_lib
@@ -484,15 +561,14 @@ def build_mqmas_kernel(nucleus: str, larmor_MHz: float,
     method_cls = getattr(method_lib, METHODS[method])
 
     B0 = larmor_MHz / abs(Isotope(symbol=nucleus).gyromagnetic_ratio)
-    cq_grid = np.linspace(0.05, cq_max_MHz, n_cq)
-    eta_grid = np.linspace(0, 1, n_eta)
-    CQ, ETA = np.meshgrid(cq_grid, eta_grid, indexing="xy")
-    n = CQ.size
-
+    n = len(cqs_MHz)
     systems = single_site_system_generator(
         isotope=nucleus, isotropic_chemical_shift=0.0,
-        quadrupolar={"Cq": (CQ * 1e6).ravel(), "eta": ETA.ravel()},
+        quadrupolar={"Cq": np.asarray(cqs_MHz, float) * 1e6,
+                     "eta": np.asarray(etas, float)},
         abundance=np.full(n, 100.0 / n))
+    if not isinstance(systems, list):
+        systems = [systems]
 
     # f1_window is the desired δ1-ISOTROPIC range (CS on the diagonal, ≈ δiso).
     # mrsimulator returns its sheared F1 scaled by c (= f1_cs_scale), so simulate
@@ -527,9 +603,44 @@ def build_mqmas_kernel(nucleus: str, larmor_MHz: float,
     o2, o1 = np.argsort(f2), np.argsort(f1)        # (cs < 0 flips F1 -> re-sort)
     K = np.array([np.asarray(dv.components[0].real, float)[np.ix_(o1, o2)]
                   for dv in ds.y])
-    kernel = Kernel2D(f2_ppm=np.asarray(f2)[o2], f1_ppm=np.asarray(f1)[o1],
+    return np.asarray(f2)[o2], np.asarray(f1)[o1], K, cs
+
+
+def build_mqmas_kernel(nucleus: str, larmor_MHz: float,
+                       f2_window: tuple[float, float],
+                       f1_window: tuple[float, float],
+                       n2: int = 192, n1: int = 96,
+                       method: str = "3QMAS",
+                       cq_max_MHz: float = 16.0, n_cq: int = 40,
+                       n_eta: int = 6) -> Kernel2D:
+    """Simulate the (Cq, eta) basis of 2D subspectra once (cached).
+
+    Grids are coarser than in 1D on purpose: a 2D basis is n_cq*n_eta*n1*n2
+    floats, so 40x6 on a 96x192 window is ~35 MB -- large but workable, while
+    the 1D grid (80x11) would be 8x that.
+
+    No spin rate: mrsimulator's named 2D methods fix the rotor frequency at
+    the infinite-spinning limit by design (sidebands are not modelled in
+    MQMAS), and reject any other value.
+    """
+    # Exact values, as in engine.build_kernel: a rounded key let two maps a
+    # few 1e-7 apart share the kernel built from the first one's values.
+    key = (nucleus, float(larmor_MHz), tuple(float(v) for v in f2_window),
+           tuple(float(v) for v in f1_window), int(n2), int(n1), method,
+           float(cq_max_MHz), int(n_cq), int(n_eta))
+    if key in _KERNEL2D_CACHE:
+        return _KERNEL2D_CACHE[key]
+
+    cq_grid = np.linspace(0.05, cq_max_MHz, n_cq)
+    eta_grid = np.linspace(0, 1, n_eta)
+    CQ, ETA = np.meshgrid(cq_grid, eta_grid, indexing="xy")   # K is eta-major
+    f2, f1, K, cs = _simulate_2d_basis(nucleus, larmor_MHz, f2_window, f1_window,
+                                       n2, n1, method, CQ.ravel(), ETA.ravel())
+    kernel = Kernel2D(f2_ppm=f2, f1_ppm=f1,
                       K=K, cq_grid_MHz=cq_grid, eta_grid=eta_grid, f1_cs_scale=cs,
-                      nucleus=nucleus, larmor_MHz=float(larmor_MHz), method=method)
+                      nucleus=nucleus, larmor_MHz=float(larmor_MHz), method=method,
+                      grid=(tuple(float(v) for v in f2_window),
+                            tuple(float(v) for v in f1_window), int(n2), int(n1)))
     _KERNEL2D_CACHE[key] = kernel
     return kernel
 
@@ -560,20 +671,18 @@ def simulate_site_2d(site, kernel: Kernel2D) -> np.ndarray:
     elif model == "ext_czjzek":
         w = kernel.ext_weights(v["Cq_MHz"], v["eta"], v["eps"])
     elif model in ("quad_ct", "quad_csa"):
-        # nearest grid point of the discrete site (exact-enough on a fine grid
-        # and keeps everything inside the same cached basis)
-        cq = v["Cq_MHz"]
         eta = v.get("eta_q", v.get("eta", 0.0))
-        CQ, ETA = np.meshgrid(kernel.cq_grid_MHz, kernel.eta_grid, indexing="xy")
-        d = (CQ.ravel() - cq) ** 2 / (kernel.cq_grid_MHz.max() ** 2) + \
-            (ETA.ravel() - eta) ** 2
-        w = np.zeros(d.size)
-        w[int(np.argmin(d))] = 1.0
+        if kernel.grid is not None and kernel.nucleus and kernel.larmor_MHz > 0:
+            w = None
+            z = discrete_pattern_2d(kernel, v["Cq_MHz"], eta)
+        else:
+            w = discrete_site_weights(kernel, v["Cq_MHz"], eta)
     else:
         raise ValueError(f"model {model!r} has no 2D implementation "
                          "(2D supports czjzek, ext_czjzek, quad_ct, quad_csa)")
 
-    z = np.tensordot(w, kernel.K, axes=(0, 0))          # (n1, n2)
+    if w is not None:
+        z = np.tensordot(w, kernel.K, axes=(0, 0))      # (n1, n2)
     pos = v["isotropic_chemical_shift_ppm"]
     # The kernel's F1 axis is the δ1-isotropic convention (rescaled at build
     # time, see build_mqmas_kernel), so a pure-CS site lies on the diagonal:

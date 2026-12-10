@@ -985,14 +985,25 @@ register(Model(
 # --------------------------------------------------------------------------
 # first-order quadrupolar: full satellite manifold with spinning sidebands
 
+#: Largest share of the sideband half-span (n_ssb / 2 x spin rate) the outer
+#: satellite may reach in _n_ssb_satellites. Measured against the analytic
+#: whole-manifold centre of gravity (paper/measurements, 2026-12-09; 27Al and
+#: 23Na, eta 0, 64 sidebands): |error| <= 0.006 ppm up to 0.75, then -0.04 ppm
+#: at 0.85, -0.17 at 0.90 and -0.57 (27Al) / -1.59 ppm (23Na) at 0.95.
+SSB_REACH_FRACTION = 0.7
+
+
 def _n_ssb_satellites(cq_MHz: float, eta: float, ctx: SimContext,
                       floor: int = 64, ceiling: int = 1024) -> int:
     """Sidebands the full satellite manifold needs: the outer satellite
-    reaches 3 C_Q / (4 I) (1 + eta) from the centre to first order, so about
-    twice that over the spin rate are needed, rounded up to a power of two.
+    reaches 3 C_Q / (4 I) (1 + eta) from the centre to first order, and that
+    reach must stay within SSB_REACH_FRACTION of the half-span the sidebands
+    cover; the count is rounded up to a power of two.
     The fixed 64 of LARMOR <= 0.16.1 stays the minimum; below it the manifold
     was truncated at slow spinning (27Al, C_Q 0.5 MHz, 4 kHz: centre of
-    gravity -4.46 ppm with 64 sidebands, -0.09 ppm with 256)."""
+    gravity -4.46 ppm with 64 sidebands, -0.09 ppm with 256). Sizing to the
+    bare reach (no margin) left 27Al, C_Q 1 MHz, 10 kHz at 208.5 MHz with 64
+    sidebands and its centre of gravity 0.43 ppm below the analytic value."""
     from mrsimulator.spin_system.isotope import Isotope
 
     if not ctx.spin_rate_Hz or ctx.spin_rate_Hz <= 0:
@@ -1001,7 +1012,7 @@ def _n_ssb_satellites(cq_MHz: float, eta: float, ctx: SimContext,
     if spin < 1.0:
         return floor
     half = 3.0 * abs(cq_MHz) * 1e6 / (4.0 * spin) * (1.0 + abs(eta))
-    need = int(np.ceil(2.0 * half / ctx.spin_rate_Hz)) + 2
+    need = int(np.ceil(2.0 * half / (SSB_REACH_FRACTION * ctx.spin_rate_Hz))) + 2
     n = 1 << int(np.ceil(np.log2(max(need, floor))))
     return int(min(max(n, floor), ceiling))
 
