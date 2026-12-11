@@ -301,7 +301,10 @@ def cmd_fit(args: argparse.Namespace) -> int:
                 recipe.fit_every = pn.suggested_step
                 print(f"--fit-every auto: every {pn.suggested_step}th point "
                       f"(SI {pn.si} / {pn.n_complex} complex points = "
-                      f"{pn.zero_fill:.2f})")
+                      f"{pn.zero_fill:.2f}; predicted error inflation "
+                      f"×{pn.inflation(pn.suggested_step) or float('nan'):.2f}, "
+                      f"precision cost "
+                      f"×{pn.precision_cost(pn.suggested_step) or float('nan'):.3f})")
         else:
             try:
                 recipe.fit_every = max(1, int(every))
@@ -825,8 +828,9 @@ def main(argv: list[str] | None = None) -> int:
     p_fit.add_argument("--plot", help="write an overlay PNG")
     p_fit.add_argument("--fit-every", dest="fit_every", metavar="K|auto",
                        help="fit every K-th point of the window only; 'auto' "
-                            "takes K = round(SI / (TDeff/2)) from the Bruker "
-                            "processing (written into the recipe)")
+                            "takes the largest K up to SI / (TDeff/2) that the "
+                            "Bruker processing predicts costs under 1 %% "
+                            "precision (written into the recipe)")
     p_fit.add_argument("--stderr-correction", dest="stderr_correction",
                        choices=["none", "processing", "residual"],
                        help="multiply the standard errors by the noise-"

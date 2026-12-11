@@ -95,8 +95,9 @@ class NoiseDialog(QDialog):
         self.every.setSuffix(" point(s)")
         self.every.setKeyboardTracking(False)
         self.every.setToolTip(
-            "fit every k-th point of the window only (1 = every point); k near "
-            "SI / (TDeff/2) leaves about one point per independent noise value")
+            "fit every k-th point of the window only (1 = every point); "
+            "Suggest takes the largest k up to SI / (TDeff/2) that the "
+            "processing predicts costs under 1 % precision")
         g.addWidget(self.every, 0, 1)
         self.btnSuggest = QPushButton("Suggest")
         self.btnSuggest.clicked.connect(self._suggest)
@@ -174,8 +175,8 @@ class NoiseDialog(QDialog):
             self.lblProcessing.setText(t[:1].upper() + t[1:])
             self.btnSuggest.setEnabled(True)
             self.btnSuggest.setToolTip(
-                f"k = round(SI / (TDeff/2)) = {self._pn.suggested_step} for this "
-                "spectrum")
+                f"k = {self._pn.suggested_step} for this spectrum: the largest "
+                "step up to SI / (TDeff/2) predicted to cost under 1 % precision")
         else:
             self.lblProcessing.setText(
                 f"Processing: no prediction ({self._why or 'not a TopSpin 1r'}).")

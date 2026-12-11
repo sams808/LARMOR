@@ -129,19 +129,24 @@ line, or in the recipe file.
 
 **Fit every k-th point** (`fit_every`). The fit, the χ² profile, the Monte
 Carlo, batch and sequential fits evaluate the residual on every *k*-th point
-of the window only (in ppm order). With $k$ = round(SI / (TDeff/2)) about one
-point per independent noise value is left; **Suggest** in the window and
-`--fit-every auto` take that value. It corrects every estimator at once
-and costs little precision, because the dropped points carry almost no
-independent information.
+of the window only (in ppm order). **Suggest** in the window and
+`--fit-every auto` take the largest $k$ up to SI / (TDeff/2) that the
+processing prediction says costs less than 1 % precision and leaves the
+fitted points no negative correlation. On an apodised spectrum that is
+round(SI / (TDeff/2)) (5 for the ²⁷Al example); without a window the real
+spectrum holds two independent values per complex FID point and $k$ is
+about half of it (2 for a fourfold zero fill), since every
+SI / (TDeff/2)-th point would leave errors 1.4 times larger. It corrects
+every estimator at once and, at that $k$, costs no precision that matters,
+because the dropped points carry almost no independent information.
 
 **Corrected error bars** (`stderr_correction`). Every standard error, the
 covariance and the uncertainties used by quantification are multiplied by
 $f$:
 
 - **× f predicted from the processing** (`"processing"`): the prediction of
-  §3 for the fitted points (with `fit_every` set, the smaller $f$ of every
-  *k*-th point);
+  §3 for the fitted points (with `fit_every` set, the $f$ of every *k*-th
+  point, which is 1 when those points are independent);
 - **× f measured on the residual** (`"residual"`): $f$ over 10 lags of the
   residual; it includes misfit, so it is an upper estimate.
 

@@ -51,6 +51,13 @@ import numpy as np
 #: against 2.47-2.58 from the exact sandwich; the residual ACF is too noisy to
 #: sum much further.
 DEFAULT_MAX_LAG = 10
+# The suggested fit step (ProcessingNoise.suggested_step): the largest step whose
+# predicted precision cost stays at or below STEP_COST_LIMIT (1 % more error)
+# and whose fitted points are not anti-correlated (f >= STEP_MIN_F). Chosen,
+# not measured: 1 % is under the scatter of any error estimate; the predicted
+# cost matches the exact sandwich within 0.01 (audit20/fix/m1d/m1d_proto.log).
+STEP_COST_LIMIT = 1.01
+STEP_MIN_F = 0.95
 
 #: stderr_correction values of a recipe (``Recipe.stderr_correction``):
 #: "" leaves the covariance errors as they are (the default)
@@ -216,9 +223,32 @@ class ProcessingNoise:
 
     @property
     def suggested_step(self) -> int:
-        """k = round(SI / n): fitting every k-th point leaves about one
-        point per independent one (coverage study: k = 5 for SI/n = 5.12)."""
-        return max(1, int(round(self.zero_fill)))
+        """The largest k up to round(SI / n) that loses less than
+        ``STEP_COST_LIMIT`` of precision (``precision_cost``) and leaves the
+        fitted points no negative correlation (f ≥ ``STEP_MIN_F``). k = 5 for
+        the ²⁷Al example (SI/n = 5.12); without a window the real spectrum
+        holds 2n independent values, so k = SI/(2n) (2 for SI = 4n), where
+        round(SI/n) would drop half of them (audit 08#3: ×1.41 on every error)."""
+        kmax = max(1, int(round(self.zero_fill)))
+        best = 1
+        for k in range(2, kmax + 1):
+            f, c = self.inflation(k), self.precision_cost(k)
+            if f is not None and c is not None and f >= STEP_MIN_F \
+                    and c <= STEP_COST_LIMIT:
+                best = k
+        return best
+
+    def precision_cost(self, step: int) -> float | None:
+        """Predicted error of a fit of every ``step``-th point over that of
+        every point, √(step · f(step)² / f(1)²): the number of independent
+        values left, N / f², goes down by that ratio. Same smooth-Jacobian
+        limit as ``inflation``; against the exact sandwich it is within 0.01
+        of the true ratio for broad lines (no window ×2, ×4; EM 20 Hz ×8;
+        EM 100 Hz ×5; paper/measurements/audit20/fix/m1d/m1d_proto.log)."""
+        f1, fk = self.inflation(1), self.inflation(step)
+        if not f1 or not fk:
+            return None
+        return math.sqrt(max(1, int(step)) * fk * fk / (f1 * f1))
 
     def _w2(self) -> np.ndarray:
         w = np.asarray(self.weights, float).copy()
@@ -240,14 +270,21 @@ class ProcessingNoise:
         lags = np.arange(int(max_lag) + 1) * max(1, int(step))
         return r[lags % self.si]
 
-    def floor(self) -> float:
-        """The constant part of ρ: its mean over the middle half of the
-        period. It comes from the first FID point, which adds the same value
-        to every spectral point (½·w₀²/Σw² for an exponential window; measured
-        0.0032 for the ²⁷Al example); a fitted line does not see it."""
+    def floor(self, step: int = 1) -> float:
+        """The constant part of ρ at the lags a fit of every ``step``-th
+        point sees: their mean over the middle half of the period. It comes
+        from the first FID point, which adds the same value to every spectral
+        point (½·w₀²/Σw² for an exponential window at step 1; measured 0.0032
+        for the ²⁷Al example); a fitted line does not see it. Taken on the
+        sampled lags, not on every lag: without a window ρ is exactly 0 at
+        every multiple of SI/n (the Dirichlet zeros), so the floor of every
+        lag, 1/(2n), subtracted there gave f = 0.71 for points that are
+        independent (audit 08#3)."""
+        step = max(1, int(step))
         r = self.acf_period()
-        a, b = self.si // 4, max(self.si // 4 + 1, (3 * self.si) // 4)
-        return float(np.mean(r[a:b]))
+        rs = r[(np.arange(max(1, self.si // step)) * step) % self.si]
+        a, b = rs.size // 4, max(rs.size // 4 + 1, (3 * rs.size) // 4)
+        return float(np.mean(rs[a:b]))
 
     def lag1(self, step: int = 1) -> float:
         return float(self.acf(1, step)[1])
@@ -259,7 +296,7 @@ class ProcessingNoise:
         this is √(SI·w₀² / (2 Σ w_j²)) (2.64 for the ²⁷Al example; the exact
         sandwich with the fit's Jacobian gives 2.47-2.58 there)."""
         step = max(1, int(step))
-        r = self.acf_period() - self.floor()
+        r = self.acf_period() - self.floor(step)
         m = np.arange(1, self.si // (2 * step) + 1)
         s = float(r[0] + 2.0 * np.sum(r[(m * step) % self.si]))
         if not math.isfinite(s) or s <= 0:

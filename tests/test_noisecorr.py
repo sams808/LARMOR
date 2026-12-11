@@ -81,12 +81,87 @@ def test_rectangular_window_has_the_dirichlet_zeros():
     e^{-2 pi i k j/SI} / n vanishes at every multiple of SI/n = 4."""
     pn = nc.predict(td=512, si=1024, sw_hz=1e4, wdw="none")
     rho = pn.acf(16)
-    assert pn.n_complex == 256 and pn.suggested_step == 4
+    assert pn.n_complex == 256
     np.testing.assert_allclose(rho[[4, 8, 12, 16]], 0.0, atol=1e-12)
     k = np.arange(1, 4)
     j = np.arange(256)
     expect = np.cos(2 * np.pi * k[:, None] * j / 1024).sum(1) / 256
     np.testing.assert_allclose(rho[1:4], expect, rtol=1e-12)
+
+
+def _rho_cosine_sum(w, si):
+    """rho(k) = sum_j w_j^2 cos(2 pi j k / SI) / sum_j w_j^2 by a direct
+    cosine sum, not an FFT (independent of noisecorr.acf_period)."""
+    w2 = np.asarray(w, float) ** 2
+    k = np.arange(si)[:, None]
+    return np.cos(2 * np.pi * k * np.arange(w2.size) / si) @ w2 / w2.sum()
+
+
+def _sandwich_inflation(rho, si, idx, J):
+    """sqrt(diag[(J'J)^-1 J'RJ (J'J)^-1] / diag[(J'J)^-1]) and the
+    sandwich diagonal itself, R_ab = rho(|i_a - i_b|)."""
+    R = rho[np.abs(idx[:, None] - idx[None, :]) % si]
+    A = np.linalg.inv(J.T @ J)
+    S = np.diag(A @ J.T @ R @ J @ A)
+    return np.sqrt(S / np.diag(A)), S
+
+
+def _broad_gaussian_jacobian(idx, c, s):
+    x = idx.astype(float)
+    g = np.exp(-0.5 * ((x - c) / s) ** 2)
+    return np.column_stack([g, g * (x - c) / s ** 2, g * (x - c) ** 2 / s ** 3])
+
+
+def test_a_step_on_the_dirichlet_zeros_leaves_independent_points():
+    """No window, SI = 4n: rho vanishes at every multiple of 4 (above), so
+    the points of a fit of every 4th point are independent and f = 1
+    exactly; the real spectrum holds 2n independent values (f(2) = 1 too),
+    so step 4 keeps half of them: errors x sqrt(2) over step 1 or 2. The
+    floor of every lag, subtracted at those zeros, gave f(4) = 0.71
+    (audit20 08#3)."""
+    pn = nc.predict(td=512, si=1024, sw_hz=1e4, wdw="none")
+    assert pn.inflation(4) == pytest.approx(1.0, abs=1e-9)
+    assert pn.inflation(8) == pytest.approx(1.0, abs=1e-9)
+    assert pn.inflation(2) == pytest.approx(1.0, abs=0.01)
+    assert pn.precision_cost(2) == pytest.approx(1.0, abs=0.01)
+    assert pn.precision_cost(4) == pytest.approx(np.sqrt(2.0), abs=0.01)
+    assert pn.suggested_step == 2
+
+
+@pytest.mark.parametrize("wdw, lb, n, sw, zf, fwhm_hz", [
+    ("none", 0.0, 600, 40000.0, 4, 2500.0),
+    ("EM", 20.0, 600, 40000.0, 8, 2500.0),
+    ("EM", 100.0, 400, 2048 * 24.4, 5, 5000.0)])
+def test_inflation_and_cost_at_every_step_match_the_sandwich(wdw, lb, n, sw, zf, fwhm_hz):
+    """A broad Gaussian (FWHM 2500-5000 Hz, fitted over +-6 FWHM: the cases
+    of audit20/08-uncertainties/verify/v04_noise_sandwich.py) on every k-th
+    spectrum point, k = 1 to 2 SI/n: the inflation and the precision cost
+    (sandwich variance at k over that at 1) from the exact sandwich, with
+    the ACF summed directly, equal f(k) and precision_cost(k) within 3 %.
+    Before audit20 08#3 the floor of every lag made f(SI/n) 0.71 instead of
+    1 without a window and 1.05 instead of 1.13 with EM 20 Hz x8; the
+    suggested step is the largest whose sandwich cost stays within 2 %.
+    (Lines a few correlation lengths wide are the separate case of 08#6.)"""
+    si = n * zf
+    t = np.arange(n) / sw
+    w = np.ones(n) if wdw == "none" else np.exp(-np.pi * lb * t)
+    rho = _rho_cosine_sum(w, si)
+    pn = nc.predict(td=2 * n, si=si, sw_hz=sw, wdw=wdw, lb_hz=lb)
+    hz_per_point = sw / si
+    c, s = si / 2.0, fwhm_hz / (2 * np.sqrt(2 * np.log(2))) / hz_per_point
+    sel = np.flatnonzero(np.abs(np.arange(si) - c) * hz_per_point <= 6 * fwhm_hz)
+    base = None
+    for k in range(1, 2 * zf + 1):
+        idx = sel[::k]
+        true, S = _sandwich_inflation(rho, si, idx, _broad_gaussian_jacobian(idx, c, s))
+        if base is None:
+            base = S
+        np.testing.assert_allclose(true, pn.inflation(k), rtol=0.03)
+        np.testing.assert_allclose(np.sqrt(S / base), pn.precision_cost(k), rtol=0.03)
+    ks = pn.suggested_step
+    idx = sel[::ks]
+    _true, S = _sandwich_inflation(rho, si, idx, _broad_gaussian_jacobian(idx, c, s))
+    assert np.all(np.sqrt(S / base) <= 1.02)
 
 
 def test_exponential_window_matches_the_geometric_sum():

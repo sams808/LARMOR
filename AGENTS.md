@@ -50,7 +50,7 @@ repository root: run from there.
 |---|---|
 | `info PATH` | Identify a source (Bruker EXPNO, pdata, `1r`, dmfit `.fxml`/`.fxmla`): nucleus, frequency, pulse program, MAS rate, lines of a dmfit fit. Run this first. |
 | `import FILE.fxml -o OUT.recipe.json` | Convert a dmfit fit to a recipe (Czjzek `sigma = sCZ_CQ / 2`). |
-| `fit RECIPE [--window HI LO] [-o OUT] [--plot PNG] [--fit-every K\|auto] [--stderr-correction none\|processing\|residual]` | Refine a recipe against its source data. Without `-o` the recipe is rewritten **in place**. Prints the residual's lag-1 autocorrelation and, for a TopSpin 1r, the noise correlation predicted from acqus/procs. `--fit-every` fits every K-th window point (`auto`: K = round(SI / (TDeff/2))); `--stderr-correction` multiplies every standard error by the noise-correlation inflation (§9). Both are written into the recipe. |
+| `fit RECIPE [--window HI LO] [-o OUT] [--plot PNG] [--fit-every K\|auto] [--stderr-correction none\|processing\|residual]` | Refine a recipe against its source data. Without `-o` the recipe is rewritten **in place**. Prints the residual's lag-1 autocorrelation and, for a TopSpin 1r, the noise correlation predicted from acqus/procs. `--fit-every` fits every K-th window point (`auto`: the largest K up to SI / (TDeff/2) predicted to cost under 1 % precision); `--stderr-correction` multiplies every standard error by the noise-correlation inflation (§9). Both are written into the recipe. |
 | `multifit R1 R2 … [--share NAMES] [--weighting max\|equal]` | One simultaneous fit of several datasets (e.g. two fields) sharing physical parameters. `--weighting max` (default) scales each spectrum to its maximum, so it weighs by its number of points; `equal` makes each contribute its mean square residual. Rewrites the recipes in place. |
 | `batchfit SPECTRA… [--model R] [--window HI LO] [--release P] [--release-frac F] [--tol T] [-o DIR] [--curves]` | Same model on many spectra, parameters released within ±frac. |
 | `seqfit SPECTRA… [--model R] [--passes N] [--start first\|last] [--smooth W] [-o DIR] [--curves]` | Sequential forward–backward fit of an ordered series. |
@@ -82,7 +82,7 @@ Top-level fields of a `*.recipe.json`:
 | `processing` | Ordered list of steps `{"op": name, …}` (§6) replayed on the source before anything else. `processing_from_raw` is true when the chain starts from the raw `fid`. |
 | `fit_window_ppm` | `[hi, lo]`. `fit_zones` (list of `[hi, lo]`) replaces it by a union of regions. |
 | `fit_rmsd` | Normalized RMSD of the last fit. |
-| `fit_every` | Fit every k-th point of the window only (default 1, not written when 1). For a processed spectrum, k = round(SI / (TDeff/2)) leaves about one point per independent noise value (§9). Used by `fit`, batch, sequential, Monte-Carlo and χ²-profile fits; not by co-fits or 2D fits. |
+| `fit_every` | Fit every k-th point of the window only (default 1, not written when 1). For a processed spectrum, `--fit-every auto` takes the largest k up to SI / (TDeff/2) that the processing predicts costs under 1 % precision: round(SI / (TDeff/2)) when apodised, about half of it without a window (§9). Used by `fit`, batch, sequential, Monte-Carlo and χ²-profile fits; not by co-fits or 2D fits. |
 | `stderr_correction` | `""` (default, not written): covariance errors as computed. `"processing"`: every standard error × the noise-correlation inflation predicted from TopSpin's acqus/procs. `"residual"`: × the inflation measured on the fit residual over 10 lags (includes misfit, so an upper estimate). A recipe note states the factor. |
 | `fit_noise` | Written by every fit: `fit_every`, the residual's `lag1` / `f` / `n_eff`, the processing prediction (`lag1`, `f`, `zero_fill`, `suggested_step`, or `unavailable` with the reason), `stderr_correction` and the `stderr_factor` applied. |
 | `notes` | Caveats written by the program (parameters at a bound, frozen sites, Auto-fit findings). **Read them.** |
@@ -323,8 +323,8 @@ baseline.
   acqus/procs for a spectrum zero-filled about ×26. Every fit reports the
   residual's ρ(1) and, for a TopSpin 1r, the prediction from acqus/procs
   (`res.processing_noise`, `recipe.fit_noise`).
-  Remedies: `fit_every` = round(SI / (TDeff/2)) (1.1–1.3 left, 2 % less
-  precise), `stderr_correction`, `noise_model="correlated"` in
+  Remedies: `fit_every` from `--fit-every auto` (5 on the ²⁷Al example,
+  1.1–1.3 left), `stderr_correction`, `noise_model="correlated"` in
   `monte_carlo_errors`. The residual's own ρ also holds model misfit; in a
   degenerate valley no stderr-based number is valid.
 - **Monte-Carlo errors assume the model is right** and treat a structured
