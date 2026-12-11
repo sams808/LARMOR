@@ -838,6 +838,7 @@
    "larmor.desktop.herzfeld_berger_dialog",
    "larmor.desktop.table",
    "larmor.desktop.utilities",
+   "larmor.dft",
    "larmor.distcheck.engine_specialty",
    "larmor.distcheck.engines",
    "larmor.engine",
@@ -1788,6 +1789,7 @@
    "larmor.desktop.mw_tools",
    "larmor.desktop.utilities",
    "larmor.desktop.workers",
+   "larmor.dft",
    "larmor.distcheck.engine_specialty",
    "larmor.distcheck.engines",
    "larmor.quantitativity"

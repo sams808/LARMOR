@@ -18,7 +18,9 @@ requested, the **electric field gradient** `efg` (3 × 3, atomic units). LARMOR
 reads both from the `[magres]` block and derives, in the Haeberlen convention,
 the isotropic shielding $\sigma_{\rm iso}$, the anisotropy $\zeta_\sigma$ and
 the asymmetry $\eta_{\rm CS}$; from the EFG it derives $C_Q$ and $\eta_Q$ with
-the isotope's quadrupole moment (mrsimulator's table) — but only for a nucleus
+the isotope's quadrupole moment (IUPAC 2001, Harris et al., Pure Appl. Chem.
+73, 1795, Tables 2–3; the quadrupole moments of other compilations differ by up
+to 30 % for some nuclei, e.g. ²⁰⁹Bi) — but only for a nucleus
 with $I > \frac{1}{2}$. A spin-½ nucleus (¹⁹F, ³¹P, ²⁹Si, ¹³C, ¹H) has no
 quadrupole moment: an `efg` record for it describes the crystal, not the
 spectrum, and is ignored (the table says so).

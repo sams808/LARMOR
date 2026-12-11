@@ -128,7 +128,8 @@ class ComputedSite:
         return {"iso_ppm": iso, "zeta_ppm": zeta, "eta": abs(eta)}
 
     def quadrupolar(self) -> dict | None:
-        """{Cq_MHz, eta} using the isotope's quadrupole moment.
+        """{Cq_MHz, eta} using the isotope's quadrupole moment
+        (``nuclei.quadrupole_moment_barn``: IUPAC 2001).
 
         None for a spin-1/2 nucleus even when the file carries an EFG record:
         a spin-1/2 nucleus has no quadrupole moment, so the record is a
@@ -138,17 +139,16 @@ class ComputedSite:
         spin = spin_of(self.isotope)
         if spin is not None and spin < 1.0:
             return None
-        from mrsimulator.spin_system.isotope import Isotope
+        from larmor.convert import cq_from_efg
+        from larmor.nuclei import quadrupole_moment_barn
 
         sym = 0.5 * (self.efg_tensor + self.efg_tensor.T)
         eig = np.linalg.eigvalsh(sym)
         order = np.argsort(np.abs(eig))          # |Vxx| <= |Vyy| <= |Vzz|
         vxx, vyy, vzz = eig[order]
         eta = float(abs((vxx - vyy) / vzz)) if vzz else 0.0
-        iso = Isotope(symbol=self.isotope)
-        # mrsimulator exposes the atomic-unit EFG -> Cq (Hz) conversion
-        cq_hz = float(vzz * iso.efg_to_Cq)
-        return {"Cq_MHz": cq_hz / 1e6, "eta": min(eta, 1.0)}
+        cq_mhz = cq_from_efg(float(vzz), quadrupole_moment_barn(self.isotope))
+        return {"Cq_MHz": cq_mhz, "eta": min(eta, 1.0)}
 
     def to_site_dict(self, model: str = "quad_ct", *, calibration=None,
                      reference_ppm: float | None = None) -> dict:

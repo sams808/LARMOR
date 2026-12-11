@@ -1,7 +1,8 @@
 """Isotope database + periodic-table layout for the NMR table utility.
 
-Numeric data (spin, γ, Q, abundance) come from mrsimulator's ISOTOPE_DATA; this
-module adds element names and a standard periodic-table grid, and the Larmor-
+Spin, γ and abundance come from mrsimulator's ISOTOPE_DATA; quadrupole
+moments from IUPAC 2001 (``Q_IUPAC_2001_FM2``, mrsimulator's value only for an
+isotope IUPAC does not list); this module adds element names and a standard periodic-table grid, and the Larmor-
 frequency algebra (set B0 in T, or set your magnet's ¹H frequency and read every
 nucleus).
 """
@@ -11,6 +12,50 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 GAMMA_1H = 42.57747920984721        # MHz/T (mrsimulator)
+
+#: Nuclear quadrupole moments Q in fm^2 (1 b = 100 fm^2), as printed in
+#: Tables 2 and 3 of R. K. Harris et al., "NMR nomenclature. Nuclear spin
+#: properties and conventions for chemical shifts (IUPAC Recommendations
+#: 2001)", Pure Appl. Chem. 73, 1795 (2001) (values from Mills et al. and
+#: Pyykko 2001; the paper warns some may be off by 20-30 %). Read from both
+#: printings of the table (PAC 2001 and Magn. Reson. Chem. 40, 489 (2002));
+#: paper/measurements/audit20/fix/m4/parse_q.py. mrsimulator's table differs
+#: by up to 28 % (209Bi -0.37 b), audit20 03#4.
+Q_IUPAC_2001_FM2 = {
+    "2H": 0.2860, "6Li": -0.0808, "7Li": -4.01, "9Be": 5.288, "10B": 8.459,
+    "11B": 4.059, "14N": 2.044, "17O": -2.558, "21Ne": 10.155, "23Na": 10.4,
+    "25Mg": 19.94, "27Al": 14.66, "33S": -6.78, "35Cl": -8.165,
+    "37Cl": -6.435, "39K": 5.85, "40K": -7.3, "41K": 7.11, "43Ca": -4.08,
+    "45Sc": -22.0, "47Ti": 30.2, "49Ti": 24.7, "50V": 21.0, "51V": -5.2,
+    "53Cr": -15.0, "55Mn": 33.0, "59Co": 42.0, "61Ni": 16.2, "63Cu": -22.0,
+    "65Cu": -20.4, "67Zn": 15.0, "69Ga": 17.1, "71Ga": 10.7, "73Ge": -19.6,
+    "75As": 31.4, "79Br": 31.3, "81Br": 26.2, "83Kr": 25.9, "85Rb": 27.6,
+    "87Rb": 13.35, "87Sr": 33.5, "91Zr": -17.6, "93Nb": -32.0, "95Mo": -2.2,
+    "97Mo": 25.5, "99Tc": -12.9, "99Ru": 7.9, "101Ru": 45.7, "105Pd": 66.0,
+    "113In": 79.9, "115In": 81.0, "121Sb": -36.0, "123Sb": -49.0,
+    "127I": -71.0, "131Xe": -11.4, "133Cs": -0.343, "135Ba": 16.0,
+    "137Ba": 24.5, "138La": 45.0, "139La": 20.0, "177Hf": 336.5,
+    "179Hf": 379.3, "181Ta": 317.0, "185Re": 218.0, "187Re": 207.0,
+    "189Os": 85.6, "191Ir": 81.6, "193Ir": 75.1, "197Au": 54.7,
+    "201Hg": 38.6, "209Bi": -51.6,
+    # Table 3 (lanthanides and actinides)
+    "141Pr": -5.89, "143Nd": -63.0, "145Nd": -33.0, "147Sm": -25.9,
+    "149Sm": 7.4, "151Eu": 90.3, "153Eu": 241.2, "155Gd": 127.0,
+    "157Gd": 135.0, "159Tb": 143.2, "161Dy": 250.7, "163Dy": 264.8,
+    "165Ho": 358.0, "167Er": 356.5, "173Yb": 280.0, "175Lu": 349.0,
+    "176Lu": 497.0, "235U": 493.6,
+}
+
+
+def quadrupole_moment_barn(symbol: str) -> float:
+    """Q (barn) of an isotope: IUPAC 2001 (``Q_IUPAC_2001_FM2``), or
+    mrsimulator's value for an isotope the IUPAC tables do not list (0 for
+    spin 1/2)."""
+    if symbol in Q_IUPAC_2001_FM2:
+        return Q_IUPAC_2001_FM2[symbol] / 100.0
+    from mrsimulator.spin_system.isotope import ISOTOPE_DATA
+
+    return float(ISOTOPE_DATA[symbol]["quadrupole_moment"])
 
 _ELEMENTS = [
     (1, "H", "Hydrogen"), (2, "He", "Helium"), (3, "Li", "Lithium"),
@@ -181,7 +226,7 @@ def all_isotopes() -> list[Isotope]:
             symbol=sym, element=el, mass=mass,
             atomic_number=int(d["atomic_number"]), spin=spin,
             gamma_MHz_T=float(d["gyromagnetic_ratio"]),
-            quad_moment_barn=float(d["quadrupole_moment"]),
+            quad_moment_barn=quadrupole_moment_barn(sym),
             abundance=float(d["natural_abundance"])))
     return out
 

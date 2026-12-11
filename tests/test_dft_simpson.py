@@ -94,17 +94,34 @@ def test_quadrupolar_from_efg(magres_file):
     assert 0.0 <= q["eta"] <= 1.0
 
 
+@pytest.mark.parametrize("iso, q_fm2", [("27Al", 14.66), ("209Bi", -51.6),
+                                         ("23Na", 10.4), ("39K", 5.85),
+                                         ("43Ca", -4.08), ("17O", -2.558)])
+def test_quadrupole_moments_are_the_iupac_2001_values(iso, q_fm2):
+    """Typed from Table 2 of Harris et al., Pure Appl. Chem. 73, 1795 (2001);
+    before 0.17 mrsimulator's table gave 27Al 0.150 b, 209Bi -0.37 b (28 %
+    low), 39K 0.049 b, 43Ca -0.049 b. A DFT EFG of 1 a.u. gives
+    C_Q = e Q Vzz / h with CODATA 2018 constants."""
+    from larmor import nuclei
+
+    assert nuclei.quadrupole_moment_barn(iso) == pytest.approx(q_fm2 / 100, abs=1e-9)
+    e, h, au = 1.602176634e-19, 6.62607015e-34, 9.7173624292e21   # au: E_h/(e a0^2), CODATA 2018
+    site = dft.ComputedSite(label=iso, isotope=iso, index=1,
+                            efg_tensor=np.diag([-0.25, -0.75, 1.0]))
+    assert site.quadrupolar()["Cq_MHz"] == pytest.approx(
+        e * q_fm2 * 1e-30 * au / h / 1e6, rel=1e-6)
+
+
 def test_quadrupolar_scales_with_efg(magres_file):
-    """Cq is linear in Vzz: the O site has exactly 2x the Al EFG here."""
+    """Cq is linear in Vzz: the O site has exactly 2x the Al EFG here, and
+    the two quadrupole moments are IUPAC 2001's (Harris et al., Pure Appl.
+    Chem. 73, 1795, Table 2: 17O -2.558 fm^2, 27Al 14.66 fm^2)."""
     sites = dft.read_magres(magres_file)
     dft.assign_isotopes(sites)
     al = next(s for s in sites if s.isotope == "27Al")
     o = next(s for s in sites if s.isotope == "17O")
     ratio_efg = 1.40 / 0.70
-    from mrsimulator.spin_system.isotope import Isotope
-
-    expected = ratio_efg * (Isotope(symbol="17O").efg_to_Cq
-                            / Isotope(symbol="27Al").efg_to_Cq)
+    expected = ratio_efg * (-2.558 / 14.66)
     assert (o.quadrupolar()["Cq_MHz"] / al.quadrupolar()["Cq_MHz"]
             == pytest.approx(expected, rel=1e-6))
 

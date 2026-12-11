@@ -165,8 +165,9 @@ the next release should give it the same sandbox.
 - `redor.GAMMA_MHZ_T` differs from the nuclide table (mrsimulator's) for
   ²⁰⁷Pb by 2.5 % and ³¹P by 0.1 % (< 1 % on a distance; published
   compilations disagree at that level for ²⁰⁷Pb).
-- DFT-derived C_Q uses mrsimulator's quadrupole moments (²⁷Al 0.150 b, 2.3 %
-  above Pyykkö 2018's 0.1466 b).
+- DFT-derived C_Q uses the IUPAC 2001 quadrupole moments (Harris et al.,
+  Pure Appl. Chem. 73, 1795; ²⁷Al 0.1466 b) since 0.17; mrsimulator's table,
+  used before, differs by up to 28 % (²⁰⁹Bi).
 - `twod.fit_2d` with β free can stall when started far from the ridges.
 - The check's GUI groups run in separate processes because, in one process,
   thirty GUI stages left enough closed windows behind for a later text-size

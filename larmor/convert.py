@@ -77,8 +77,9 @@ def ct_second_order_shift_ppm(pq_MHz: float, spin: float, larmor_MHz: float
 
 def cq_from_efg(vzz_au: float, quad_moment_barn: float) -> float:
     """Cq (MHz) from an EFG Vzz (atomic units) and the nuclear Q (barn):
-    Cq = e·Q·Vzz/h ≈ 234.9647 · Q(barn) · Vzz(a.u.)  [MHz]."""
-    return 234.9647 * quad_moment_barn * vzz_au
+    Cq = e·Q·Vzz/h = 234.964778 · Q(barn) · Vzz(a.u.)  [MHz] (CODATA 2018
+    e, h and the atomic unit of field gradient E_h/(e a0^2))."""
+    return 234.9647782 * quad_moment_barn * vzz_au
 
 
 # ---------------------------------------------------------------- dipolar
