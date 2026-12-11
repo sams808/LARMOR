@@ -136,7 +136,7 @@ def test_report_family_rows_appear_after_tagging_and_stay_absent_when_untagged(q
     assert text.rstrip().endswith("# family/ratio errors: covariance")
     win.copy_methods()
     assert "structural families (BO3, BO4)" in QApplication.clipboard().text()
-    assert "covariance between line amplitudes" in QApplication.clipboard().text()
+    assert "propagate the fit's full covariance (line amplitudes and lineshape parameters)" in QApplication.clipboard().text()
     # an amplitude edited after the fit: the covariance is stale -> flagged
     win.recipe["sites"][0]["params"]["amplitude"]["value"] *= 1.01
     win.on_family_changed()
