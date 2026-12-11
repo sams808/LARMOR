@@ -277,7 +277,9 @@ def test_the_11b_example_started_at_eta_01_reaches_a_minimum():
     after two 27Al fits) is no minimum: refits from +-0.01 ppm nudges reach
     5.372e11; one Gauss-Newton step predicted 0.83 %, under the 1 % stall
     level (paper/measurements/audit20/fix/ci_b11_580_*.log). The grey-band
-    kick (fit.STALL_GREY_DECREASE) now leaves it."""
+    kick (fit.STALL_GREY_DECREASE) leaves it here, but the hosted macOS
+    runner still ended at 5.7908e11 on f8ac9f9 (CI run 48781263355): open,
+    the failure message carries the end recipe to refit locally."""
     import copy
     from pathlib import Path
 
@@ -292,8 +294,18 @@ def test_the_11b_example_started_at_eta_01_reaches_a_minimum():
     first = fitmod.fit(r, ppm, amp, window_ppm=(30, -30))
     assert first.converged
     assert first.lmfit_result.chisqr < 0.95 * 7.377e11      # below where it used to stop
+    # the end point, printed on failure so a runner's end can be refitted here
+    import json
+    end = json.dumps(r.to_dict())
     again = fitmod.fit(r, ppm, amp, window_ppm=(30, -30))
-    assert again.lmfit_result.chisqr >= (1 - 1e-4) * first.lmfit_result.chisqr
+    # Ends in the minimum B spread over 0.1 %: 25 starts with the data
+    # multiplied by 1 + 1e-9 N(0,1) ended at 5.3720-5.3778e11 and refits
+    # from them gained 0-0.09 % (paper/measurements/audit20/fix/
+    # grey_ens_*.log). The fit does not chase gains under STALL_GREY_GAIN,
+    # so neither does this check; the 5.79e11 point is 7 % above B.
+    assert again.lmfit_result.chisqr >= (1 - fitmod.STALL_GREY_GAIN) * first.lmfit_result.chisqr, (
+        f"end chi2 {first.lmfit_result.chisqr:.6e}, refit {again.lmfit_result.chisqr:.6e}; "
+        f"end recipe: {end}")
 
 
 # ------------------------------------------- the prediction checked by kicks
