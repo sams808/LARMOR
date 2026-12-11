@@ -305,8 +305,10 @@ def test_the_11b_example_started_at_eta_01_reaches_a_minimum():
     5.372e11; one Gauss-Newton step predicted 0.83 %, under the 1 % stall
     level (paper/measurements/audit20/fix/ci_b11_580_*.log). The grey-band
     kick (fit.STALL_GREY_DECREASE) leaves it here, but the hosted macOS
-    runner still ended at 5.7908e11 on f8ac9f9 (CI run 48781263355): open,
-    the failure message carries the end recipe to refit locally."""
+    runner still ended at 5.7908e11 on f8ac9f9 (CI run 48781263355) and at
+    5.790717e11 on 568db94 and 2cc4f7b, a point predicting 2.2e-4: the band
+    reaches down to 1e-4 since. The failure message carries the end recipe
+    to refit locally."""
     import copy
     from pathlib import Path
 
@@ -364,14 +366,16 @@ def test_a_stall_the_kicks_refute_is_not_reported(monkeypatch):
     assert res.converged and _notes(r) == []
 
 
-@pytest.mark.parametrize("predicted, kicked", [(5e-3, True), (5e-4, False)])
+@pytest.mark.parametrize("predicted, kicked", [(5e-3, True), (5e-4, True), (5e-5, False)])
 def test_a_grey_prediction_gets_one_kick(monkeypatch, predicted, kicked):
     """Between STALL_GREY_DECREASE and STALL_PREDICTED_DECREASE the prediction
     cannot tell a stall from a minimum (the 11B example: a stall 7 % above
     its minimum predicted 0.83 %, the minimum up to 0.61 %): such a pass is
     kicked once, two more least_squares passes, with or without a parameter
     on a bound (the first version needed one, and the hosted macOS runner
-    still stopped at the stall). Below the band nothing is kicked. Started
+    still stopped at the stall). Below the band nothing is kicked. The band
+    reaches down to 1e-4 since 2026-12-11: the hosted macOS runner's end
+    predicted 2.2e-4 and was not kicked with 1e-3. Started
     at the truth, the kicks end where the pass did, which they do not
     replace (STALL_GREY_GAIN), and the fit is converged there."""
     monkeypatch.setattr(fitmod, "_predicted_decrease", lambda *a, **k: predicted)

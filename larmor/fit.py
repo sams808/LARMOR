@@ -280,8 +280,15 @@ STALL_PREDICTED_DECREASE = 1e-2
 #: continuation, no "not converged" verdict). A first version asked for a
 #: parameter on a bound as well; on the hosted macOS runner the eta 0.1
 #: start still ended at 5.79e11 'converged' (CI run 48740746924), so the
-#: band alone decides.
-STALL_GREY_DECREASE = 1e-3
+#: band alone decides. Lowered from 1e-3 to 1e-4 (Sami Soudani, 2026-12-11):
+#: the hosted macOS end of CI runs 48830752687 and 48840860020 (5.790717e11,
+#: 7 % above minimum B) predicts 2.2e-4, minimum B itself 1.8e-5
+#: (paper/measurements/audit20/fix/ci_macos_568_pred.log). Cost, measured
+#: on 9 perturbed eta 0.1 starts of the 11B example (grey1e4_cost_*.log):
+#: the same ends to 7 digits, 17.5 % more evaluations per fit (15 129 ->
+#: 17 781), and a refit of a converged fit 70-100 -> 400-1 100 evaluations
+#: when its end falls in the band; the 27Al example is unchanged (76).
+STALL_GREY_DECREASE = 1e-4
 #: ... and the grey kick's end replaces the pass's only when it is lower by
 #: more than this fraction. On the 11B minimum B fits end within 0.07 % of
 #: each other (5.3711e11 to 5.3750e11 from six starts, m2k_b11_starts.py),
