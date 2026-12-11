@@ -269,7 +269,15 @@ def test_the_11b_example_started_at_eta_01_reaches_a_minimum():
     With the bound at 0.8 (same day) it ends at the shipped start's minimum
     (5.4116e11, eta 0.768), but one covariance pass took 15 711 evaluations
     (473 s) on the way; capped at COVARIANCE_JACOBIANS the fit takes 63 s
-    to the same chi2 within 1e-5 (m2u_b11_call_log.py)."""
+    to the same chi2 within 1e-5 (m2u_b11_call_log.py).
+
+    After the Czjzek kernel took the sidebands of the spinning rate (d95d3a2)
+    the hosted macOS runner ended this start at 5.79e11 'converged' and the
+    refit went to 5.37e11. The point (5.798e11 here, reached from eta 0.05
+    after two 27Al fits) is no minimum: refits from +-0.01 ppm nudges reach
+    5.372e11; one Gauss-Newton step predicted 0.83 %, under the 1 % stall
+    level (paper/measurements/audit20/fix/ci_b11_580_*.log). The grey-band
+    kick (fit.STALL_GREY_DECREASE) now leaves it."""
     import copy
     from pathlib import Path
 
@@ -286,3 +294,50 @@ def test_the_11b_example_started_at_eta_01_reaches_a_minimum():
     assert first.lmfit_result.chisqr < 0.95 * 7.377e11      # below where it used to stop
     again = fitmod.fit(r, ppm, amp, window_ppm=(30, -30))
     assert again.lmfit_result.chisqr >= (1 - 1e-4) * first.lmfit_result.chisqr
+
+
+# ------------------------------------------- the prediction checked by kicks
+def _count_least_squares(monkeypatch):
+    real = fitmod.lmfit.minimize
+    calls = []
+
+    def spy(fcn, params, **k):
+        calls.append(k.get("method"))
+        return real(fcn, params, **k)
+
+    monkeypatch.setattr(fitmod.lmfit, "minimize", spy)
+    return calls
+
+
+def test_a_stall_the_kicks_refute_is_not_reported(monkeypatch):
+    """The Gauss-Newton prediction can be wrong (on the 11B example a pass at
+    its minimum B predicted 9 % while refits from nudged starts came within
+    0.017 %). Here every pass is told it stalled with 50 % to gain, from the
+    Gaussian the data were made from: the kicked fits gain nothing, which
+    refutes the prediction (fit.STALL_REFUTED), so the fit is reported as
+    converged at that Gaussian. Before, it said "50 % still predicted"."""
+    monkeypatch.setattr(fitmod, "_predicted_decrease", lambda *a, **k: 0.5)
+    r, x, y = _gauss_case(b=TRUE["b"], c=TRUE["c"])
+    res = fitmod.fit(r, x, y, window_ppm=WINDOW)
+    p = r.sites[0].params
+    for name, true in TRUE.items():
+        assert p[name].value == pytest.approx(true, abs=0.01)
+    assert res.converged and _notes(r) == []
+
+
+@pytest.mark.parametrize("c_min, kicked", [(6.5, True), (0.1, False)])
+def test_a_grey_prediction_with_a_parameter_on_a_bound_gets_one_kick(monkeypatch, c_min, kicked):
+    """Between STALL_GREY_DECREASE and STALL_PREDICTED_DECREASE the prediction
+    cannot tell a stall from a minimum when a parameter sits on a bound (the
+    11B example: a stall 7 % above its minimum predicted 0.83 %, the minimum
+    up to 0.61 %): such a pass is kicked once, two more least_squares passes.
+    The width bounded at 6.5 (truth 6) ends on its bound; bounded at 0.1 it
+    does not, and nothing is kicked."""
+    monkeypatch.setattr(fitmod, "_predicted_decrease", lambda *a, **k: 5e-3)
+    calls = _count_least_squares(monkeypatch)
+    r, x, y = _gauss_case(b=TRUE["b"], c=TRUE["c"])
+    r.sites[0].params["c"].min = c_min
+    res = fitmod.fit(r, x, y, window_ppm=WINDOW)
+    assert ("s0.c" in res.at_bounds) == kicked
+    assert calls.count("least_squares") == (3 if kicked else 1)
+    assert res.converged

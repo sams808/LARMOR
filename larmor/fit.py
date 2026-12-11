@@ -268,6 +268,18 @@ HOLD_INERT_IN_FIRST_PASS = True
 #: minima of both shipped examples the prediction is 6e-9 to 1.4e-5, and at
 #: the end of 20 Monte-Carlo trials of the 27Al example at most 6.1e-3.
 STALL_PREDICTED_DECREASE = 1e-2
+#: ... and below it, down to this, the prediction cannot tell a stall from a
+#: minimum when a parameter sits on a bound. Measured (0.17, 2026-12-10,
+#: paper/measurements/audit20/fix/ci_b11_580_*.py): the 11B example ends a
+#: pass at chi2 5.798e11 'converged' with 8.3e-3 predicted, and refits from
+#: nudges of 0.01 ppm, or STALL_KICK, reach 5.372e11 (-7 %; the eta 0.1
+#: start of tests/test_fit_stall.py stopped there on macOS); its minimum B
+#: ends passes at 3.7e-3 to 6.1e-3 (1.1e-2 with the bound steps allowed
+#: inward), the 27Al minima at 6.7e-5 and 3.9e-4 with nothing on a bound. A
+#: pass ending in this band with a parameter on a bound gets the stall kick
+#: once (no restart, no continuation, no "not converged" verdict): the
+#: kicked fits keep the lower end only if it is lower.
+STALL_GREY_DECREASE = 1e-3
 
 #: how many times a stalled first pass goes on with the step test off, and
 #: for how many Jacobians' worth of evaluations at most each time (the 11B
@@ -297,6 +309,18 @@ CONVERGED_STATUSES = (1, 2, 3, 4)
 #: the same probe).
 STALL_KICK = 3e-3
 STALL_KICKS = 1
+#: a stall whose kicked fits realise less than this fraction of the
+#: predicted decrease is not reported as one (the prediction is refuted).
+#: Measured (0.17, 2026-12-10, paper/measurements/audit20/fix/
+#: grey_eta02_probe.log): at the 11B example's minimum B a pass ended with
+#: 9 % predicted while refits from +-0.01 ppm position nudges reached at
+#: most 0.017 % lower (ratio 0.002); at the real stalls the kicks realise
+#: 6.2 to 14 % against 37 to 55 % predicted (STALL_KICK above; 0.11 at the
+#: least), and 7 % against 0.83 % at the 5.80e11 point (STALL_GREY_DECREASE).
+#: 0.02 sits a factor 5 or more from both. Kicked fits that all end HIGHER
+#: than the point refute it as well: it is lower than where any nearby
+#: start ends.
+STALL_REFUTED = 0.02
 
 #: The covariance pass (Levenberg-Marquardt from the first pass's end) gets
 #: at most this many Jacobians' worth of evaluations; lmfit's own limit is
@@ -906,7 +930,14 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
     # loop's own test below: chi2 down by more than 1 part in 1e6.
     not_converged: str | None = None
     _kicks_done = 0
-    for _restart in range(CONVERGENCE_RESTARTS + 1):
+    # the grey band's kick (STALL_GREY_DECREASE) is counted apart and uses
+    # no restart: spent on a point that merely might be a stall, it must not
+    # leave a later stall untested. Each `continue` below uses one restart
+    # or the grey kick, so the loop always has an iteration left to judge
+    # the point it moved to.
+    _grey_kicks_done = 0
+    _restarts_used = 0
+    for _ in range(CONVERGENCE_RESTARTS + STALL_KICKS + 1):
         first_chisqr = getattr(result, "chisqr", None)
         # lmfit ends a pass at its evaluation limit by aborting it (no status)
         first_capped = bool(getattr(result, "aborted", False))
@@ -924,6 +955,8 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
         if getattr(result, "status", None) in CONVERGED_STATUSES and not _stop["hit"]:
             predicted = _predicted_decrease(result, at_bounds_internal, _floor)
         stalled = predicted is not None and predicted >= STALL_PREDICTED_DECREASE
+        grey = (not stalled and predicted is not None and bool(at_bounds_internal)
+                and predicted >= STALL_GREY_DECREASE)
         # held in the first pass: they were not fitted, whatever the error pass does
         inert_internal: list[str] = list(pre_inert)
         # an interrupted fit gets no error-bar rescue: the retry is a whole
@@ -1062,7 +1095,7 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
             # otherwise no covariance came out: the first pass stands, as before,
             # and nothing was held for an error estimate that does not exist
         if (lowest is not None and first_chisqr is not None and not _stop["hit"]
-                and _restart < CONVERGENCE_RESTARTS
+                and _restarts_used < CONVERGENCE_RESTARTS
                 and lowest.chisqr < (1.0 - 1e-6) * first_chisqr):
             restart_from = params.copy()
             for n, q in lowest.params.items():
@@ -1070,15 +1103,14 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
                     restart_from[n].value = q.value
             restart_from.update_constraints()
             result, pre_inert = _first_pass(restart_from)
+            _restarts_used += 1
             continue
         # still stalled with no lower point to restart from: move the end
         # point a little each way and fit again (STALL_KICK); keep the lower
         # end only if it lowers chi2, then go round again (stall test,
         # error pass, restart) from there
-        if (stalled and follow_stalls and not _stop["hit"]
-                and _kicks_done < STALL_KICKS and _restart < CONVERGENCE_RESTARTS):
-            _kicks_done += 1
-            end_c = getattr(result, "chisqr", None)
+        def _kick():
+            """The lower of the two kicked first passes, or None (a Stop)."""
             best_kick = None
             for sign in (-1.0, 1.0):
                 kicked = params.copy()
@@ -1094,13 +1126,45 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
                 kicked.update_constraints()
                 cand = _first_pass(kicked)
                 if _stop["hit"]:
-                    break
+                    return None
                 if best_kick is None or cand[0].chisqr < best_kick[0].chisqr:
                     best_kick = cand
-            if (best_kick is not None and end_c is not None and not _stop["hit"]
-                    and best_kick[0].chisqr < (1.0 - 1e-6) * end_c):
+            return best_kick
+
+        def _refuted(best_kick) -> bool:
+            """A stall whose predicted decrease the kicked fits do not come
+            near (less than STALL_REFUTED of it): the Gauss-Newton step was
+            wrong about this point, as on a grid-quantised valley floor."""
+            end_c = getattr(result, "chisqr", None)
+            if best_kick is None or not end_c or not predicted:
+                return False
+            realised = 1.0 - best_kick[0].chisqr / end_c
+            return realised < STALL_REFUTED * predicted
+
+        refuted = False
+        can_kick = follow_stalls and not _stop["hit"]
+        if (can_kick and stalled and _kicks_done < STALL_KICKS
+                and _restarts_used < CONVERGENCE_RESTARTS):
+            _kicks_done += 1
+            best_kick = _kick()
+            refuted = _refuted(best_kick)
+            if (not refuted and best_kick is not None and not _stop["hit"]
+                    and best_kick[0].chisqr < (1.0 - 1e-6) * result.chisqr):
+                result, pre_inert = best_kick
+                _restarts_used += 1
+                continue
+        elif can_kick and grey and _grey_kicks_done < STALL_KICKS:
+            _grey_kicks_done += 1
+            best_kick = _kick()
+            if (best_kick is not None and not _stop["hit"]
+                    and best_kick[0].chisqr < (1.0 - 1e-6) * result.chisqr):
                 result, pre_inert = best_kick
                 continue
+        elif can_kick and stalled and STALL_KICKS > 0:
+            # a stall left with no kick or restart to spend: kick it once as
+            # a check only, so the verdict below is not the prediction alone
+            # (STALL_KICKS = 0 turns kicks off altogether)
+            refuted = _refuted(_kick())
         # leaving: did the fit end at a minimum, as far as it can tell?
         if not _stop["hit"]:
             end_chisqr = getattr(result, "chisqr", None)
@@ -1110,7 +1174,7 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
                     f"the error pass found a chi2 {1 - lowest.chisqr / end_chisqr:.1%} "
                     f"lower after {CONVERGENCE_RESTARTS} restarts of the fit; "
                     "fit again from here")
-            elif stalled:
+            elif stalled and not refuted:
                 # also after the error pass and the kick found nothing lower:
                 # a slope is still predicted, so do not call it a minimum
                 not_converged = (
