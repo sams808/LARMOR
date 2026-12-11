@@ -104,13 +104,19 @@ def test_compute_errorbars_false_skips_the_rescue_retry(monkeypatch):
 
     monkeypatch.setattr(fitmod.lmfit, "minimize", spy)
     r1, x, data = _degenerate_recipe()
+    # The degenerate end also predicts a decrease in the grey band
+    # (fit.STALL_GREY_DECREASE), so one stall kick (a few more least_squares
+    # passes) may follow; only the leastsq rescue retry is counted here.
     fitmod.fit(r1, x, data, compute_errorbars=True)
-    assert methods == ["least_squares", "leastsq"]
+    assert methods[0] == "least_squares"
+    assert methods.count("leastsq") == 1
+    n_kick = methods.count("least_squares")
 
     methods.clear()
     r2, x, data = _degenerate_recipe()
     fitmod.fit(r2, x, data, compute_errorbars=False)
-    assert methods == ["least_squares"]
+    assert "leastsq" not in methods
+    assert methods.count("least_squares") == n_kick
     # the fitted (identifiable) TOTAL amplitude is unaffected either way
     total1 = sum(s.params["amplitude"].value for s in r1.sites)
     total2 = sum(s.params["amplitude"].value for s in r2.sites)
