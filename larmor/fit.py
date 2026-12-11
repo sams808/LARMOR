@@ -276,10 +276,20 @@ STALL_PREDICTED_DECREASE = 1e-2
 #: start of tests/test_fit_stall.py stopped there on macOS); its minimum B
 #: ends passes at 3.7e-3 to 6.1e-3 (1.1e-2 with the bound steps allowed
 #: inward), the 27Al minima at 6.7e-5 and 3.9e-4 with nothing on a bound. A
-#: pass ending in this band with a parameter on a bound gets the stall kick
-#: once (no restart, no continuation, no "not converged" verdict): the
-#: kicked fits keep the lower end only if it is lower.
+#: pass ending in this band gets the stall kick once (no restart, no
+#: continuation, no "not converged" verdict). A first version asked for a
+#: parameter on a bound as well; on the hosted macOS runner the eta 0.1
+#: start still ended at 5.79e11 'converged' (CI run 48740746924), so the
+#: band alone decides.
 STALL_GREY_DECREASE = 1e-3
+#: ... and the grey kick's end replaces the pass's only when it is lower by
+#: more than this fraction. On the 11B minimum B fits end within 0.07 % of
+#: each other (5.3711e11 to 5.3750e11 from six starts, m2k_b11_starts.py),
+#: and keeping kicks that gained 0.02-0.04 % there made a refit of a fit go
+#: lower again (tests/test_fit_inert.py and test_fit_stall.py fixed-point
+#: checks on macOS and Linux, CI run 48740746924); the stalls the kick is
+#: for gain 7 % (5.79e11 to 5.37e11) to 14 %.
+STALL_GREY_GAIN = 1e-3
 
 #: how many times a stalled first pass goes on with the step test off, and
 #: for how many Jacobians' worth of evaluations at most each time (the 11B
@@ -959,7 +969,7 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
         if getattr(result, "status", None) in CONVERGED_STATUSES and not _stop["hit"]:
             predicted = _predicted_decrease(result, at_bounds_internal, _floor)
         stalled = predicted is not None and predicted >= STALL_PREDICTED_DECREASE
-        grey = (not stalled and predicted is not None and bool(at_bounds_internal)
+        grey = (not stalled and predicted is not None
                 and predicted >= STALL_GREY_DECREASE)
         # held in the first pass: they were not fitted, whatever the error pass does
         inert_internal: list[str] = list(pre_inert)
@@ -1161,7 +1171,7 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
             _grey_kicks_done += 1
             best_kick = _kick()
             if (best_kick is not None and not _stop["hit"]
-                    and best_kick[0].chisqr < (1.0 - 1e-6) * result.chisqr):
+                    and best_kick[0].chisqr < (1.0 - STALL_GREY_GAIN) * result.chisqr):
                 result, pre_inert = best_kick
                 continue
         elif can_kick and stalled and STALL_KICKS > 0:

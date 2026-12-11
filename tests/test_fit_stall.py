@@ -325,19 +325,23 @@ def test_a_stall_the_kicks_refute_is_not_reported(monkeypatch):
     assert res.converged and _notes(r) == []
 
 
-@pytest.mark.parametrize("c_min, kicked", [(6.5, True), (0.1, False)])
-def test_a_grey_prediction_with_a_parameter_on_a_bound_gets_one_kick(monkeypatch, c_min, kicked):
+@pytest.mark.parametrize("predicted, kicked", [(5e-3, True), (5e-4, False)])
+def test_a_grey_prediction_gets_one_kick(monkeypatch, predicted, kicked):
     """Between STALL_GREY_DECREASE and STALL_PREDICTED_DECREASE the prediction
-    cannot tell a stall from a minimum when a parameter sits on a bound (the
-    11B example: a stall 7 % above its minimum predicted 0.83 %, the minimum
-    up to 0.61 %): such a pass is kicked once, two more least_squares passes.
-    The width bounded at 6.5 (truth 6) ends on its bound; bounded at 0.1 it
-    does not, and nothing is kicked."""
-    monkeypatch.setattr(fitmod, "_predicted_decrease", lambda *a, **k: 5e-3)
+    cannot tell a stall from a minimum (the 11B example: a stall 7 % above
+    its minimum predicted 0.83 %, the minimum up to 0.61 %): such a pass is
+    kicked once, two more least_squares passes, with or without a parameter
+    on a bound (the first version needed one, and the hosted macOS runner
+    still stopped at the stall). Below the band nothing is kicked. Started
+    at the truth, the kicks end where the pass did, which they do not
+    replace (STALL_GREY_GAIN), and the fit is converged there."""
+    monkeypatch.setattr(fitmod, "_predicted_decrease", lambda *a, **k: predicted)
     calls = _count_least_squares(monkeypatch)
     r, x, y = _gauss_case(b=TRUE["b"], c=TRUE["c"])
-    r.sites[0].params["c"].min = c_min
     res = fitmod.fit(r, x, y, window_ppm=WINDOW)
-    assert ("s0.c" in res.at_bounds) == kicked
+    assert res.at_bounds == []
     assert calls.count("least_squares") == (3 if kicked else 1)
     assert res.converged
+    p = r.sites[0].params
+    for name, true in TRUE.items():
+        assert p[name].value == pytest.approx(true, abs=0.01)
