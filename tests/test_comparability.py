@@ -502,21 +502,31 @@ def test_law_ca_11b_series_real_data():
 
 
 def test_reprocess_2702_from_fid_matches_the_1r():
-    """The two conventions the whole reprocess path rests on, pinned on the
+    """The conventions the whole reprocess path rests on, pinned on the
     27Al 2702 fid/1r pair: TopSpin's stored phase replays as
-    phase(p0=PHC0, p1=PHC1, pivot 1.0) -- LARMOR's p0/p1 are TopSpin's
-    since 0.17 -- r = +0.9994 against the 1r (both signs flipped gives
-    r = -0.83) -- and TDeff counts real points, so the
-    tdeff step takes TDeff // 2 complex points: unhalved, the peak lands
-    0.9 ppm off the 1r's instead of 0.4 ppm (the FWHM alone does not
-    discriminate: 31.3 ppm either way, 1r 31.5 ppm)."""
+    phase(p0=PHC0 + 180 GRPDLY, p1=PHC1, pivot 1.0) -- LARMOR's p0/p1 are
+    TopSpin's since 0.17 (both signs flipped gives r = -0.83) -- and TDeff
+    counts real points including the floor(GRPDLY) precursor points LARMOR
+    has already removed, so the tdeff step takes TDeff // 2 - floor(GRPDLY)
+    complex points. With both, the replay equals the 1r: r = 1.00000, peak
+    offset 0.000 ppm (before audit20 H10: TDeff // 2 and PHC0 unchanged,
+    r 0.9994, 0.43 ppm; paper/measurements/audit20/fix/h10_2702_remeasure.log).
+    Unhalved, the peak lands 0.9 ppm off (the FWHM alone does not
+    discriminate)."""
     require(BRUKER_FID)
     require(BRUKER_1R)
     p = C.read_params(BRUKER_1R)
     assert p.has_fid and p.proc["TDeff"] == 512 and p.proc["PHC0"] == pytest.approx(269.3149)
     ops = C.ops_for(p)
-    assert ops[0] == {"op": "tdeff", "points": 256}
-    assert ops[-1] == {"op": "phase", "p0": pytest.approx(269.3149),
+    # since 0.17 (audit20 H10, measured on 3616 / 904 / 3 against TopSpin's
+    # 1r: paper/measurements/audit20/fix/h10_phase_probe_after.log): TopSpin's
+    # TDeff counts the floor(GRPDLY) precursor points LARMOR has already
+    # removed, and the zero order is PHC0 + 180 GRPDLY (the whole group delay
+    # is removed by a time shift, whose phase pivots at the edge like PHC1)
+    g = float(p.acq["GRPDLY"])
+    assert ops[0] == {"op": "tdeff", "points": 512 // 2 - int(np.floor(g))}
+    want_p0 = (269.3149 + 180.0 * g + 180.0) % 360.0 - 180.0
+    assert ops[-1] == {"op": "phase", "p0": pytest.approx(want_p0, abs=1e-4),
                        "p1": pytest.approx(36.40312), "pivot_frac": 1.0}
     ref = bruker.read(BRUKER_1R)
     x1, y1 = np.asarray(ref.axes[0].values), np.asarray(ref.data, float)
@@ -541,8 +551,8 @@ def test_reprocess_2702_from_fid_matches_the_1r():
         return r, float(ppm[np.argmax(amp)]), fwhm(ppm, amp)
 
     r, peak, w = against_1r(ops)
-    assert r > 0.99, r                                        # measured 0.9994
-    assert abs(peak - peak1) < 0.5, (peak, peak1)             # measured 0.43 ppm
+    assert r > 0.9999, r                                      # measured 1.00000
+    assert abs(peak - peak1) < 0.05, (peak, peak1)            # measured 0.000 ppm
     assert abs(w - fwhm(x1, y1)) < 0.1 * fwhm(x1, y1)
     r_auto, peak_auto, _ = against_1r(C.ops_for(p, phase="auto"))
     assert r_auto > 0.98 and abs(peak_auto - peak1) < 0.5      # the fallback

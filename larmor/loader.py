@@ -104,39 +104,7 @@ def load_any(path: str | Path, replay: bool = True):
     p = Path(path)
 
     if p.suffix.lower() == ".json":
-        recipe = Recipe.load(p)
-        if not recipe.source_path or not Path(recipe.source_path).exists():
-            raise ValueError(
-                f"recipe's source data not found: {recipe.source_path}")
-        src = recipe.source_path
-        # a fit made on pdata/2 reopens pdata/2, not pdata/1 (the recipe's
-        # acquisition block records the procno; source_path stays the EXPNO
-        # because the raw-fid replay and batchfit.align_result key on it)
-        try:
-            procno = int((recipe.acquisition or {}).get("procno") or 1)
-            if procno != 1:
-                from larmor.io import bruker as _bruker
-
-                if _bruker.is_expno(src) and (Path(src) / "pdata" / str(procno)).is_dir():
-                    src = str(Path(src) / "pdata" / str(procno))
-        except (TypeError, ValueError):
-            pass
-        ppm, amp, fresh, meta, warnings = load_any(src, replay=False)
-        # reload checks: the data file's hash, the SR, recorded read-out
-        # changes -- status-bar lines through the existing warnings channel
-        from larmor import provenance
-
-        stored = recipe.to_dict()
-        warnings = (list(warnings) + provenance.verify_source(stored, fresh)
-                    + provenance.version_notes(stored))
-        if replay and recipe.processing:
-            try:
-                ppm, amp, notes = apply_processing(recipe, ppm, amp,
-                                                   recipe.source_path)
-                warnings = list(warnings) + notes
-            except Exception as exc:
-                warnings = list(warnings) + [f"processing replay failed: {exc}"]
-        return ppm, amp, recipe.to_dict(), f"recipe {p.name} | {meta}", warnings
+        return load_recipe(Recipe.load(p), replay, f"recipe {p.name}")
 
     if p.suffix.lower() in (".fxmla", ".fxml"):
         from larmor.io import fxmla
@@ -154,6 +122,52 @@ def load_any(path: str | Path, replay: bool = True):
         return (ppm[order], amp[order], recipe.to_dict(),
                 f"dmfit {dm.version} | {dm.comment}", warnings)
 
+    return _load_data(p, path)
+
+
+def load_recipe(recipe: Recipe, replay: bool = True, label: str = "recipe"):
+    """The spectrum a recipe held in memory describes: its source data, with
+    the recorded processing replayed (``replay=False``: without it). The
+    .recipe.json branch of :func:`load_any`, shared with the desktop's
+    project and session restore, which hold the recipe as a dict
+    (``Recipe.from_dict`` runs the schema migrations). Returns
+    (ppm, amp, recipe_dict, meta, warnings)."""
+    if not recipe.source_path or not Path(recipe.source_path).exists():
+        raise ValueError(
+            f"recipe's source data not found: {recipe.source_path}")
+    src = recipe.source_path
+    # a fit made on pdata/2 reopens pdata/2, not pdata/1 (the recipe's
+    # acquisition block records the procno; source_path stays the EXPNO
+    # because the raw-fid replay and batchfit.align_result key on it)
+    try:
+        procno = int((recipe.acquisition or {}).get("procno") or 1)
+        if procno != 1:
+            from larmor.io import bruker as _bruker
+
+            if _bruker.is_expno(src) and (Path(src) / "pdata" / str(procno)).is_dir():
+                src = str(Path(src) / "pdata" / str(procno))
+    except (TypeError, ValueError):
+        pass
+    ppm, amp, fresh, meta, warnings = load_any(src, replay=False)
+    # reload checks: the data file's hash, the SR, recorded read-out
+    # changes -- status-bar lines through the existing warnings channel
+    from larmor import provenance
+
+    stored = recipe.to_dict()
+    warnings = (list(warnings) + provenance.verify_source(stored, fresh)
+                + provenance.version_notes(stored))
+    if replay and recipe.processing:
+        try:
+            ppm, amp, notes = apply_processing(recipe, ppm, amp,
+                                               recipe.source_path)
+            warnings = list(warnings) + notes
+        except Exception as exc:
+            warnings = list(warnings) + [f"processing replay failed: {exc}"]
+    return ppm, amp, recipe.to_dict(), f"{label} | {meta}", warnings
+
+
+def _load_data(p: Path, path):
+    """load_any for a data file or a Bruker folder (no recipe around it)."""
     if p.suffix.lower() in (".csv", ".txt", ".dat"):
         from larmor.io import spectra
 

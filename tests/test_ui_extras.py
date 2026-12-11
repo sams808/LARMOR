@@ -2110,10 +2110,15 @@ def test_batch_dialog_real_11b_series_banner_and_reprocess(qapp):
     for k, d in enumerate(dlg._data):
         ops = d["proc_ops"]
         assert not any(o["op"] == "em" for o in ops)
-        assert ops[0] == {"op": "tdeff", "points": 512} and {"op": "zf", "si": 32768} in ops
+        # TDeff 1024 real points less the floor(GRPDLY) precursor points
+        # already removed; zero order PHC0 + 180 GRPDLY (audit20 H10, see
+        # tests/test_comparability.py::test_reprocess_2702_from_fid_matches_the_1r)
+        g = float(d["params"].acq["GRPDLY"])
+        assert ops[0] == {"op": "tdeff", "points": 512 - int(np.floor(g))}
+        assert {"op": "zf", "si": 32768} in ops
         ph = next(o for o in ops if o["op"] == "phase")
-        # TopSpin's own PHC0, unchanged (0.17 sign convention)
-        assert ph["p0"] == pytest.approx(d["params"].proc["PHC0"]) and ph["pivot_frac"] == 1.0
+        want = (float(d["params"].proc["PHC0"]) + 180.0 * g + 180.0) % 360.0 - 180.0
+        assert ph["p0"] == pytest.approx(want, abs=1e-9) and ph["pivot_frac"] == 1.0
         assert d["expno"].endswith("24") and d["ppm"].size == 32768
         assert abs(float(d["ppm"][np.argmax(d["amp"])]) - peaks_1r[k]) < 0.5
         assert not dlg._cells[k]["title"].text().endswith("⚠")

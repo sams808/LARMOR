@@ -92,10 +92,15 @@ $$S_\text{corr}(\nu) = S(\nu)\,e^{i(\phi_0+\phi_1(\nu-\nu_\text{pivot})/\text{SW
   imaginary part. While the FID is displayed (Ctrl+T) the gesture is suspended
   and a drag pans.
 - **Sign convention (since 0.17): p0 and p1 are TopSpin's PHC0 and PHC1.** A
-  phase step turns the spectrum by $\theta = p_0 + p_1\,(f - x)$, where $x$ runs
-  from 0 at the low-frequency end to 1 at the high-frequency end and $f$ is the
-  pivot; with the pivot at the high-frequency end ($f = 1$) the numbers TopSpin
-  shows (`procs` PHC0 / PHC1) typed unchanged reproduce TopSpin's spectrum. The
+  phase step turns the spectrum by $\theta = p_0 + p_1\,(f - x)$, where $x = j/n$
+  runs from 0 at the low-frequency end towards 1 at the high-frequency end
+  (TopSpin's $i$/SI) and $f$ is the
+  pivot; with the pivot at the high-frequency end ($f = 1$) TopSpin's PHC1
+  (`procs`) typed unchanged reproduces TopSpin's spectrum, and so does PHC0 on
+  a 1r with its 1i. On a spectrum transformed from the fid the zero order is
+  PHC0 + 180 × GRPDLY: LARMOR removes the whole group delay, fraction included,
+  by a time shift, and that shift's linear phase, pivoted at the spectrum edge
+  like PHC1, leaves this constant (the replay below writes it). The
   rotation is the same whatever the source: a spectrum from the fid, a 1r with
   its 1i, or a Hilbert reconstruction (checked against TopSpin's own 1r / 1i of
   `examples/pCABS2-4/3616`). The QCPMG dialog and the 2D view use the same
@@ -104,9 +109,20 @@ $$S_\text{corr}(\nu) = S(\nu)\,e^{i(\phi_0+\phi_1(\nu-\nu_\text{pivot})/\text{SW
   by older versions are converted on opening, so they show the same spectrum.
   A recipe replayed from a 1r now also keeps the 1i (before 0.17 a recorded phase
   came back as 1r × cos θ).
-- Moving the pivot while phasing re-expresses the zero order,
+- Moving the pivot re-expresses the zero order,
   $p_0' = p_0 + p_1\,(f_\text{old} - f_\text{new})$, so the spectrum on screen
-  does not change; the recipe records the new pivot.
+  does not change; the recipe records the new pivot. The same holds for a
+  recorded phase step: while the pivot line is shown it is re-expressed about
+  the line (same spectrum, new p0), and while the panel is closed it keeps its
+  recorded pivot. Before 0.17 any later processing step re-applied a recorded
+  phase about the live pivot (mid-spectrum with the panel closed) with its p0
+  unchanged, which changed the spectrum by $p_1\,(0.5 - f)$ at the pivot peak.
+- The panel shows a recorded chain without changing it: values with more
+  decimals than a box shows are kept until the box is edited, p0 is folded into
+  ±180° (PHC0 249.5 is shown as −110.5, the same angle), and p1 takes any value
+  (the slider spans ±720°; TopSpin's PHC1 can be far beyond). Before 0.17 the
+  first touch of any control rounded the chain and clamped p0 to ±180° and p1
+  to ±720°.
 - **Autophase** — finds p0 and p1 automatically: a fine p0 sweep maximising the
   positive real signal with a penalty on negative excursions, then a
   Nelder–Mead refinement of (p0, p1) — the criterion that holds up on wide
@@ -256,11 +272,17 @@ over (window, zero-fill, `ft`, then the typed phase or `autophase`), and a raw
 `fid` opened directly records its preview chain. The FID / spectrum display and
 the display channel are view state, not recipe content. A batch reprocessed
 from its fids (*Multi-dataset*, §6) records the common chain — `tdeff` (TopSpin's
-TDeff halved: it counts real points, the fid is complex), the window, `zf` to
-SI, `ft` with the spectrum's own referencing offset, then the spectrum's own
-`phase` (p0 = PHC0, p1 = PHC1, pivot at the high-frequency end) or
-`autophase` — on every recipe with `processing_from_raw` and the EXPNO as
-source, replayed from the instrument fid on reopen.
+TDeff halved, since it counts real points and the fid is complex, less the
+floor(GRPDLY) precursor points TopSpin's count includes and LARMOR has already
+removed), the window, `zf` to SI, `ft` with the spectrum's own referencing
+offset, then the spectrum's own `phase` (p0 = PHC0 + 180 × GRPDLY, because
+TopSpin pivots its group-delay ramp at the spectrum edge and LARMOR at the
+carrier; p1 = PHC1, pivot at the high-frequency end) or `autophase` — on every
+recipe with `processing_from_raw` and the EXPNO as source, replayed from the
+instrument fid on reopen. TopSpin's FCOR is not replayed on a fid with a
+digital filter: TopSpin applies it to the first raw point, a precursor point
+that the filter removal discards. On the shipped 27Al example the rebuilt
+spectrum matches TopSpin's `1r` to better than 0.01 % of the peak.
 
 A saved recipe also records where its numbers came from: `source_sha256`, the
 SHA-256 of the exact data file the fit saw (`pdata/<procno>/1r`, or the `fid`

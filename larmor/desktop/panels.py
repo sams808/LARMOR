@@ -316,8 +316,9 @@ class ProcessingPanel(QWidget):
         self.zf = QSpinBox(); self.zf.setRange(1, 16); self.zf.setValue(2)
         self.zf.setToolTip("zero-fill factor")
         self.fcor = QDoubleSpinBox(); self.fcor.setRange(0.0, 2.0)
-        self.fcor.setDecimals(2); self.fcor.setValue(0.5)
-        self.fcor.setToolTip("first-point scaling (TopSpin FCOR)")
+        self.fcor.setDecimals(2); self.fcor.setValue(1.0)
+        self.fcor.setToolTip("first-point factor: 1 for a fid whose digital "
+                             "filter was removed, 0.5 for a true t = 0 point")
         self.off = QDoubleSpinBox(); self.off.setRange(-1e5, 1e5)
         self.off.setToolTip("carrier offset of the transformed axis (ppm)")
         for r, cells in enumerate((
@@ -422,13 +423,16 @@ class ProcessingPanel(QWidget):
         self.p0v = QDoubleSpinBox(); self.p0v.setRange(-180, 180)
         self.p0v.setSuffix("°")
         self.p0.valueChanged.connect(
-            lambda v_: self._slider_to_spin(self.p0v, v_))
+            lambda v_: self._slider_to_spin(self.p0v, v_, self.p0))
         self.p0v.valueChanged.connect(lambda v_: self.p0.setValue(int(v_)))
+        # the slider spans +-720 deg (one tick a degree); the box takes any
+        # p1, as TopSpin's PHC1 can be tens of thousands of degrees -- a
+        # recorded -1147.7 was clamped to -720 (finding 10#6)
         self.p1 = QSlider(Qt.Horizontal); self.p1.setRange(-720, 720)
-        self.p1v = QDoubleSpinBox(); self.p1v.setRange(-720, 720)
+        self.p1v = QDoubleSpinBox(); self.p1v.setRange(-1e6, 1e6)
         self.p1v.setSuffix("°")
         self.p1.valueChanged.connect(
-            lambda v_: self._slider_to_spin(self.p1v, v_))
+            lambda v_: self._slider_to_spin(self.p1v, v_, self.p1))
         self.p1v.valueChanged.connect(lambda v_: self.p1.setValue(int(v_)))
         for r, (name, slider, spin, tip) in enumerate((
                 ("p0", self.p0, self.p0v, "zero-order phase (the whole spectrum)"),
@@ -604,10 +608,57 @@ class ProcessingPanel(QWidget):
         # picking raw-FID mode reveals the window-function controls it needs
         self.rb_raw.toggled.connect(
             lambda on: self.adv_toggle.setChecked(True) if on else None)
+        # ...and starts from the dataset's carrier, not 0 ppm (the live
+        # emission this toggle schedules runs after this slot)
+        self.rb_raw.toggled.connect(self._raw_carrier_default)
         # display projection: both controls funnel into one signal
         self.btnDomain.toggled.connect(self._emit_view)
         self._chan_group.idToggled.connect(
             lambda _id, on: self._emit_view() if on else None)
+
+    #: callable returning the current dataset's carrier position (ppm) on its
+    #: referenced axis, set by the main window (mw_processing.
+    #: _raw_carrier_ppm); None outside it
+    carrier_provider = None
+    #: callable returning the first-point factor the dataset needs
+    #: (processing.default_fcor), set by the main window; None outside it
+    fcor_provider = None
+
+    def _raw_carrier_default(self, on: bool):
+        """Switching to raw-fid mode with the offset still at 0 puts the
+        carrier where TopSpin's axis has it, (SFO1 - SF) / SF. A raw transform
+        with the carrier at 0 ppm moved every shift by that offset (41.3 ppm on
+        the shipped 27Al example; finding 16#1 of paper/measurements/audit20)."""
+        if not on or self.off.value() != 0.0 or self.carrier_provider is None:
+            return
+        try:
+            c = float(self.carrier_provider())
+        except Exception:
+            return
+        if c:
+            self.off.blockSignals(True)
+            self._set_off(c)
+            self.off.blockSignals(False)
+        if self.fcor_provider is not None and self.fcor.value() == 1.0:
+            try:
+                f = float(self.fcor_provider())
+            except Exception:
+                f = 1.0
+            self.fcor.blockSignals(True)
+            self.fcor.setValue(f)
+            self.fcor.blockSignals(False)
+
+    def _set_off(self, v: float):
+        """Set the transform offset; the box rounds to its decimals, the
+        exact value is kept and recorded while the box still shows it."""
+        self._off_exact = float(v)
+        self.off.setValue(float(v))
+
+    def _off_value(self) -> float:
+        exact = getattr(self, "_off_exact", None)
+        if exact is not None and self.off.value() == round(exact, self.off.decimals()):
+            return exact
+        return self.off.value()
 
     # ------------------------------------------------------- collapsibles
     _SETTINGS_PREFIX = "procPanel/"
@@ -657,15 +708,56 @@ class ProcessingPanel(QWidget):
             self._live_timer.start()
 
     @staticmethod
-    def _slider_to_spin(spin: QDoubleSpinBox, v: int):
+    def _slider_to_spin(spin: QDoubleSpinBox, v: int, slider=None):
         """An integer slider tick reaches its spin box only when it carries
         new information. The spin box writes int(value) to the slider, whose
         valueChanged echoed the truncated value straight back, so any
         fractional phase written to the spin box (typed, dragged,
         re-expressed by a pivot move) was clobbered whenever the integer
-        part changed (35.96 became 35.0)."""
+        part changed (35.96 became 35.0). A box value beyond the slider's
+        range pins the slider at its end; that echo is not news either."""
+        if slider is not None and v in (slider.minimum(), slider.maximum()) \
+                and not slider.minimum() <= spin.value() <= slider.maximum():
+            return
         if int(spin.value()) != int(v):
             spin.setValue(float(v))
+
+    # ------------------------------------------- exact recorded values
+    def _set_exact(self, name: str, v: float):
+        """Write a recorded value into a spin box and keep it: the box rounds
+        to its decimals, and the chain re-emitted from an untouched box must
+        be the recorded one (lb 1125.9345 came back 1125.93, finding 10#6)."""
+        self.__dict__.setdefault("_exact", {})[name] = float(v)
+        getattr(self, name).setValue(float(v))
+
+    def _val(self, name: str) -> float:
+        """A spin box's value: the recorded exact value while the box still
+        shows it rounded, else what the box holds (the user edited it)."""
+        w = getattr(self, name)
+        exact = self.__dict__.get("_exact", {}).get(name)
+        if exact is not None and w.value() == round(exact, w.decimals()):
+            return exact
+        return w.value()
+
+    def repivot(self, new_frac: float, old_frac: float | None = None,
+                apply: bool = False):
+        """The pivot line moved to ``new_frac``: re-express p0 so the phase
+        the controls describe is the same spectrum about the new pivot
+        (processing.op_phase: p0 + p1 (pivot - idx)). ``old_frac`` is the
+        pivot the controls were expressed at when the panel has none
+        recorded."""
+        from larmor.phasedrag import compensate_p0
+
+        old = self.__dict__.get("_phase_pivot")
+        if old is None:
+            old = old_frac
+        p0, p1 = self.phase_values()
+        self._phase_pivot = float(new_frac)
+        if old is not None and p1 and float(old) != float(new_frac):
+            self.set_phase(compensate_p0(p0, p1, float(old), float(new_frac)),
+                           p1, apply=apply)
+        elif apply:
+            self._emit([])
 
     def _nudge_p0(self, delta: float):
         # fires valueChanged -> live re-apply; wraps like the drag gesture
@@ -673,8 +765,9 @@ class ProcessingPanel(QWidget):
 
     # ------------------------------------------------------- drag to phase
     def phase_values(self) -> tuple[float, float]:
-        """(p0, p1) as the controls show them (degrees)."""
-        return (self.p0v.value(), self.p1v.value())
+        """(p0, p1) the controls hold (degrees; exact recorded values while
+        the boxes still show them)."""
+        return (self._val("p0v"), self._val("p1v"))
 
     def set_phase(self, p0: float, p1: float, apply: bool = True):
         """Write both phase controls (p0 wrapped to +-180, p1 clamped by the
@@ -683,8 +776,8 @@ class ProcessingPanel(QWidget):
         builder the sliders use. The 120 ms debounce the setValue calls just
         armed is stopped, so a drag applies exactly once per event and an
         Undo resync (``apply=False``) applies nothing."""
-        self.p0v.setValue(wrap_p0(p0))
-        self.p1v.setValue(float(p1))
+        self._set_exact("p0v", wrap_p0(p0))
+        self._set_exact("p1v", float(p1))
         self._live_timer.stop()
         if apply:
             self._emit([])
@@ -693,10 +786,13 @@ class ProcessingPanel(QWidget):
         """Mirror the LAST phase step of a recorded chain (both 0.0 when it
         has none) into the controls, silently -- the Undo/Redo resync."""
         p0 = p1 = 0.0
+        piv = None
         for step in ops or []:
             if step.get("op") == "phase":
                 p0 = float(step.get("p0", 0.0))
                 p1 = float(step.get("p1", 0.0))
+                piv = step.get("pivot_frac")
+        self._phase_pivot = None if piv is None else float(piv)
         self.set_phase(p0, p1, apply=False)
 
     # ---------------------------------------------------------- display state
@@ -817,12 +913,14 @@ class ProcessingPanel(QWidget):
             w.blockSignals(True)
         try:
             self._carried_ops = []
+            self._exact = {}
+            self._phase_pivot = None
             # neutral: EM with LB 0 emits no window step (an empty chain
             # round-trips to an empty chain) and leaves LB live
             self.wdw.setCurrentText("EM"); self.lb.setValue(0.0)
             self.gb.setValue(0.1); self.ssb.setValue(2.0)
             self.tdeff.setValue(0); self.zf.setValue(1); self.fcor.setValue(1.0)
-            self.off.setValue(0.0); self.sr.setValue(0.0)
+            self._set_off(0.0); self.sr.setValue(0.0)
             self.p0.setValue(0); self.p0v.setValue(0.0)
             self.p1.setValue(0); self.p1v.setValue(0.0)
             self.chkMag.setChecked(False)
@@ -836,38 +934,44 @@ class ProcessingPanel(QWidget):
                 if name == "tdeff":
                     self.tdeff.setValue(int(o.get("points", 0)))
                 elif name == "fcor":
-                    self.fcor.setValue(float(o.get("factor", 0.5)))
+                    self._set_exact("fcor", float(o.get("factor", 0.5)))
                 elif name == "em":
                     self.wdw.setCurrentText("EM")
-                    self.lb.setValue(abs(float(o.get("lb_hz", 0.0))))
+                    self._set_exact("lb", abs(float(o.get("lb_hz", 0.0))))
                 elif name == "gm":
                     self.wdw.setCurrentText("GM")
-                    self.lb.setValue(abs(float(o.get("lb_hz", -10.0))))
-                    self.gb.setValue(float(o.get("gb", 0.1)))
+                    self._set_exact("lb", abs(float(o.get("lb_hz", -10.0))))
+                    self._set_exact("gb", float(o.get("gb", 0.1)))
                 elif name == "sine":
                     self.wdw.setCurrentText(
                         "QSINE" if int(o.get("power", 1)) == 2 else "SINE")
-                    self.ssb.setValue(float(o.get("ssb", 2.0)))
+                    self._set_exact("ssb", float(o.get("ssb", 2.0)))
                 elif name == "traf":
                     self.wdw.setCurrentText("TRAF")
-                    self.lb.setValue(abs(float(o.get("lb_hz", 10.0))))
+                    self._set_exact("lb", abs(float(o.get("lb_hz", 10.0))))
                 elif name == "zf":
                     self.zf.setValue(int(o.get("factor", 2)))
                 elif name == "ft":
-                    self.off.setValue(float(o.get("offset_ppm", 0.0)))
+                    self._set_off(float(o.get("offset_ppm", 0.0)))
                 elif name == "hilbert":
                     self.chkHilbert.setChecked(True)
                 elif name == "ift":
                     self.chkReapod.setChecked(True)
                     self._toggle_reapod(True)
-                elif name == "phase":            # pivot_frac: the live pivot governs
-                    p0 = float(o.get("p0", 0.0)); p1 = float(o.get("p1", 0.0))
-                    self.p0v.setValue(p0); self.p0.setValue(int(round(p0)))
-                    self.p1v.setValue(p1); self.p1.setValue(int(round(p1)))
+                elif name == "phase":
+                    # p0 folded into +-180 (the same angle; TopSpin's PHC0
+                    # 249.5 was clamped to 180), the recorded pivot kept and
+                    # re-emitted (finding 10#6)
+                    p0 = wrap_p0(float(o.get("p0", 0.0)))
+                    p1 = float(o.get("p1", 0.0))
+                    self._set_exact("p0v", p0); self.p0.setValue(int(round(p0)))
+                    self._set_exact("p1v", p1); self.p1.setValue(int(round(p1)))
+                    piv = o.get("pivot_frac")
+                    self._phase_pivot = None if piv is None else float(piv)
                 elif name == "magnitude":
                     self.chkMag.setChecked(True)
                 elif name == "sr":
-                    self.sr.setValue(float(o.get("sr_hz", 0.0)))
+                    self._set_exact("sr", float(o.get("sr_hz", 0.0)))
                 else:
                     self._carried_ops.append({"op": name, **o})
             if use_raw or self.chkReapod.isChecked():
@@ -887,20 +991,20 @@ class ProcessingPanel(QWidget):
         ops: list[dict] = []
         if self.tdeff.value() > 0:
             ops.append({"op": "tdeff", "points": self.tdeff.value()})
-        if with_fcor and self.fcor.value() != 1.0:
-            ops.append({"op": "fcor", "factor": self.fcor.value()})
+        if with_fcor and self._val("fcor") != 1.0:
+            ops.append({"op": "fcor", "factor": self._val("fcor")})
         w = self.wdw.currentText()
-        if w == "EM" and self.lb.value():
-            ops.append({"op": "em", "lb_hz": abs(self.lb.value())})
+        if w == "EM" and self._val("lb"):
+            ops.append({"op": "em", "lb_hz": abs(self._val("lb"))})
         elif w == "GM":
-            ops.append({"op": "gm", "lb_hz": -abs(self.lb.value()),
-                        "gb": self.gb.value()})
+            ops.append({"op": "gm", "lb_hz": -abs(self._val("lb")),
+                        "gb": self._val("gb")})
         elif w == "SINE":
-            ops.append({"op": "sine", "ssb": self.ssb.value(), "power": 1})
+            ops.append({"op": "sine", "ssb": self._val("ssb"), "power": 1})
         elif w == "QSINE":
-            ops.append({"op": "sine", "ssb": self.ssb.value(), "power": 2})
+            ops.append({"op": "sine", "ssb": self._val("ssb"), "power": 2})
         elif w == "TRAF":
-            ops.append({"op": "traf", "lb_hz": abs(self.lb.value()) or 10.0})
+            ops.append({"op": "traf", "lb_hz": abs(self._val("lb")) or 10.0})
         if self.zf.value() > 1:
             ops.append({"op": "zf", "factor": self.zf.value()})
         return ops
@@ -911,7 +1015,7 @@ class ProcessingPanel(QWidget):
         ops: list[dict] = []
         if raw:
             ops += self._time_domain_ops(with_fcor=True)
-            ops.append({"op": "ft", "offset_ppm": self.off.value()})
+            ops.append({"op": "ft", "offset_ppm": self._off_value()})
         elif reapod:
             # Hilbert first is mandatory (the ift of a real-only spectrum is
             # two-sided; a one-sided window on it gives a dispersive line); no
@@ -923,12 +1027,19 @@ class ProcessingPanel(QWidget):
             ops.append({"op": "ft"})
         if not raw and not reapod and self.chkHilbert.isChecked():
             ops.append({"op": "hilbert"})
-        if self.p0v.value() or self.p1v.value():
-            ops.append({"op": "phase", "p0": self.p0v.value(), "p1": self.p1v.value()})
+        p0, p1 = self.phase_values()
+        if p0 or p1:
+            step = {"op": "phase", "p0": p0, "p1": p1}
+            piv = self.__dict__.get("_phase_pivot")
+            if piv is not None:
+                # the pivot the values are expressed at; the window
+                # re-expresses them about its live pivot (apply_processing)
+                step["pivot_frac"] = piv
+            ops.append(step)
         if self.chkMag.isChecked():
             ops.append({"op": "magnitude"})
-        if self.sr.value():
-            ops.append({"op": "sr", "sr_hz": self.sr.value()})
+        if self._val("sr"):
+            ops.append({"op": "sr", "sr_hz": self._val("sr")})
         ops.extend(self._carried_ops)
         ops.extend(extra)
         self.apply_requested.emit(ops, raw)

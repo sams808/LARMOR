@@ -58,7 +58,10 @@ class FidDialog(QDialog):
         w1.addWidget(self.zf)
         w1.addWidget(QLabel("FCOR"))
         self.fcor = QDoubleSpinBox(); self.fcor.setRange(0.0, 2.0)
-        self.fcor.setDecimals(2); self.fcor.setValue(0.5)
+        self.fcor.setDecimals(2); self.fcor.setValue(1.0)
+        self.fcor.setToolTip("first-point factor: 1 for a fid whose digital "
+                             "filter was removed, 0.5 for a true t = 0 point "
+                             "(set from the data on opening)")
         w1.addWidget(self.fcor)
         w1.addStretch(1)
         v.addLayout(w1)
@@ -137,6 +140,10 @@ class FidDialog(QDialog):
             self.data = None
             return
         self.lbl.setText(path)
+        from larmor.processing import default_fcor
+        self.fcor.blockSignals(True)
+        self.fcor.setValue(default_fcor(self.data.meta))
+        self.fcor.blockSignals(False)
         self._set_2d_visibility(self.data.ndim == 2)
         if self.data.ndim == 2:
             self.mode.setCurrentText(self.data.meta.get("fnmode", "States"))
@@ -169,13 +176,25 @@ class FidDialog(QDialog):
         then autophase or the typed p0 / p1. Recorded in the accepted
         spectrum's meta so the workbench can replay it (reproducible fits, and
         FID ⇄ spectrum shows the TRUE windowed fid)."""
-        ops = self._ops() + [{"op": "ft", "offset_ppm": 0.0}]
+        ops = self._ops() + [{"op": "ft", "offset_ppm": self._carrier_ppm()}]
         if self._autophased:
             ops.append({"op": "autophase"})
         elif self.p0.value() or self.p1.value():
             ops.append({"op": "phase", "p0": self.p0.value(),
                         "p1": self.p1.value()})
         return ops
+
+    def _carrier_ppm(self) -> float:
+        """Where the carrier sits on TopSpin's referenced axis,
+        (SFO1 - SF) / SF with SF from pdata/1/procs (qcpmg.carrier_ppm; O1/BF1
+        when the dataset has no procs). Until 0.17 the transform put the
+        carrier at 0 ppm: every shift was off by that offset, 41.3 ppm on the
+        shipped 27Al example (finding 05#1 of paper/measurements/audit20)."""
+        from larmor.qcpmg import carrier_ppm
+
+        if self.data is None:
+            return 0.0
+        return float(carrier_ppm(self.data.meta)[0])
 
     def _preview(self):
         if self.data is None:
@@ -215,7 +234,8 @@ class FidDialog(QDialog):
         from larmor import fourier, processing as proc
 
         ppm, spec = fourier.ft1d(self.data.data, self.data.axes[0].sw_Hz,
-                                 self.data.meta["larmor_MHz"], ops=self._ops())
+                                 self.data.meta["larmor_MHz"], ops=self._ops(),
+                                 offset_ppm=self._carrier_ppm())
         s = proc.Spectrum1D(x_ppm=ppm, y=spec, sfo1_MHz=1.0, sw_Hz=1.0)
         proc.op_autophase(s)
         # recover the p0 the scan found by projecting (approximate display)

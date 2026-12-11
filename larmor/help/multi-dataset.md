@@ -75,7 +75,15 @@ figures kept from the Plotting / Figure studio; and batch-fit sessions with
 their spectra, model, release / baseline / error settings and fitted results.
 **File ▸ Open project…** (or **File ▸ Open…** on a `.larproj.json`) restores it
 all; opening into a session that already holds a fit offers **Replace / Add /
-Cancel**. Anything relocated or missing — a moved 2D source, an overlay or a
+Cancel**. A reopened 1D spectrum keeps the processing chain it was fitted
+on: the next processing step re-applies that chain once, from the unprocessed
+source, as for an opened recipe (before 0.17 a project reopen followed by any
+processing step applied the recorded chain a second time). When the source of
+the chain cannot be found, the saved spectrum is kept, the chain is dropped
+from the recipe and the "Project opened" box says so. The crash-recovery
+session restored at start-up follows the same rule: the saved recipe is
+migrated like an opened recipe and its chain replayed, so the spectrum under
+the restored lines is the processed one (0.16 showed the raw source). Anything relocated or missing — a moved 2D source, an overlay or a
 batch spectrum that cannot be found — is listed once in a "Project opened"
 box rather than silently dropped; the fitted 2D model overlay is redrawn by
 **Fit** rather than stored. The co-fit page (§3) is not part of a project.
@@ -149,7 +157,15 @@ choose, parameter by parameter, what is **tied**:
 - **Run co-fit** minimises the joint residual across datasets. Amplitudes are
   **pre-scaled** per dataset (a 1D in raw counts and a normalised 2D map start on
   very different scales), and a **progress bar** shows iteration and RMS. Fitted
-  values, with errors, are written back into each panel's table.
+  values, with errors, are written back into each panel's table. A 1D dataset
+  is fitted over its recipe's fit window (or fit zones), as in a single fit.
+  The error bars use one residual variance per dataset, estimated at the
+  solution over that dataset's own points, so a noisy dataset does not shrink
+  the errors of a quiet one (a single pooled variance made them 8 times too
+  large on the quiet dataset and 3 times too small on the noisy one in a
+  simulated test). A parameter the model does not respond to is held and
+  carries no error, as in a single fit; missing bounds fall back to the
+  model's physical limits.
 - **Equal weight** (control bar). Each dataset's residual is divided by its
   largest data value, so both are on a 0–1 scale — but a dataset still weighs in
   proportion to its number of points, and an MQMAS map (about 13 900 points on
@@ -159,7 +175,9 @@ choose, parameter by parameter, what is **tied**:
   the map's F1 edge carry no data and no weight.
   Ticked, each residual is also divided by the square root of its number of
   points, so each dataset contributes its mean square residual and neither
-  dominates. The status bar says which weighting ran, with the point counts.
+  dominates. Because the division is by the number of points, widening a 1D
+  window over empty baseline lowers that dataset's weight; keep each window to
+  its lines when comparing the two weightings. The status bar says which weighting ran, with the point counts.
   The weighting can move a site the data barely determine: on the shipped
   example the AlO₆ δ_iso comes out at 0.6 ppm weighted by points and at 4.1 ppm
   with equal weights, while the map's RMSD changes by 0.7 % (the 1D's drops

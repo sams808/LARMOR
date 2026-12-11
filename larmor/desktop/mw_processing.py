@@ -327,6 +327,43 @@ class _ProcessingMixin:
             self._persist_session()
 
     # ------------------------------------------------------------- processing
+    def _raw_carrier_ppm(self) -> float:
+        """Carrier position (ppm) of the current Bruker EXPNO on its
+        referenced axis (qcpmg.carrier_ppm of acqus + pdata/1/procs); 0.0 when
+        the source is not a Bruker dataset."""
+        from larmor.io import bruker
+        from larmor.qcpmg import carrier_ppm
+
+        src = getattr(self, "source_path", None)
+        if not src:
+            return 0.0
+        p = Path(str(src))
+        if not bruker.is_expno(p):
+            try:
+                p = bruker.resolve(p).expno
+            except Exception:
+                return 0.0
+        meta = bruker.read_acqus_meta(p)
+        return float(carrier_ppm(meta)[0]) if meta else 0.0
+
+    def _raw_fcor_default(self) -> float:
+        """processing.default_fcor of the current Bruker EXPNO (1.0 when
+        its digital filter is removed); 1.0 for any other source."""
+        from larmor.io import bruker
+        from larmor.processing import default_fcor
+
+        src = getattr(self, "source_path", None)
+        if not src:
+            return 1.0
+        p = Path(str(src))
+        if not bruker.is_expno(p):
+            try:
+                p = bruker.resolve(p).expno
+            except Exception:
+                return 1.0
+        meta = bruker.read_acqus_meta(p)
+        return default_fcor(meta) if meta else 1.0
+
     def apply_processing(self, ops: list, use_raw: bool):
         if not self.source_path:
             return
@@ -373,9 +410,7 @@ class _ProcessingMixin:
                 s = proc.from_processed(base_ppm, base_amp, sfo1)
             # TopSpin-style p1 pivot: rotate first-order phase about the pivot
             # line (default: the tallest peak), not the fixed spectrum centre
-            piv = self.view.phase_pivot_frac()
-            ops = [dict(o, pivot_frac=piv) if o.get("op") == "phase" else o
-                   for o in ops]
+            ops, piv = self._phase_ops_at_pivot(ops)
             ops, hilbert_added = _complex_for_phase(s, ops)
             if hilbert_added:
                 # a real-only source (CSV, dmfit, no 1i): a phase rotation of
@@ -545,6 +580,75 @@ class _ProcessingMixin:
         self._phase_live = False
         self._persist_session()
 
+    def _phase_ops_at_pivot(self, ops: list) -> tuple[list, float]:
+        """Phase steps expressed about the live pivot line, the same spectrum.
+
+        A step that records its pivot keeps it while no pivot line is shown
+        (the 0.5 fallback says nothing about where the user phased) and is
+        otherwise re-expressed about the line, p0 compensated
+        (phasedrag.compensate_p0), so the panel's next p1 turns about the
+        line the user sees. A step without one takes the live pivot. Until
+        0.17 every phase step was rewritten to the live pivot with its p0
+        unchanged: a recorded phase re-pivoted to mid-spectrum whenever any
+        step was appended with the dock closed (finding 10#3)."""
+        from larmor.phasedrag import compensate_p0
+
+        shown = self.view.has_phase_pivot()
+        piv = self.view.phase_pivot_frac()
+        out = []
+        for o in ops:
+            if o.get("op") != "phase":
+                out.append(o)
+                continue
+            pv0 = o.get("pivot_frac")
+            if pv0 is None:
+                out.append(dict(o, pivot_frac=piv))
+            elif shown and float(pv0) != piv:
+                p0 = compensate_p0(float(o.get("p0", 0.0)),
+                                   float(o.get("p1", 0.0)), float(pv0), piv)
+                out.append(dict(o, p0=p0, pivot_frac=piv))
+            else:
+                out.append(dict(o))
+        return out, piv
+
+    def _on_proc_dock_visible(self, on: bool):
+        """The pivot line came up with the panel: the panel's p0 is
+        re-expressed about it (same spectrum), so its next p1 turns about
+        the line shown."""
+        if on and self.view.has_phase_pivot():
+            self.proc_panel.repivot(self.view.phase_pivot_frac())
+
+    def _seed_proc_base(self, recipe: dict | None) -> bool:
+        """``_proc_base`` from the recipe's source WITHOUT its recorded chain
+        (with the 1r's 1i and the recorded axis calibration), so the live
+        pipeline re-applies the chain once -- the recipe-open rule
+        (mw_files.load_source), shared with the project and session restore,
+        where the chain was applied twice (finding 10#1). True when seeded or
+        when nothing needs a base (no chain; a raw-fid chain re-reads the
+        fid); False when the chain is recorded but its source cannot be
+        read (``_proc_base`` stays None)."""
+        from larmor.loader import imag_part, load_recipe
+        from larmor.recipe import Recipe
+
+        self._proc_base = None
+        rec = recipe or {}
+        if not rec.get("processing") or rec.get("processing_from_raw"):
+            return True
+        try:
+            b_ppm, b_amp, *_ = load_recipe(Recipe.from_dict(rec), replay=False)
+        except Exception:
+            return False
+        b_ppm = np.asarray(b_ppm, float)
+        b_amp = np.asarray(b_amp, float)
+        order = np.argsort(b_ppm)
+        b_ppm, b_amp = b_ppm[order], b_amp[order]
+        imag = imag_part(None, rec, b_amp.size)
+        if imag is not None:
+            b_amp = b_amp + 1j * np.asarray(imag)[order]
+        cal = float(rec.get("calibration_ppm") or 0.0)
+        self._proc_base = (b_ppm + cal, b_amp)
+        return True
+
     def _on_pivot_moved(self, new_frac: float):
         """The pivot line was dragged. While phasing, p0 is re-expressed so
         the spectrum on screen does not change (op_phase applies
@@ -552,18 +656,12 @@ class _ProcessingMixin:
         the re-expressed p0; no undo entry -- dragging the pivot back is the
         undo. With the mode off the pre-existing behaviour stays (the pivot
         governs the next apply)."""
-        if not self.view.phase_drag_active():
-            self._phase_pivot_frac_last = new_frac
-            return
-        from larmor.phasedrag import compensate_p0
-
         pp = self.proc_panel
-        p0, p1 = pp.phase_values()
         old, self._phase_pivot_frac_last = self._phase_pivot_frac_last, new_frac
-        if p1 == 0.0:
-            return                              # the pivot is irrelevant
-        pp.set_phase(compensate_p0(p0, p1, old, new_frac), p1,
-                     apply=pp.chkLive.isChecked())
+        # the controls follow the line (same spectrum, p0 re-expressed) in
+        # both modes; only a drag in progress re-applies at once
+        pp.repivot(new_frac, old_frac=old,
+                   apply=self.view.phase_drag_active() and pp.chkLive.isChecked())
 
     # ------------------------------------------- display projections (F6)
     def _proc_spec_valid(self) -> bool:

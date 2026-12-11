@@ -55,7 +55,7 @@ repository root: run from there.
 | `batchfit SPECTRA… [--model R] [--window HI LO] [--release P] [--release-frac F] [--tol T] [-o DIR] [--curves]` | Same model on many spectra, parameters released within ±frac. |
 | `seqfit SPECTRA… [--model R] [--passes N] [--start first\|last] [--smooth W] [-o DIR] [--curves]` | Sequential forward–backward fit of an ordered series. |
 | `satrec EXPNO [--kind satrec\|invrec\|cpmg\|t1rho\|decay] [--window HI LO] [--lb LB] [--stretched] [--magnitude]` | Relaxation (T1, T2, T1ρ) from an arrayed experiment. |
-| `redor EXPNO [--pair ISO1 ISO2] [--regime auto\|short\|pair]` | Dipolar coupling, and a distance when the pair is given. |
+| `redor EXPNO [--pair ISO1 ISO2] [--regime auto\|short\|pair] [--peak N]` | Dipolar coupling, and a distance when the pair is given. Each row of TopSpin's `redor.txt` is two rotor periods (TopSpin's own time column); `--peak` picks one peak of a file that holds several. |
 | `magres FILE [--isotope X] [--model M] [--reference σref \| --calibration CAL] [--no-group] [--lock-multiplicity] [--larmor MHz] [-o OUT]` | Turn CASTEP / Quantum ESPRESSO GIPAW tensors into a starting recipe. |
 | `shiftcal --ref NAME PATH DELTA [ERR] … [--isotope X] [-o OUT]` | Fit δ = a·σ + b from reference compounds. |
 | `srcheck PATH [--tol T] [--ada PPM] [--csv F] [--all]` | Referencing audit of a session: stored SR against the expected one. |
@@ -160,8 +160,12 @@ need the raw `fid`; frequency-domain steps run on the processed spectrum.
   `echo_apodize` (`lb_hz`).
 - Transform: `ft` (`offset_ppm`), `ift`.
 - Phase: `phase` (`p0`, `p1` in degrees = TopSpin's PHC0 / PHC1 when
-  `pivot_frac` is 1.0, the high-frequency end; recipe schema 2), `autophase`
-  (`method`), `magnitude`, `hilbert`, `real`, `imag`, `conj`.
+  `pivot_frac` is 1.0, the high-frequency end; recipe schema 2; on a spectrum
+  transformed from the fid p0 = PHC0 + 180 x GRPDLY, see
+  `larmor/help/processing-reference.md`), `autophase`
+  (`method`: `scan`, zero order only, the default; `peaks`, zero and first
+  order from two or more lines; `acme`), `magnitude`, `hilbert`, `real`,
+  `imag`, `conj`.
 - Baseline: `baseline` (`order`, automatic polynomial; `order` 0 is a
   constant), `flat_baseline` (`edge_frac`), `subtract_avg` (`hi_ppm`,
   `lo_ppm`), `twopoint_bg` (`x1`, `y1`, `x2`, `y2`), `iterbaseline`
@@ -342,7 +346,11 @@ baseline.
   recipe's `processing` steps and fitted the uncorrected spectrum, the
   simultaneous multi-dataset fit could stop on a slope well before its
   minimum (a high RMSD was the sign), and all
-  versions before 0.16.0 returned REDOR distances 26 % too long. Check
+  versions before 0.16.0 returned REDOR distances 26 % too long from
+  `redor.analyze` on real recoupling times. From 0.16.0 until 0.17 the
+  distances from a TopSpin `redor.txt` (`larmor redor`, Tools > REDOR) were
+  21 % short: each row was taken as one rotor period where TopSpin's table
+  counts two. Check
   `software.larmor` in a recipe before relying on an old result.
 - **Not covered**: solution-state NMR workflows, spin-dynamics simulation
   beyond what mrsimulator provides (SIMPSON input can be exported, not run

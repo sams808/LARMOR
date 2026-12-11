@@ -44,11 +44,13 @@ def _copy(s):
 def test_autophase_angles_reproduce_op_autophase_and_find_the_rotation():
     from larmor import processing as proc
 
+    # two lines rotated in zero AND first order: the 'peaks' method (the
+    # default 'scan' is zero order only, finding 16#0 of audit20)
     s = _dephased_line()
-    p0, p1 = proc.autophase_angles(_copy(s))
+    p0, p1 = proc.autophase_angles(_copy(s), method="peaks")
     # the explicit step is the same operation as the opaque one
     a = proc.op_phase(_copy(s), p0, p1, pivot_frac=0.5)
-    b = proc.op_autophase(_copy(s))
+    b = proc.op_autophase(_copy(s), method="peaks")
     assert np.allclose(a.y, b.y, atol=1e-9 * np.abs(b.y).max())
     # and it undoes the rotation the line was given (p0 wrapped to +-180)
     assert -180.0 < p0 <= 180.0

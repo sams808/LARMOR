@@ -234,6 +234,14 @@ def _idx(v, i: int):
     return lst[i] if len(lst) > i else None
 
 
+def _group_delay(acqus: dict) -> float:
+    from larmor.io.bruker import group_delay
+    try:
+        return group_delay(acqus)
+    except Exception:                                     # noqa: BLE001
+        return 0.0
+
+
 def read_params(path, procno: int | None = None) -> SpectrumParams | None:
     """Read ``path``'s acqus + pdata/<procno>/procs + title + auditp.txt.
 
@@ -266,6 +274,7 @@ def read_params(path, procno: int | None = None) -> SpectrumParams | None:
         "BF1": _f(acqus, "BF1"), "O1": _f(acqus, "O1"), "DATE": _f(acqus, "DATE"),
         "PROBHD": _clean(acqus.get("PROBHD")),
         "D1": _idx(acqus.get("D"), 1), "P1": _idx(acqus.get("P"), 1),
+        "GRPDLY": _group_delay(acqus),
     }
     plw1 = _idx(acqus.get("PLW"), 1)
     if plw1 is not None:
@@ -692,10 +701,16 @@ def ops_for(params: SpectrumParams, template: dict | None = None,
     ops: list = []
     td = int(params.acq.get("TD") or 0)
     tdeff = int(t.get("tdeff") or 0)
+    g = float(params.acq.get("GRPDLY") or 0.0)
     if 0 < tdeff and (not td or tdeff < td):
-        ops.append({"op": "tdeff", "points": tdeff // 2})   # TopSpin counts real points
+        # TopSpin counts real points of the RAW fid, the floor(GRPDLY)
+        # precursor points included; LARMOR cuts after removing them, so it
+        # kept 68-76 signal points too many (finding 16#5, audit20)
+        ops.append({"op": "tdeff", "points": max(tdeff // 2 - int(np.floor(g)), 1)})
     fcor = float(t.get("fcor", 1.0))
-    if fcor != 1.0:
+    # TopSpin's FCOR scales raw point 0, a precursor point (~0) of a fid with
+    # a digital filter: nothing to replay on the filtered fid LARMOR holds
+    if fcor != 1.0 and g <= 0:
         ops.append({"op": "fcor", "factor": fcor})
     wdw, lb = int(t.get("wdw") or 0), float(t.get("lb_hz") or 0.0)
     if wdw == 0:
@@ -725,7 +740,13 @@ def ops_for(params: SpectrumParams, template: dict | None = None,
     if phase == "own":
         ph_mod = int(params.proc.get("PH_mod") or 0)
         if ph_mod == 1:
-            ops.append({"op": "phase", "p0": float(params.proc.get("PHC0") or 0.0),
+            # TopSpin removes the group delay with a ramp pivoted at the
+            # spectrum edge, LARMOR's (io.bruker.remove_digital_filter) at the
+            # carrier: the same PHC0 differs by 180 x GRPDLY (measured on the
+            # shipped 3616: real-part residual to TopSpin's 1r 0.40 % -> 0.08 %,
+            # audit20/fix/h10_phase_probe.log; finding 16#4)
+            p0 = float(params.proc.get("PHC0") or 0.0) + 180.0 * g
+            ops.append({"op": "phase", "p0": float((p0 + 180.0) % 360.0 - 180.0),
                         "p1": float(params.proc.get("PHC1") or 0.0),
                         "pivot_frac": 1.0})
         elif ph_mod == 2:

@@ -321,6 +321,30 @@ def _read_2rr(ref: BrukerRef) -> NMRData:
                    is_pseudo2d=pseudo, warnings=warnings, hyper=hyper)
 
 
+def group_delay(acqus: dict) -> float:
+    """Bruker DSP group delay in points: GRPDLY, else nmrglue's DSPFVS/DECIM
+    table value; 0.0 when the data carry no digital filter (analog
+    acquisition, or a fid converted by TopSpin: DSPFVS 0, GRPDLY -1). The
+    table has no DSPFVS 0 entry; indexing it raised KeyError 0 and the fid
+    could not be opened (finding 16#11 of paper/measurements/audit20)."""
+    from nmrglue.fileio.bruker import bruker_dsp_table
+
+    try:
+        g = float(acqus.get("GRPDLY", 0) or 0)
+    except (TypeError, ValueError):
+        g = 0.0
+    if g > 0:
+        return g
+    try:
+        dspfvs = int(float(acqus.get("DSPFVS", 0) or 0))
+        decim = int(float(acqus.get("DECIM", 0) or 0))
+    except (TypeError, ValueError):
+        return 0.0
+    if dspfvs >= 14:
+        return 0.0
+    return float((bruker_dsp_table.get(dspfvs) or {}).get(decim, 0.0))
+
+
 def remove_digital_filter(dic: dict, data: np.ndarray) -> np.ndarray:
     """Remove the Bruker DSP group delay (GRPDLY, or the DSPFVS/DECIM table
     value nmrglue uses) from a FID or a ser, the fractional part included.
@@ -333,19 +357,21 @@ def remove_digital_filter(dic: dict, data: np.ndarray) -> np.ndarray:
     side carried it (4.6 deg at the shipped 68.0127, 180 deg at 67.5) --
     LARMOR 0.17-dev f915225 to this fix (found in the ssNake comparison,
     paper/measurements/ssnake_compare)."""
-    from nmrglue.fileio.bruker import bruker_dsp_table
-
-    acq = dic["acqus"]
-    g = float(acq.get("GRPDLY", 0) or 0)
-    if g <= 0:
-        dspfvs, decim = int(acq.get("DSPFVS", 0)), acq.get("DECIM")
-        g = float(bruker_dsp_table[dspfvs][decim]) if dspfvs < 14 else 0.0
+    g = group_delay(dic["acqus"])
+    if g <= 0.0:
+        return data                    # no digital filter on these data
     out = ng.bruker.remove_digital_filter(dic, data, truncate=True)
     frac = g - np.floor(g)
     if frac > 0.0:
-        k = np.fft.fftfreq(out.shape[-1])
-        out = np.fft.ifft(np.fft.fft(out, axis=-1)
-                          * np.exp(2j * np.pi * frac * k), axis=-1)
+        # the sub-point shift as a phase ramp on the zero-padded fid: on the
+        # bare fid the ramp is a CIRCULAR shift, and the start of the fid
+        # wrapped onto its last point (up to 5 % of the maximum for a
+        # fraction near 1, finding 16#10); with the padding the wrapped part
+        # lands in the discarded half
+        n = out.shape[-1]
+        k = np.fft.fftfreq(2 * n)
+        out = np.fft.ifft(np.fft.fft(out, n=2 * n, axis=-1)
+                          * np.exp(2j * np.pi * frac * k), axis=-1)[..., :n]
     return out
 
 
@@ -578,6 +604,8 @@ def _meta_1d(acqus: dict, title: str, expno: Path) -> dict:
         "bf1_MHz": float(acqus.get("BF1", 0.0)),
         "title": title,
         "grpdly": acqus.get("GRPDLY"),
+        # the delay remove_digital_filter takes out (0 = no digital filter)
+        "group_delay": group_delay(acqus),
         "expno": str(expno),
         # the pulse-program constant arrays: CNST[7]/CNST[8] carry the QCPMG
         # spikelet spacing / echo period exactly, so the echo period is READ,

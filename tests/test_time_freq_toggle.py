@@ -115,7 +115,9 @@ def test_panel_view_state_isolation_and_reapodize_chain(qapp):
     assert not p.chkReapod.isEnabled()
     p.btnApply.click()
     ops, raw = got[-1]
-    assert _names(ops) == ["fcor", "em", "zf", "ft"] and raw is True
+    # no dataset behind this panel: first-point factor 1, so no fcor step
+    # (FCOR 0.5 is for fids without a digital filter; finding 16#2, audit20)
+    assert _names(ops) == ["em", "zf", "ft"] and raw is True
     assert ops[-1] == {"op": "ft", "offset_ppm": 0.0}
 
 
@@ -141,8 +143,9 @@ def test_panel_sync_from_ops_round_trips_and_carries_unknown_ops(qapp):
     assert got == [] and not p._live_timer.isActive()        # silent
     p._emit([])
     ops, raw = got[-1]
+    # the recorded pivot is re-emitted with its phase (finding 10#3 of
+    # audit20: dropping it re-pivoted the phase at the next apply)
     expect = [dict(o) for o in raw_chain]
-    expect[5].pop("pivot_frac")                     # the live pivot governs
     assert raw is True and ops == expect
 
     # a re-apodized pdata chain with steps the widgets cannot express
@@ -648,7 +651,8 @@ def test_fid_preview_records_its_chain_and_toggles_to_the_true_fid(win, qapp):
     win.load_source(str(require(BRUKER_FID)), keep_fit=False)
     qapp.processEvents()
     assert win.central_stack.currentWidget() is win.view
-    assert _names(win.recipe["processing"]) == ["fcor", "em", "ft", "magnitude"]
+    # a Bruker fid with its digital filter removed: no first-point halving
+    assert _names(win.recipe["processing"]) == ["em", "ft", "magnitude"]
     assert win.recipe["processing_from_raw"] is True
     amp_preview = win.exp_amp.copy()
 
@@ -657,13 +661,17 @@ def test_fid_preview_records_its_chain_and_toggles_to_the_true_fid(win, qapp):
     qapp.processEvents()
     assert pp.rb_raw.isChecked() and pp.wdw.currentText() == "EM"
     assert pp.lb.value() == 100 and pp.chkMag.isChecked()
-    assert pp.zf.value() == 1 and pp.fcor.value() == 0.5
+    assert pp.zf.value() == 1 and pp.fcor.value() == 1.0
     assert win.view.domain == "time"
     assert win._proc_fid.y.size == win.exp_amp.size          # no zero-filling
     assert np.allclose(win.exp_amp, amp_preview)   # the synced replay IS the preview
+    # the transform puts the carrier where TopSpin's referenced axis has it
+    from larmor.io import bruker
+    from larmor.qcpmg import carrier_ppm
+    carrier = carrier_ppm(bruker.read_acqus_meta(require(BRUKER_FID).parent))[0]
     assert win.recipe["processing"] == [
-        {"op": "fcor", "factor": 0.5}, {"op": "em", "lb_hz": 100},
-        {"op": "ft", "offset_ppm": 0.0}, {"op": "magnitude"}]
+        {"op": "em", "lb_hz": 100},
+        {"op": "ft", "offset_ppm": carrier}, {"op": "magnitude"}]
 
 
 def test_fid_dialog_records_its_processing_chain(qapp):
@@ -682,9 +690,11 @@ def test_fid_dialog_records_its_processing_chain(qapp):
     assert "transform failed" not in dlg.status.text()  # p0 != 0 used to break it
     dlg._accept()
     ppm, amp, meta = got[-1]
+    from larmor.qcpmg import carrier_ppm
     assert meta["processing"] == [
-        {"op": "fcor", "factor": 0.5}, {"op": "gm", "lb_hz": -30.0, "gb": 0.1},
-        {"op": "zf", "factor": 4}, {"op": "ft", "offset_ppm": 0.0},
+        {"op": "gm", "lb_hz": -30.0, "gb": 0.1},
+        {"op": "zf", "factor": 4},
+        {"op": "ft", "offset_ppm": carrier_ppm(dlg.data.meta)[0]},
         {"op": "phase", "p0": 12.0, "p1": 0.0}]
     assert meta["processing_from_raw"] is True
     assert not np.iscomplexobj(amp)

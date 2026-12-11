@@ -1445,7 +1445,8 @@ def phase_spectrum(spec: np.ndarray, p0_deg: float = 0.0, p1_deg: float = 0.0,
     # Before 0.17 the p1 ramp ran the other way here (idx - pivot), opposite
     # to the main panel: a p1 typed in one meant -p1 in the other.
     n = np.asarray(spec).size
-    ramp = float(pivot_frac) - np.arange(n) / max(n - 1, 1)
+    # idx = j / n, processing.phase_angles_rad's (TopSpin's i / SI)
+    ramp = float(pivot_frac) - np.arange(n) / max(n, 1)
     phi = (np.deg2rad(p0_deg) + np.deg2rad(p1_deg) * ramp
            + np.deg2rad(p2_deg) * (2.0 * ramp) ** 2)
     return spec * np.exp(-1j * phi)

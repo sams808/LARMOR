@@ -274,6 +274,8 @@ class _ChromeMixin:
         self.proc_dock.setFeatures(QDockWidget.DockWidgetMovable |
                                    QDockWidget.DockWidgetClosable)
         self.proc_panel = ProcessingPanel()
+        self.proc_panel.carrier_provider = self._raw_carrier_ppm
+        self.proc_panel.fcor_provider = self._raw_fcor_default
         self.proc_panel.apply_requested.connect(self.apply_processing)
         self.proc_panel.reset_requested.connect(self.reset_processing)
         self.proc_panel.baseline_mode.connect(self._baseline_mode)
@@ -289,6 +291,7 @@ class _ChromeMixin:
         self.proc_dock.hide()
         # show the TopSpin-style phase pivot line whenever the panel is open
         self.proc_dock.visibilityChanged.connect(self.view.show_phase_pivot)
+        self.proc_dock.visibilityChanged.connect(self._on_proc_dock_visible)
 
     def _fit_to_screen(self, want_w: int, want_h: int):
         """Size the window to at most the available screen (minus a margin) and

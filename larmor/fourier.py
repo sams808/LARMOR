@@ -179,7 +179,7 @@ def ft2d(ser: np.ndarray, sw2_Hz: float, sw1_Hz: float,
 
 def _phase_axis(z: np.ndarray, p0: float, p1: float, axis: int) -> np.ndarray:
     n = z.shape[axis]
-    idx = np.arange(n) / max(n - 1, 1)
+    idx = np.arange(n) / max(n, 1)       # processing.phase_angles_rad's j / n
     # larmor.processing.op_phase's convention (TopSpin's sense), centre pivot
     ph = np.exp(-1j * np.deg2rad(p0 + p1 * (0.5 - idx)))
     shape = [1, 1]
@@ -206,12 +206,16 @@ def ft2d_from_nmrdata(data, params: FT2DParams | None = None):
     f1_axis, f2_axis = data.axes
     p = params or FT2DParams(mode=data.meta.get("fnmode", "States"))
     if data.is_pseudo2d:
-        # arrayed experiment: only the direct dimension is spectroscopic
+        # arrayed experiment: only the direct dimension is spectroscopic; its
+        # axis carries the carrier offset like a 1D transform (carrier at
+        # (SFO1 - SF) / SF, not 0 ppm)
+        from larmor.qcpmg import carrier_ppm
+        off_rows = float(carrier_ppm(data.meta)[0])
         rows = []
         for k in range(data.data.shape[0]):
             ppm, spec = ft1d(data.data[k], f2_axis.sw_Hz,
                              f2_axis.obs_MHz or data.meta["larmor_MHz"],
-                             ops=p.f2_ops)
+                             ops=p.f2_ops, offset_ppm=off_rows)
             rows.append(spec.real)
         z = np.array(rows)
         f1_vals = (f1_axis.values if f1_axis.values is not None

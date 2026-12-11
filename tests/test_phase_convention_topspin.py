@@ -78,7 +78,14 @@ def test_topspin_phc0_phc1_typed_unchanged_reproduce_the_1r(topspin):
     from larmor import comparability as C
 
     ph = [o for o in C.ops_for(params) if o["op"] == "phase"][0]
-    assert ph["p0"] == pytest.approx(float(params.proc["PHC0"]))
+    # PHC1 typed unchanged; the zero order is PHC0 + 180 GRPDLY: LARMOR
+    # removes the whole group delay (fraction included) by a time shift,
+    # whose linear phase, pivoted at the spectrum edge like PHC1, leaves that
+    # constant (measured, real-part rms 0.00 % against TopSpin's 1r:
+    # paper/measurements/audit20/fix/h10_phase_probe_after.log)
+    g = float(params.acq["GRPDLY"])
+    want = (float(params.proc["PHC0"]) + 180.0 * g + 180.0) % 360.0 - 180.0
+    assert ph["p0"] == pytest.approx(want, abs=1e-9)
     assert ph["p1"] == pytest.approx(float(params.proc["PHC1"]))
     assert ph["pivot_frac"] == 1.0
     x, y = _raw(params)
@@ -147,15 +154,18 @@ def test_2d_phasing_of_topspin_quadrants_matches_the_1d_step(topspin):
 
     _, ppm, re, im = topspin
     d = Data2D(f2_ppm=ppm, f1_ppm=np.array([0.0]), z=re[None, :], ri=im[None, :])
+    # the pivot at point j is op_phase's pivot_frac j / n (the index of
+    # processing.phase_angles_rad): the last point is (n - 1) / n
+    fl = (ppm.size - 1) / ppm.size
     for p0, p1 in [(30.0, 0.0), (-20.0, 50.0)]:
         two = d.phase_line("f2", 0, p0, p1, pivot_ppm=float(ppm[-1]))
         s = processing.from_processed(ppm, re - 1j * im, 130.3)
-        one = processing.op_phase(s, p0, p1, 1.0).y.real
+        one = processing.op_phase(s, p0, p1, fl).y.real
         assert np.allclose(two, one, atol=1e-9 * np.abs(re).max())
     # the Hilbert fallback of a real-only 2D trace turns the same way
     h = phase_1d(re, ppm, 30.0, 0.0, pivot_ppm=float(ppm[-1]))
     s = processing.op_hilbert(processing.from_processed(ppm, re.astype(complex), 130.3))
-    one = processing.op_phase(s, 30.0, 0.0, 1.0).y.real
+    one = processing.op_phase(s, 30.0, 0.0, fl).y.real
     assert _corr(h, one) > 0.999
 
 
@@ -168,7 +178,7 @@ def test_v1_recipe_migration_keeps_the_replayed_spectrum(topspin):
     ops = C.ops_for(params)
     for o in ops:
         if o["op"] == "phase":
-            o["p0"] = -o["p0"]
+            o["p0"] = -float(params.proc["PHC0"])
     rec = Recipe.from_dict({"processing": ops, "processing_from_raw": True,
                             "larmor_recipe_version": 1})
     ph = [o for o in rec.processing if o["op"] == "phase"][0]
@@ -205,7 +215,16 @@ def test_v1_qcpmg_phase_record_migrates_to_the_same_spectrum():
     pv = rec.provenance
     new = qcpmg.phase_spectrum(spec, pv["qcpmg_p0_deg"], pv["qcpmg_p1_deg"], 0.5,
                                p2_deg=pv["qcpmg_p2_deg"])
-    assert np.allclose(new, old, atol=1e-12)
+    # v1's index was j / (n - 1), today's j / n (processing.phase_angles_rad,
+    # TopSpin's i / SI): the ramps differ by at most 1 / n, so the angles by
+    # at most (|p1| + 4 |p2|) / n degrees (|ramp| <= 1/2 on both)
+    n = spec.size
+    bound = np.deg2rad((abs(p1) + 4.0 * abs(p2)) / n)
+    assert np.allclose(new, old, atol=1.01 * bound * np.abs(spec).max())
+    # a sign error is not within that bound: measured against the same record
+    wrong = qcpmg.phase_spectrum(spec, -p0, pv["qcpmg_p1_deg"], 0.5,
+                                 p2_deg=pv["qcpmg_p2_deg"])
+    assert not np.allclose(wrong, old, atol=1.01 * bound * np.abs(spec).max())
     assert pv["qcpmg_p1_deg"] == 140.0 and pv["qcpmg_p0_deg"] == p0
 
 
@@ -222,7 +241,10 @@ def test_v1_processed_phase_replays_what_the_v1_panel_showed(topspin):
     step = migrate_phase_ops_v1([{"op": "phase", "p0": p0, "p1": p1,
                                   "pivot_frac": f}])
     _, y, _ = _from_1r(ppm, re, step)
-    assert np.allclose(y, v1, atol=1e-9 * np.abs(re).max())
+    # v1's index was j / (n - 1), today's j / n (TopSpin's i / SI): the two
+    # ramps differ by at most |p1| / n degrees, which bounds the difference
+    dtheta = np.deg2rad(abs(p1) / n)
+    assert np.allclose(y, v1, atol=1.01 * dtheta * np.abs(re + 1j * im).max())
 
 
 def test_project_bundle_v2_migrates_2d_phase_and_embedded_recipes():

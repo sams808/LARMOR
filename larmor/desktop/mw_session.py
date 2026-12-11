@@ -173,9 +173,12 @@ class _SessionMixin:
         self.recipe = w.get("recipe")
         self.hidden = set(w.get("hidden", []))
         self.source_path = w.get("source_path")
-        self._proc_base = None
         self._exp_imag = None
         self._overlays = []
+        # the embedded spectrum is the PROCESSED one: the live pipeline must
+        # re-apply the recorded chain from the unprocessed source, as for an
+        # opened recipe (finding 10#1: sr 810 Hz and x2 applied twice)
+        self._restore_chain(w.get("title") or "1D", notes)
         self.central_stack.setCurrentWidget(self.view)
         self.view.set_experiment(self.exp_ppm, self.exp_amp)
         self.view.set_title(w.get("title") or (
@@ -692,6 +695,31 @@ class _SessionMixin:
             self._flush_session()
             self.statusBar().showMessage("session autosaved", 1500)
 
+    def _restore_chain(self, title: str, notes: list | None):
+        """After a restore installed ``self.recipe`` and the spectrum its
+        chain produced: seed the unprocessed base and mirror the chain into
+        the panel. A chain whose source cannot be read is folded into the
+        saved spectrum (dropped from the recipe, with a note) rather than
+        replayed a second time on top of it."""
+        rec = self.recipe
+        if not isinstance(rec, dict):
+            self._proc_base = None
+            return
+        chain = list(rec.get("processing") or [])
+        if self._seed_proc_base(rec):
+            if chain:
+                self.proc_panel.sync_from_ops(
+                    chain, bool(rec.get("processing_from_raw")))
+            return
+        rec["processing"] = []
+        rec["processing_from_raw"] = False
+        if notes is not None:
+            notes.append(
+                f"'{title}': the source of its processing chain was not found "
+                f"({rec.get('source_path')}); the saved spectrum is kept and "
+                f"further processing starts from it ({len(chain)} recorded "
+                "step(s) no longer replayable)")
+
     def _restore_session(self):
         # tests (and clean-room launches) opt out so they never inherit a
         # developer's real saved recipe
@@ -730,9 +758,51 @@ class _SessionMixin:
             return
         try:
             self.load_source(src)
-            if recipe.get("sites"):
-                self.recipe = recipe
-                self.on_structure_changed()
-            self.statusBar().showMessage(f"session restored — {src}")
+            msg = f"session restored — {src}"
+            if recipe.get("sites") or recipe.get("processing"):
+                msg = self._install_session_recipe(recipe) or msg
+            self.statusBar().showMessage(msg)
         except Exception:
             pass
+
+    def _install_session_recipe(self, recipe: dict) -> str | None:
+        """The saved recipe over the freshly loaded source: migrated like an
+        opened recipe, its processing chain replayed by the core
+        (loader.load_recipe) so the spectrum is the one the lines were
+        fitted on, the axis calibration re-applied, the base seeded for the
+        live pipeline. Until 0.17 the session came back as the raw source
+        under the processed recipe (finding 10#2). Returns a status line
+        when the chain could not be replayed."""
+        from larmor.loader import load_recipe
+        from larmor.recipe import Recipe
+
+        cal = recipe.get("calibration_ppm")
+        rec = Recipe.from_dict(recipe).to_dict()     # schema migrations
+        if cal:
+            rec["calibration_ppm"] = cal
+        msg = None
+        if rec.get("processing") or cal:
+            try:
+                r = Recipe.from_dict(rec)
+                ppm, amp, *_rest, warns = load_recipe(r, replay=True)
+                if any(str(x).startswith("processing replay failed")
+                       for x in warns):
+                    raise ValueError("; ".join(map(str, warns)))
+                ppm = np.asarray(ppm, float) + float(cal or 0.0)
+                order = np.argsort(ppm)
+                self.exp_ppm = ppm[order]
+                self.exp_amp = np.asarray(amp, float)[order]
+                self.view.set_experiment(self.exp_ppm, self.exp_amp)
+            except Exception as exc:                 # noqa: BLE001
+                rec["processing"] = []
+                rec["processing_from_raw"] = False
+                msg = ("session restored WITHOUT its processing chain "
+                       f"(could not replay it: {exc})")
+        self.recipe = rec
+        if msg is None:
+            self._restore_chain("session", None)
+        else:
+            self._proc_base = None
+        self.on_structure_changed()
+        self._update_sn()
+        return msg

@@ -227,10 +227,15 @@ class _MenusMixin:
         m_phase = self._menu(m_proc, "&Phase")
         self._add(m_phase, "&Autophase",
                   lambda: self.append_processing_step({"op": "autophase"}),
-                  tip="automatic p0 / p1: a p0 sweep maximising the positive "
-                      "real signal, then a p0 / p1 refinement (robust on wide "
-                      "solid-state lines); uses TopSpin's 1i channel, else a "
-                      "Hilbert reconstruction of the imaginary part")
+                  tip="automatic zero-order phase: a p0 sweep maximising the "
+                      "positive real signal (robust on wide solid-state "
+                      "lines); uses TopSpin's 1i channel, else a Hilbert "
+                      "reconstruction of the imaginary part")
+        self._add(m_phase, "Autophase, zero and &first order",
+                  lambda: self.append_processing_step(
+                      {"op": "autophase", "method": "peaks"}),
+                  tip="p0 and p1 from the phases of two or more separated "
+                      "lines; one line gives p1 = 0")
         # non-checkable: the panel's Drag-to-phase button is the single
         # source of truth for the mode, this entry toggles it
         self._add(m_phase, "&Drag to phase", self.start_phase_drag, "Ctrl+P",

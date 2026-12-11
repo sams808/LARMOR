@@ -242,6 +242,7 @@ GOLDEN_MENU = (
     (('&Process',), 'Show processing &panel', '', False, False),
     (('&Process',), '&Phase', '', False, True),
     (('&Process', '&Phase'), '&Autophase', '', False, False),
+    (('&Process', '&Phase'), 'Autophase, zero and &first order', '', False, False),
     (('&Process', '&Phase'), '&Drag to phase', 'Ctrl+P', False, False),
     (('&Process',), '&Baseline', '', False, True),
     (('&Process', '&Baseline'), '&Polynomial (order 3)', '', False, False),

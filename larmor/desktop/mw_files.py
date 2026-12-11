@@ -521,8 +521,11 @@ class _FilesMixin:
         if data.ndim == 2 and data.domain == "time":
             from larmor import fourier
 
+            from larmor.processing import default_fcor
+            f = default_fcor(data.meta)
             d2 = fourier.ft2d_from_nmrdata(data, fourier.FT2DParams(
-                f2_ops=[{"op": "fcor", "factor": 0.5}, {"op": "em", "lb_hz": 100}]))
+                f2_ops=([{"op": "fcor", "factor": f}] if f != 1.0 else [])
+                + [{"op": "em", "lb_hz": 100}]))
             self._show_2d(d2, Path(path).name, "raw 2D (quick preview)")
             self.statusBar().showMessage(
                 "raw 2D preview — File ▸ Open FID for full processing · "
@@ -530,12 +533,20 @@ class _FilesMixin:
             return True
 
         if data.ndim == 1 and data.domain == "time":
-            # quick magnitude-FT preview so the user sees a spectrum at once
+            # quick magnitude-FT preview so the user sees a spectrum at once,
+            # on TopSpin's referenced axis (carrier at (SFO1 - SF) / SF)
             from larmor import fourier
+            from larmor.qcpmg import carrier_ppm
 
+            from larmor.processing import default_fcor
+
+            carrier = float(carrier_ppm(data.meta)[0])
+            f = default_fcor(data.meta)
+            pre = ([{"op": "fcor", "factor": f}] if f != 1.0 else []) + [
+                {"op": "em", "lb_hz": 100}]
             ppm, spec = fourier.ft1d(
                 data.data, data.axes[0].sw_Hz, data.meta["larmor_MHz"],
-                ops=[{"op": "fcor", "factor": 0.5}, {"op": "em", "lb_hz": 100}])
+                ops=pre, offset_ppm=carrier)
             order = np.argsort(ppm)
             spec = np.abs(spec)              # magnitude preview (phase-free)
             self._display_1d(ppm[order], spec[order],
@@ -549,9 +560,8 @@ class _FilesMixin:
             # FID ⇄ spectrum syncs the panel to raw / EM 100 / magnitude and
             # shows the TRUE fid; unticking 'magnitude' and phasing turns the
             # preview into a real workbench
-            self.recipe["processing"] = [
-                {"op": "fcor", "factor": 0.5}, {"op": "em", "lb_hz": 100},
-                {"op": "ft", "offset_ppm": 0.0}, {"op": "magnitude"}]
+            self.recipe["processing"] = [dict(o) for o in pre] + [
+                {"op": "ft", "offset_ppm": carrier}, {"op": "magnitude"}]
             self.recipe["processing_from_raw"] = True
             self.statusBar().showMessage(
                 "raw FID preview (magnitude, EM 100 Hz) — FID ⇄ spectrum "

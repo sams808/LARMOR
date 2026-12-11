@@ -239,8 +239,14 @@ def op_ft(s: Spectrum1D, offset_ppm: float = 0.0) -> Spectrum1D:
 
 def phase_angles_rad(n: int, p0: float, p1: float, pivot_frac: float) -> np.ndarray:
     """theta (radians) of every point of an ``n``-point spectrum for a phase
-    step (p0, p1, pivot_frac): theta = p0 + p1 (pivot_frac - idx)."""
-    idx = np.arange(n) / max(n - 1, 1)
+    step (p0, p1, pivot_frac): theta = p0 + p1 (pivot_frac - idx), idx = j/n.
+
+    With pivot_frac 1 this is TopSpin's PHC0 + PHC1 i/SI: TopSpin's point i
+    is LARMOR's point j = n - i of the same frequency, so i/SI = 1 - j/n.
+    Until 0.17 idx was j/(n-1), which differs from TopSpin by PHC1/SI at the
+    high-frequency end (51 degrees for PHC1 26341 on 512 points; finding 16#4
+    of paper/measurements/audit20). pivot_frac 0.5 is the carrier bin."""
+    idx = np.arange(n) / max(n, 1)
     return np.deg2rad(float(p0) + float(p1) * (float(pivot_frac) - idx))
 
 
@@ -266,11 +272,21 @@ def autophase_angles(s: Spectrum1D, method: str = "scan") -> tuple[float, float]
     an automatic phase can be written into the recipe and shown in the
     phase controls as an ordinary phase step. Does not modify ``s``.
 
-    "scan" (default): a fine p0 sweep maximising the positive real signal
-    with a negativity penalty, then a Nelder-Mead (p0, p1) refinement --
-    robust on wide solid-state lines. "acme": nmrglue's entropy minimisation
-    (Chen et al. 2002); nmrglue phases as ``p0 + p1 * i / n`` about the first
-    point, converted here to the centre-pivot form exactly.
+    "scan" (default): zero order only, a fine p0 sweep maximising the
+    positive real signal with a negativity penalty -- robust on wide
+    solid-state lines. The same score cannot fix a first order: the summed
+    real part is n Re fid[0], and a first-order twist turns both dispersive
+    wings of a line positive, so a (p0, p1) search moved exactly phased
+    spectra away from absorption (p1 378 degrees, area x1.44 on one
+    Lorentzian; finding 16#0 of paper/measurements/audit20).
+    "peaks": zero AND first order from two or more separated lines: the
+    phase of each line is arg of its complex sum over a symmetric
+    half-height window (the dispersion is odd about the line and cancels),
+    and p0, p1 are the weighted straight line through those phases; one
+    line gives p1 = 0.
+    "acme": nmrglue's entropy minimisation (Chen et al. 2002); nmrglue phases
+    as ``p0 + p1 * i / n`` about the first point, converted here to the
+    centre-pivot form exactly.
     """
     if s.domain != "freq":
         raise ValueError("autophase needs frequency-domain data")
@@ -281,30 +297,92 @@ def autophase_angles(s: Spectrum1D, method: str = "scan") -> tuple[float, float]
 
         _, (p0, p1) = ng.process.proc_autophase.autops(
             np.array(y, copy=True), "acme", disp=False, return_phases=True)
-        # p0 + p1*i/n  ==  p0' + p1'*(i/(n-1) - 0.5)  with
-        # p1' = p1*(n-1)/n and p0' = p0 + p1'/2
-        p1c = float(p1) * (n - 1) / n if n > 1 else 0.0
+        # p0 + p1*i/n  ==  p0' + p1'*(i/n - 0.5)  with p1' = p1 and
+        # p0' = p0 + p1/2 (phase_angles_rad's index is i/n)
+        p1c = float(p1)
         # nmrglue applies exp(+i(...)): in LARMOR's exp(-i theta) form the
         # zero order changes sign and the first order keeps it
         return _wrap_deg(-(float(p0) + 0.5 * p1c)), p1c
 
+    if method == "peaks":
+        fit = _phase_from_peaks(y)
+        if fit is not None:
+            q0, q1 = fit
+            # exp(+i(q0 + q1 (idx - 0.5))) == exp(-i(-q0 + q1 (0.5 - idx)))
+            return _wrap_deg(-np.rad2deg(q0)), float(np.rad2deg(q1))
+    elif method != "scan":
+        raise ValueError(f"unknown autophase method {method!r} (scan, peaks, acme)")
     scale = np.abs(y).max() or 1.0
 
-    def score(p0, p1):
-        ph = np.exp(1j * (p0 + p1 * (np.arange(n) / max(n - 1, 1) - 0.5)))
-        r = (y * ph).real / scale
+    def score(p0):
+        r = (y * np.exp(1j * p0)).real / scale
         return r.sum() - 4.0 * np.abs(r[r < 0]).sum()
 
     phis = np.linspace(-np.pi, np.pi, 1441)
-    best = phis[int(np.argmax([score(p, 0.0) for p in phis]))]
-    from scipy.optimize import minimize
+    best = phis[int(np.argmax([score(p) for p in phis]))]
+    from scipy.optimize import minimize_scalar
 
-    res = minimize(lambda v: -score(v[0], v[1]), x0=[best, 0.0],
-                   method="Nelder-Mead",
-                   options={"xatol": 1e-4, "fatol": 1e-6})
-    p0, p1 = res.x
-    # scored as exp(+i(q0 + q1 (idx - 0.5))) == exp(-i(-q0 + q1 (0.5 - idx)))
-    return _wrap_deg(-np.rad2deg(p0)), float(np.rad2deg(p1))
+    step = phis[1] - phis[0]
+    res = minimize_scalar(lambda v: -score(v), bounds=(best - step, best + step),
+                          method="bounded", options={"xatol": 1e-6})
+    return _wrap_deg(-np.rad2deg(float(res.x))), 0.0
+
+
+def _phase_from_peaks(y: np.ndarray) -> tuple[float, float] | None:
+    """(q0, q1) radians with y * exp(i (q0 + q1 (j/n - 0.5))) in absorption
+    at every separated line; None with fewer than two lines."""
+    from scipy.signal import find_peaks
+
+    a = np.abs(y)
+    n = a.size
+    if n < 8 or not a.max():
+        return None
+    idx, _ = find_peaks(a, height=0.1 * a.max(), prominence=0.1 * a.max())
+    u, ph, w = [], [], []
+    for i in idx:
+        half = 0.5 * a[i]
+        lo = i
+        while lo > 0 and a[lo - 1] > half:
+            lo -= 1
+        hi = i
+        while hi < n - 1 and a[hi + 1] > half:
+            hi += 1
+        h = min(i - lo, hi - i)
+        if h < 1:
+            continue
+        z = y[i - h:i + h + 1].sum()
+        # a neighbour's tail is smooth across this window but not odd about
+        # it: remove the straight complex background through two points
+        # symmetric about the line (its own dispersion there is odd and its
+        # absorption only lowers |z|), which took a 17-degree p1 error from
+        # two Lorentzians 1.2 FWHM-ratios apart down to about a degree
+        d = min(3 * h, i, n - 1 - i)
+        if d > h:
+            z = z - (2 * h + 1) * 0.5 * (y[i - d] + y[i + d])
+        u.append(i / n - 0.5)
+        ph.append(-float(np.angle(z)))
+        w.append(float(abs(z)))
+    if len(u) < 2 or np.ptp(u) < 2.0 / n:
+        return None
+    o = np.argsort(u)
+    u, ph, w = np.asarray(u)[o], np.unwrap(np.asarray(ph)[o]), np.asarray(w)[o]
+    q1, q0 = np.polyfit(u, ph, 1, w=np.sqrt(w))
+    return float(q0), float(q1)
+
+
+def default_fcor(meta: dict | None) -> float:
+    """The first-point factor a fid needs before the transform: 1.0 for a
+    Bruker fid whose digital filter was removed (its first point is the
+    filter's half-height step, already about half weight; TopSpin's FCOR acts
+    on the precursor point, which is ~0), 0.5 for a fid whose first point is
+    the true t = 0 sample (no group delay: analog or converted Bruker data,
+    Varian). FCOR 0.5 on filtered fids put a negative baseline under the
+    spectrum and took 2-20 % off the areas (finding 16#2 of
+    paper/measurements/audit20)."""
+    try:
+        return 1.0 if float((meta or {}).get("group_delay") or 0.0) > 0 else 0.5
+    except (TypeError, ValueError):
+        return 0.5
 
 
 def op_autophase(s: Spectrum1D, method: str = "scan") -> Spectrum1D:

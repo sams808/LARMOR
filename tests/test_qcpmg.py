@@ -717,8 +717,10 @@ def test_second_order_phase_rescues_a_swept_pulse_chirp():
 
 def test_phase_spectrum_p2_is_a_pure_quadratic():
     """p2 is defined in degrees at the ENDS of the axis, zero at the pivot,
-    so it never moves the centre of a centred line."""
-    n = 1001
+    so it never moves the centre of a centred line. The index is j / n
+    (processing.phase_angles_rad), so pivot 0.5 is the point j = n / 2: an
+    even n puts it on a sample."""
+    n = 1000
     spec = np.ones(n, complex)
     out = qcpmg.phase_spectrum(spec, 0.0, 0.0, p2_deg=90.0)
     ang = np.degrees(np.angle(out))

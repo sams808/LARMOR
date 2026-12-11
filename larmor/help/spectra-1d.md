@@ -102,8 +102,12 @@ Multiplying the FID by a window $w(t)$ trades resolution against sensitivity
 **ZF** pads the FID with zeros before the FFT: one zero-fill (doubling the
 points) is *information-preserving* — it interpolates the real part from the
 imaginary and is always worth doing (Bartholdi & Ernst 1973). LARMOR then applies
-**FCOR** (first-point scaling: the $t=0$ point is halved to remove a DC
-baseline offset) and the FFT. **TDeff** truncates the FID to a chosen number of
+**FCOR** (first-point scaling) and the FFT. A fid whose first point is the true
+$t=0$ sample (Varian, analog or converted Bruker data) needs that point halved,
+or the spectrum sits on a constant offset; after the removal of a Bruker digital
+filter the first point is already at about half weight, so the default is 1
+there (0.5 would take 2–20 % off the areas and put a negative baseline under the
+lines). The factor is set from the data when a fid is opened. **TDeff** truncates the FID to a chosen number of
 points first (drop a noisy tail).
 
 ### Phasing (p0 / p1)
@@ -115,11 +119,16 @@ exact type-in, and **−90 / +90 / 180°** quick steps (two +90 equals one 180).
 **TopSpin-style pivot:** while the Processing panel is open a **draggable purple
 pivot line** appears (default: the tallest peak); p1 rotates *about* the pivot,
 so the peak under it stays in phase and only the wings twist — drag the pivot
-onto whichever peak you want to hold. **Autophase** finds p0 **and** p1 by
-maximising the positive real signal (a fine p0 sweep, then a p0 / p1
-refinement) and writes them into the Phase controls, so a nudge of the sliders
-continues from the autophased state; the ACME entropy criterion of Chen
-*et al.* 2002 is available as the recorded op's `method: acme`. It works on
+onto whichever peak you want to hold. **Autophase** finds the zero-order p0
+by maximising the positive real signal (a fine p0 sweep) and writes it into the
+Phase controls, so a nudge of the sliders continues from the autophased state.
+A first order cannot be found that way: a first-order twist turns both wings
+of a line positive and raises that score, so a combined search moved exactly
+phased spectra away from absorption. **Autophase, zero and first order** takes
+p0 and p1 from the phases of two or more separated lines (each line's phase
+from its symmetric half-height window, where the dispersion cancels; one line
+gives p1 = 0), recorded as `method: peaks`; the ACME entropy criterion of Chen
+*et al.* 2002 is available as `method: acme`. It works on
 the true complex spectrum: TopSpin's `1i` is read next to the `1r`, and a
 source without one (CSV, dmfit) gets its imaginary part reconstructed by a
 Hilbert transform first.

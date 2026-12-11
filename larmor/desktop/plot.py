@@ -779,7 +779,14 @@ class SpectrumView(pg.PlotWidget):
         if self._pivot is None or x is None or not len(x):
             return 0.5
         idx = int(np.argmin(np.abs(np.asarray(x) - float(self._pivot.value()))))
-        return idx / max(len(x) - 1, 1)
+        # j / n: processing.phase_angles_rad's index, so p1 leaves the pivot
+        # point itself exactly in phase (j / (n - 1) missed it by p1 / n)
+        return idx / max(len(x), 1)
+
+    def has_phase_pivot(self) -> bool:
+        """Is the pivot line on the canvas? Without it phase_pivot_frac()
+        is the 0.5 fallback, which says nothing about where the user phased."""
+        return self._pivot is not None
 
     # ---------- drag to phase (TopSpin gesture) ----------
     def set_phase_drag_mode(self, on: bool):

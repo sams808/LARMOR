@@ -292,10 +292,12 @@ def test_panel_set_phase_wraps_clamps_applies_once_and_sync_is_silent(qapp):
 
     p.set_phase(190.0, 800.0)
     assert p.p0v.value() == -170.0 and p.p0.value() == -170
-    assert p.p1v.value() == 720.0                  # clamped by the spin range
+    # p1 is not clamped (TopSpin's PHC1 runs far beyond +-720, finding 10#6
+    # of audit20); the slider stops at its end without writing back
+    assert p.p1v.value() == 800.0 and p.p1.value() == 720
     assert len(got) == 1
     assert got[0][0] == [{"op": "hilbert"},
-                         {"op": "phase", "p0": -170.0, "p1": 720.0}]
+                         {"op": "phase", "p0": -170.0, "p1": 800.0}]
     assert not p._live_timer.isActive()
     QTest.qWait(200)
     qapp.processEvents()
@@ -425,17 +427,27 @@ def test_pivot_move_while_phasing_keeps_the_spectrum_and_reexpresses_p0(
     assert np.allclose(win.exp_amp, amp0, atol=3e-4 * amp0.max())   # unchanged
     step = win.recipe["processing"][-1]
     assert step["op"] == "phase" and step["pivot_frac"] == f_new
-    assert step["p0"] == pp.p0v.value()
+    # the record keeps the exact compensated zero order, not the box's
+    # two decimals (finding 10#6)
+    assert step["p0"] == pytest.approx(wrap_p0(180.0 * (f_old - f_new)), abs=1e-9)
     assert len(win.undo_stack) == n0                # no undo entry for a pivot move
 
-    # with the mode off the pivot move changes nothing in the panel
+    # with the mode off the controls still follow the line (p0 re-expressed,
+    # nothing applied), so the next apply turns about the line shown and
+    # gives the same spectrum (until 0.17 the panel kept its p0 and the next
+    # apply re-pivoted the phase: finding 10#3)
     pp.btnDrag.setChecked(False)
-    p0_kept = pp.p0v.value()
+    p0_kept = pp.phase_values()[0]
     amp1 = win.exp_amp.copy()
+    f_mid = win.view.phase_pivot_frac()
     win.view._pivot.setValue(-10.0)
     win.view._pivot.sigPositionChangeFinished.emit(win.view._pivot)
-    assert pp.p0v.value() == p0_kept
+    f_end = win.view.phase_pivot_frac()
+    assert pp.phase_values()[0] == pytest.approx(
+        wrap_p0(p0_kept + 180.0 * (f_mid - f_end)), abs=1e-9)
     assert np.array_equal(win.exp_amp, amp1)
+    pp._emit([])
+    assert np.allclose(win.exp_amp, amp1, atol=1e-9 * amp1.max())
 
 
 def test_mode_excludes_pickers_menu_toggles_and_esc_exits(qapp, win, tmp_path):
