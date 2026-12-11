@@ -411,31 +411,32 @@ four different places:
 
 | | A | B (the fit above) | C | D |
 |---|---|---|---|---|
-| reached from | η and its width fixed at 0 | `larmor fit` from the shipped recipe; η start 0, 0.05, 0.1, 0.2, 0.4 | Auto fit from the shipped recipe | Auto fit from η start 0.05 |
-| RMSD | 0.0035 | 0.0031 | 0.0023 | 0.0022 |
-| χ² | 6.72 × 10¹¹ | 5.38 × 10¹¹ | 2.78 × 10¹¹ | 2.72 × 10¹¹ |
-| first line: δiso, C_Q, η | 16.33 ppm, 2.09 MHz, 0 | 17.27 ppm, 2.15 MHz, 0.79 | 17.41 ppm, 2.60 MHz, 0.44 | 17.29 ppm, 2.58 MHz, 0.30 |
-| second line: δiso, C_Q, η | 11.65 ppm, 2.61 MHz, 0.34 | 11.53 ppm, 2.60 MHz, 0.26 | 5.46 ppm, 1.70 MHz, 0.8 (bound) | 5.18 ppm, 1.65 MHz, 0.8 (bound) |
-| BO₄ position (ppm) | −0.3142 ± 0.0027 | −0.3280 ± 0.0030 | −0.3271 ± 0.0026 | −0.3323 ± 0.0030 |
-<!-- measured 0.17 development (ci-0.17-dev at 94b2794), 2026-12-10: A = fit.fit with s0 eta and eta_fwhm fixed at 0 (a refit from its result returns the same chi2; paper/measurements/audit20/fix/t06_b11_A.py); B = the fit above; C = autofit.auto_fit(recipe, ppm, amp, window_ppm=(30, -30), n_starts=12, seed=0) on the shipped recipe ("best RMSD 0.00226 over 13 starts (1 beat the plain fit)", chi2 2.778e11); D = the same call with s0.eta = 0.05 ("best RMSD 0.00223 over 13 starts (1 beat the plain fit)", chi2 2.719e11; paper/measurements/scripts/m2l_b11_autofit.py). Free fits in one process (m2k_b11_starts.py): shipped start 5.3716e11 (eta 0.784); eta starts 0, 0.05, 0.1, 0.2, 0.4 at 5.3735e11, 5.3711e11, 5.3741e11, 5.3731e11, 5.3750e11 (eta 0.776 to 0.783); eta_fwhm start 0 at 6.715e11 with eta and eta_fwhm 0. Before d95d3a2 (2026-12-09): A 6.65e11, B 5.41e11 (eta 0.77, BO4 -0.3229), C 2.76e11 (second line 5.24 ppm), D 2.68e11 with the second line at 1.8 ± 2.8 ppm, 0.7 ± 1.8 MHz under the BO4 line (BO4 -0.3897 ± 0.0066), and an eta 0 start ended next to A -->
+| reached from | η and its width fixed at 0 | `larmor fit` from the shipped recipe; η start 0, 0.05, 0.1, 0.2, 0.4 | Auto fit from η start 0.05 | Auto fit from the shipped recipe |
+| RMSD | 0.0035 | 0.0031 | 0.0022 | 0.0022 |
+| χ² | 6.72 × 10¹¹ | 5.38 × 10¹¹ | 2.719 × 10¹¹ | 2.714 × 10¹¹ |
+| first line: δiso, C_Q, η | 16.31 ppm, 2.08 MHz, 0 | 17.27 ppm, 2.15 MHz, 0.79 | 17.29 ppm, 2.58 MHz, 0.30 | 17.32 ppm, 2.59 MHz, 0.38 |
+| second line: δiso, C_Q, η | 11.65 ppm, 2.61 MHz, 0.34 | 11.53 ppm, 2.60 MHz, 0.26 | 5.18 ppm, 1.65 MHz, 0.8 (bound) | 5.10 ppm, 1.65 MHz, 0.8 (bound) |
+| BO₄ position (ppm) | −0.3144 ± 0.0033 | −0.3280 ± 0.0030 | −0.3322 ± 0.0030 | −0.3373 ± 0.0031 |
+<!-- measured 0.17 development (ci-0.17-dev at 90fd391, the grey-band stall kick), 2026-12-10: A = fit.fit with s0 eta and eta_fwhm fixed at 0 (chi2 6.7218e11, BO4 -0.31442 +- 0.00334; a refit from its result returns 6.7217e11; paper/measurements/audit20/fix/t06_b11_A.py); B = the fit above; C = autofit.auto_fit(recipe, ppm, amp, window_ppm=(30, -30), n_starts=12, seed=0) with s0.eta = 0.05 ("best RMSD 0.00223 over 13 starts (1 beat the plain fit)", chi2 2.719e11, BO4 -0.33225 +- 0.00299); D = the same call on the shipped recipe ("best RMSD 0.00223 over 13 starts (1 beat the plain fit)", chi2 2.714e11, BO4 -0.33732 +- 0.00307; paper/measurements/scripts/m2l_b11_autofit.py, out/tutorial6/autofit_*.recipe.json). Free fits in one process (m2k_b11_starts.py): shipped start 5.3716e11 (eta 0.784); eta starts 0, 0.05, 0.1, 0.2, 0.4 at 5.3735e11, 5.3711e11, 5.3741e11, 5.3731e11, 5.3725e11 (eta 0.777 to 0.785); eta_fwhm start 0 at 6.715e11 with eta and eta_fwhm 0. At 94b2794 (before the grey kick): A 6.7182e11 (BO4 -0.3142 +- 0.0027); Auto fit from the shipped recipe 2.778e11 with the second line at 5.46 ppm, 1.70 MHz (BO4 -0.3271 +- 0.0026), from eta 0.05 2.719e11 as now. Before d95d3a2 (2026-12-09): A 6.65e11, B 5.41e11 (eta 0.77, BO4 -0.3229), C 2.76e11 (second line 5.24 ppm), D 2.68e11 with the second line at 1.8 ± 2.8 ppm, 0.7 ± 1.8 MHz under the BO4 line (BO4 -0.3897 ± 0.0066), and an eta 0 start ended next to A -->
 
 A free fit started with the η width at 0 ends at A (χ² 6.72 × 10¹¹, η and
-its width both 0); started at η = 0 with the shipped width, it reaches B.
-The same start does not always lead to the same place, though. In another
-script, which calls the fit identically after other fits in the same
-process, the start at η = 0.05 ends at a fifth point (χ² 5.80 × 10¹¹, RMSD
-0.0033, η 0.68). Details as small as the rounding of the model in its last
-digits decide between neighbouring basins.
-<!-- measured 0.17 development (ci-0.17-dev at 94b2794), 2026-12-10: fit.fit from the shipped recipe with s0.eta set, window (30, -30), after two 27Al fits in the same process (paper/measurements/scripts/m2p_stall_check.py): shipped -> 5.372e11 (eta 0.785, 793 evaluations, 38 s); eta 0 -> 5.373e11, 0.05 -> 5.798e11 (eta 0.680, RMSD 0.003259), 0.1 -> 5.372e11, 0.2 -> 5.374e11, 0.4 -> 5.373e11, all reported converged; in m2k_b11_starts.py eta 0.05 -> 5.371e11. 2026-12-09 (before d95d3a2): eta 0 and 0.2 ended at 5.80e11 in this script -->
+its width both 0); started at η = 0, 0.05, 0.1, 0.2 or 0.4 with the
+shipped width, it reaches B, the five ends within 0.06 % in χ². During
+0.17 development the start at η = 0.05 could also stop at a fifth point
+(χ² 5.80 × 10¹¹, η 0.68) when other fits had run before it in the same
+process. That point is no minimum: the solver stopped there with a width
+on its bound, and refits from nudges of any line position go down to B,
+7 % lower. The fit now moves such a stop once and fits again, and every
+start above ends at B.
+<!-- measured 0.17 development (ci-0.17-dev at 90fd391), 2026-12-10: fit.fit from the shipped recipe with s0.eta set, window (30, -30), after two 27Al fits in the same process (paper/measurements/scripts/m2p_stall_check.py; log paper/measurements/audit20/fix/m2p_stall_check_grey3.log): shipped -> 5.3719e11 (eta 0.785, 1726 evaluations); eta 0 -> 5.3726e11, 0.05 -> 5.3727e11, 0.1 -> 5.3724e11, 0.2 -> 5.3722e11, 0.4 -> 5.3726e11, all reported converged; in m2k_b11_starts.py 5.3711e11 to 5.3741e11. The fifth point, at 94b2794: the same script, eta 0.05 -> 5.798e11 (eta 0.680, RMSD 0.003259) reported converged; refits from +-0.01 ppm nudges of each line position and the two STALL_KICK kicks reach 5.372e11 (paper/measurements/audit20/fix/ci_b11_580_*.log); the same point ended the eta 0.1 start on the hosted macOS runner. 2026-12-09 (before d95d3a2): eta 0 and 0.2 ended at 5.80e11 in this script -->
 
-Each step down in χ² is large: B is 20 % below A, C 48 % below B, D 2 %
-below C. On χ² alone D is the answer. Now compare each line with the ranges
+Each step down in χ² is large but the last: B is 20 % below A, C 49 %
+below B, D 0.2 % below C. On χ² alone D is the answer. Now compare each line with the ranges
 above.
 
-- **C and D**: the first line is a BO₃ by every range (17.3–17.4 ppm, C_Q
-  2.6 MHz, η 0.3–0.4). The second line moved from 11.5 ppm to 5.5 ppm with
-  C_Q 1.70 MHz in C, and to 5.2 ppm with C_Q 1.65 MHz in D, both with η on
-  the bound. That is neither a BO₃ nor a BO₄ by those ranges, and no line is
+- **C and D**: the first line is a BO₃ by every range (17.3 ppm, C_Q
+  2.6 MHz, η 0.3–0.4). The second line moved from 11.5 ppm to 5.2 ppm in
+  C and 5.1 ppm in D, with C_Q 1.65 MHz and η on the bound in both. That is neither a BO₃ nor a BO₄ by those ranges, and no line is
   left near 11.5 ppm. The lowest residuals come from a line that stands for
   no boron species the model was built to describe.
 - **B**: the η of the first line fits BO₃ with non-bridging oxygens, but its
@@ -445,13 +446,13 @@ above.
 - **A**: the closest to the published fit, with the highest χ².
 
 In A and B, C_Q of the 16–17 ppm line (2.09 and 2.15 MHz) sits below the
-BO₃ range. Only C and D put it inside (2.60 and 2.58 MHz), at the price of
+BO₃ range. Only C and D put it inside (2.58 and 2.59 MHz), at the price of
 a second line that is no BO₃.
 
 A smaller residual says that the model reproduces the points better. It
 does not say that the parameters describe the glass. Here, the fits with
 the lowest residual are the ones least like the glass. The BO₄ line, which
-has no quadrupolar parameters, moves by 0.018 ppm across the four: 6 to 7
+has no quadrupolar parameters, moves by 0.023 ppm across the four: 7 to 8
 times the error each of them quotes. No error bar in this tutorial
 contains that spread, because every one of them is computed inside one
 minimum of one model. The choice of model and minimum is a separate
@@ -474,9 +475,9 @@ range from the covariance error, ±3σ:
 
 ```
 scanned δiso (ppm):  -0.3371  -0.3358  -0.3345  -0.3332  -0.3319  -0.3306  -0.3293  -0.3280  -0.3267  -0.3254  -0.3241  -0.3228  -0.3215  -0.3202  -0.3189
-χ² / χ²min:           1.0421   1.0302   1.0198   1.0114   1.0061   1.0028   1.0007   1.0000   1.0003   1.0033   1.0026   1.0026   1.0047   1.0068   1.0115
+χ² / χ²min:           1.0421   1.0302   1.0198   1.0114   1.0061   1.0028   1.0007   1.0000   1.0003   1.0033   1.0010   1.0026   1.0047   1.0068   1.0098
 ```
-<!-- measured 0.17 development (ci-0.17-dev at 94b2794), 2026-12-10: autofit.error_profile(recipe, ppm, amp, site=2, param="isotropic_chemical_shift_ppm", window_ppm=(30, -30)) on the fit above (paper/measurements/scripts/m2_b11_control.py, out/b11_control.json); no note; chi2_fit / chi2_min = 1.000000. 2026-12-09 (before d95d3a2): -0.3229 [1σ: -0.3248 … -0.3191] with one refit stopped before its minimum -->
+<!-- measured 0.17 development (ci-0.17-dev at 90fd391), 2026-12-10: autofit.error_profile(recipe, ppm, amp, site=2, param="isotropic_chemical_shift_ppm", window_ppm=(30, -30)) on the fit above (paper/measurements/scripts/m2_b11_control.py, out/b11_control.json); no note; chi2_fit / chi2_min = 1.000000. At 94b2794 the points at -0.3241 and -0.3189 ppm read 1.0026 and 1.0115, the interval the same. 2026-12-09 (before d95d3a2): -0.3229 [1σ: -0.3248 … -0.3191] with one refit stopped before its minimum -->
 
 With ν = 663 − 19 = 644 the 1σ level lies 0.16 % above the minimum and the
 readout is `-0.328 [1σ: -0.3299 … -0.3262]`: 0.0019 ppm on the low side
@@ -493,21 +494,21 @@ held at their bounds, and follows χ² as it is.
 
 The Monte-Carlo run of §5 measures the same freedom, with one number per
 parameter. With all 19 parameters of the recipe free, 200 trials give
-`-0.327375 ± 0.003137` for the BO₄ position, 1.03 times the covariance
+`-0.327284 ± 0.003212` for the BO₄ position, 1.06 times the covariance
 error. The η width of the first BO₃ line leaves its bound in 199 of the
-200 trials, and that line's position, C_Q, η and shift width come out 1.1
-to 1.35 times the covariance ones (position 0.027 against 0.022 ppm, C_Q
-0.0079 against 0.0066 MHz, η 0.031 against 0.028). Fix the six held
+200 trials, and that line's position, C_Q, η and shift width come out 1.56
+to 1.70 times the covariance ones (position 0.036 against 0.022 ppm, C_Q
+0.011 against 0.0066 MHz, η 0.046 against 0.028). Fix the six held
 parameters in the recipe and run it again. The same 200 synthetic spectra
-then give errors between 0.76 and 1.03 times the covariance ones, for all
+then give errors between 0.76 and 1.04 times the covariance ones, for all
 13 parameters.
-<!-- measured 0.17 development (ci-0.17-dev at 94b2794), 2026-12-10: autofit.monte_carlo_errors(recipe, ppm, amp, window_ppm=(30, -30), n_trials=200, seed=0), first on the fitted recipe as is (paper/measurements/scripts/m2_b11_control.py), then with vary = false on the six parameters the fit listed (m2h_b11_mc_held.py: BO4 0.002871 against its fit's 0.00304, s0.eta 0.76, s1.shift_fwhm 0.84, the rest 0.86 to 1.03); a trial counts as not moved within 1e-6 of its start; not moved, first run: the three no-effect parameters in 197 of 200, s0.line_fwhm_ppm in 65, s1.line_fwhm_ppm in 27, s0.eta_fwhm in 1, every other parameter in at most 2 (m2i_b11_mc_unmoved.py). 2026-12-09 (before d95d3a2): BO4 0.003291, 1.14 times; first line 1.2 to 1.45 times; held 0.95 to 1.15 -->
+<!-- measured 0.17 development (ci-0.17-dev at 90fd391), 2026-12-10: autofit.monte_carlo_errors(recipe, ppm, amp, window_ppm=(30, -30), n_trials=200, seed=0), first on the fitted recipe as is (paper/measurements/scripts/m2_b11_control.py; first line 0.03554, 0.01117, 0.04568, 0.0841 against 0.02221, 0.006565, 0.02826, 0.05383), then with vary = false on the six parameters the fit listed (m2h_b11_mc_held.py: BO4 0.002871 against its fit's 0.00304, s0.eta 0.76, s1.shift_fwhm 0.84, the rest 0.86 to 1.04); a trial counts as not moved within 1e-6 of its start; not moved, first run: the three no-effect parameters in 145 of 200, s0.line_fwhm_ppm in 57, s1.line_fwhm_ppm in 17, s0.eta_fwhm in 1, every other parameter in none (m2i_b11_mc_unmoved.py). At 94b2794 (before the grey kick, which now also kicks trials that stop with a width on a bound): BO4 0.003137, 1.03 times; first line 1.1 to 1.35 times; no-effect parameters not moved in 197. 2026-12-09 (before d95d3a2): BO4 0.003291, 1.14 times; first line 1.2 to 1.45 times; held 0.95 to 1.15 -->
 
 The covariance error is therefore the error *with those six parameters
 where they are*. The η of the first BO₃ line reads 0.790 ± 0.028 there: a
 precise number for a value that the previous section could not interpret.
 On this fit the three estimates of the BO₄ position agree within a factor
-of 1.7 (0.0018 to 0.0031 ppm); on the first BO₃ line the Monte-Carlo errors
+of 1.8 (0.0018 to 0.0032 ppm); on the first BO₃ line the Monte-Carlo errors
 are the larger. Quote the larger, and name what was held.
 
 Up to version 0.16.1 this section described a Monte-Carlo run whose trials

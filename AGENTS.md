@@ -293,9 +293,9 @@ baseline.
   recipe as written, with those parameters free, and can give larger
   errors. On the ¹¹B example (Tutorial 6 §7), with three widths held at
   their bounds: BO₄ position 0.0030 ppm from the covariance, 0.0019 below
-  and 0.0018 ppm above from the profile, 0.0031 ppm from Monte Carlo;
-  for the first BO₃ line, Monte-Carlo errors 1.1 to 1.35 times the
-  covariance ones, and 0.76 to 1.03 times them once the six held
+  and 0.0018 ppm above from the profile, 0.0032 ppm from Monte Carlo;
+  for the first BO₃ line, Monte-Carlo errors 1.56 to 1.70 times the
+  covariance ones, and 0.76 to 1.04 times them once the six held
   parameters are fixed in the recipe. Quote the larger, and name what
   was held.
 - **The lowest residual is not the physical answer by itself.** The ¹¹B
@@ -303,13 +303,12 @@ baseline.
   BO₃ η at 0.8, the top of the literature range. The fit from the shipped
   recipe lowers χ² by 20 % from the η = 0 one, with the η distribution of
   the first BO₃ line at its bound 1. **Fit > Auto fit** finds two about
-  50 % lower still (RMSD 0.0023 and 0.0022) whose second line moves to
-  5.2–5.5 ppm with C_Q 1.65–1.70 MHz and η on its bound, outside the
+  50 % lower still (RMSD 0.0022) whose second line moves to
+  5.1–5.2 ppm with C_Q 1.65 MHz and η on its bound, outside the
   BO₃ and BO₄ ranges: the lowest residual is the least physical fit, and
-  the η bound does not exclude it. The BO₄ position spreads over 0.018 ppm
-  across the four, 6 to 7 times each quoted error; no error bar contains
-  the choice of minimum. The same start can also end in different minima
-  from one run to the next. Check fitted
+  the η bound does not exclude it. The BO₄ position spreads over 0.023 ppm
+  across the four, 7 to 8 times each quoted error; no error bar contains
+  the choice of minimum. Check fitted
   parameters against what is known of the material (literature ranges in
   `larmor/help/shift-ranges.md`, other experiments such as MQMAS), bound
   each line to its species' range, say when the spectrum cannot decide, and
