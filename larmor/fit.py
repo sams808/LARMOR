@@ -18,7 +18,7 @@ import lmfit
 
 from larmor import models as model_registry
 from larmor.paramstatus import (AT_BOUND_NOTE_PREFIX, NOT_CONVERGED_NOTE_PREFIX,
-                                bound_side, effective_bounds)
+                                INTENSITY_PARAMS, bound_side, effective_bounds)
 from larmor.engine import (KernelBuildCancelled, cancel_registered,
                            check_cancel, grid_restrictable, make_context,
                            simulate_site, site_width_margin)
@@ -671,6 +671,15 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
         ctx = ctx_full
 
     params = _make_params(recipe)
+    # the amplitudes' lmfit names: their at-bound test is relative to the
+    # largest amplitude (paramstatus.INTENSITY_PARAMS, findings 08#8 / 09#6)
+    amp_names = {_lmfit_name(i, s, a) for i, s in enumerate(recipe.sites)
+                 for a in INTENSITY_PARAMS if a in s.params}
+
+    def _amp_scale(ps) -> float | None:
+        vals = [abs(float(ps[n].value)) for n in amp_names
+                if n in ps and np.isfinite(ps[n].value)]
+        return max(vals) if vals else None
 
     # A site whose center lies outside the fit window is unconstrained by the
     # data (its parameters would wander and make the covariance singular), so
@@ -834,8 +843,10 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
         for _cont in range(FIRST_PASS_CONTINUATIONS if follow_stalls else 0):
             if _stop["hit"] or getattr(result, "status", None) not in CONVERGED_STATUSES:
                 break
+            _sc = _amp_scale(result.params)
             skip = [n for n, q in result.params.items()
-                    if q.vary and bound_side(q.value, q.min, q.max) is not None]
+                    if q.vary and bound_side(q.value, q.min, q.max,
+                                             scale=_sc if n in amp_names else None) is not None]
             pred = _predicted_decrease(result, skip, _floor)
             if pred is None or pred < STALL_PREDICTED_DECREASE:
                 break
@@ -868,12 +879,15 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
 
     def _at_bounds(res) -> list[str]:
         names = []
+        scale = _amp_scale(res.params)
         for n, p in res.params.items():
             if not p.vary:
                 continue
-            # paramstatus.bound_side: 1e-3 * max(1, |value|), the one rule the
-            # tables' ‡ marker shares (lmfit's ±inf bounds never match)
-            if bound_side(p.value, p.min, p.max) is not None:
+            # paramstatus.bound_side: 1e-3 of max(1, |value|), or of the largest
+            # amplitude for an amplitude; the one rule the tables' ‡ marker
+            # shares (lmfit's ±inf bounds never match)
+            if bound_side(p.value, p.min, p.max,
+                          scale=scale if n in amp_names else None) is not None:
                 names.append(n)
         return names
 
@@ -1072,7 +1086,9 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
                     if n not in kicked or kicked[n].expr:
                         continue
                     v = q.value
-                    if kicked[n].vary and bound_side(v, q.min, q.max) is None:
+                    if kicked[n].vary and bound_side(
+                            v, q.min, q.max,
+                            scale=_amp_scale(result.params) if n in amp_names else None) is None:
                         v = min(max(v + sign * STALL_KICK * max(abs(v), 1e-3), q.min), q.max)
                     kicked[n].value = v
                 kicked.update_constraints()

@@ -444,13 +444,13 @@ def batch_error_analysis(result: BatchFitResult, data: list[tuple], *,
     return result
 
 
-def _status_fields(model: str, pn: str, p) -> dict:
+def _status_fields(model: str, pn: str, p, scale: float | None = None) -> dict:
     """The five status columns of a table row, from the SAME Param the value
     comes from: ``vary`` (False on every shared row -- batch_fit holds them),
     the recipe bounds (a released parameter carries its ±frac window) and
     ``at_bound`` = 'min' / 'max' / '' by the fit's own rule (paramstatus)."""
     return {"vary": p.vary, "min": p.min, "max": p.max, "expr": p.expr or "",
-            "at_bound": paramstatus.param_status(model, pn, p).side}
+            "at_bound": paramstatus.param_status(model, pn, p, scale).side}
 
 
 _NO_STATUS = {"vary": None, "min": None, "max": None, "expr": "", "at_bound": ""}
@@ -480,7 +480,8 @@ def error_table(result: BatchFitResult, method: str | None = None) -> list[dict]
                              "ci68_lo": None, "ci68_hi": None,
                              "error_method": method, "model": site.model,
                              "source_path": "", "index": None,
-                             **_status_fields(site.model, pn, p)})
+                             **_status_fields(site.model, pn, p,
+                                              paramstatus.amplitude_scale(master))})
     for k, rec in enumerate(result.recipes):       # per-spectrum free params
         d = detail[k] if k < len(detail) else {}
         for i, site in enumerate(rec.sites):
@@ -500,7 +501,8 @@ def error_table(result: BatchFitResult, method: str | None = None) -> list[dict]
                                  "sigma_pct": pct, "ci68_lo": lo, "ci68_hi": hi,
                                  "error_method": method, "model": site.model,
                                  "source_path": rec.source_path or "",
-                                 "index": k, **_status_fields(site.model, pn, p)})
+                                 "index": k, **_status_fields(
+                                     site.model, pn, p, paramstatus.amplitude_scale(rec))})
         rows.extend(_population_rows(rec, result.labels[k], method,
                                      {i: d.get((i, "amplitude")) for i in range(len(rec.sites))},
                                      index=k, detail=d))
@@ -616,7 +618,8 @@ def shared_table(result: BatchFitResult) -> list[dict]:
                              "label": site.label or site.model, "param": pn,
                              "value": p.value, "stderr": p.stderr,
                              "model": site.model, "source_path": "",
-                             "index": None, **_status_fields(site.model, pn, p)})
+                             "index": None, **_status_fields(
+                                 site.model, pn, p, paramstatus.amplitude_scale(master))})
     for k, rec in enumerate(result.recipes):
         for i, site in enumerate(rec.sites):
             if is_zeroed_out(site.params.get("amplitude")):
@@ -628,7 +631,8 @@ def shared_table(result: BatchFitResult) -> list[dict]:
                                  "value": p.value, "stderr": p.stderr,
                                  "model": site.model,
                                  "source_path": rec.source_path or "",
-                                 "index": k, **_status_fields(site.model, pn, p)})
+                                 "index": k, **_status_fields(
+                                     site.model, pn, p, paramstatus.amplitude_scale(rec))})
         rows.extend(_population_rows(rec, result.labels[k], None, index=k))
     return rows
 

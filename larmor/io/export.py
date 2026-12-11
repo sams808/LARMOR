@@ -134,6 +134,7 @@ def export_csv_params(recipe: Recipe, path: str | Path) -> str:
     finished pinned at a bound (``min`` / ``max``); stderr is written as
     stored (a held value's 0.0 stays 0.0 -- ``vary`` explains it)."""
     rows = ["line,model,parameter,value,stderr,min,max,link,vary,at_bound"]
+    ascale = paramstatus.amplitude_scale(recipe)
     for i, site in enumerate(recipe.sites):
         letter = _letter(i)
         for pname, p in site.params.items():
@@ -143,7 +144,7 @@ def export_csv_params(recipe: Recipe, path: str | Path) -> str:
                 _num(p.min), _num(p.max),
                 (p.expr or "").replace(",", ";"),
                 str(bool(p.vary)),
-                paramstatus.param_status(site.model, pname, p).side,
+                paramstatus.param_status(site.model, pname, p, ascale).side,
             ]))
     if recipe.fit_rmsd is not None:
         rows.append(f"# RMSD,{recipe.fit_rmsd:.6g}")

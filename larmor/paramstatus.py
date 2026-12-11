@@ -33,7 +33,7 @@ from larmor import models as model_registry
 from larmor.recipe import Recipe
 
 __all__ = [
-    "AT_BOUND_REL_TOL", "AT_BOUND_NOTE_PREFIX", "NOT_CONVERGED_NOTE_PREFIX", "KINDS", "MARK", "LATEX",
+    "AT_BOUND_REL_TOL", "AMPLITUDE_AT_BOUND_REL_TOL", "INTENSITY_PARAMS", "amplitude_scale", "AT_BOUND_NOTE_PREFIX", "NOT_CONVERGED_NOTE_PREFIX", "KINDS", "MARK", "LATEX",
     "HELD_KINDS", "CSV_COLUMNS", "ParamStatus", "effective_bounds",
     "bound_side", "is_default_fixed", "at_model_default", "param_status",
     "recipe_statuses", "site_constraints", "csv_fields", "footnote", "summary",
@@ -41,6 +41,20 @@ __all__ = [
 
 #: relative tolerance of the at-bound test -- the fit's own 1e-3 rule
 AT_BOUND_REL_TOL = 1e-3
+#: parameters on the spectrum's intensity scale. Their at-bound test is
+#: relative to the recipe's largest amplitude (amplitude_scale), not to
+#: max(1, |value|): with max(1, |value|) every amplitude below 1e-3 sat "on
+#: its lower bound 0" whatever the data's units, was held, and lost its
+#: error (findings 08#8, 09#6, 10#4: a spectrum multiplied by 1e-4 lost
+#: every amplitude error, the widths' errors shrank by 18 %)
+INTENSITY_PARAMS = frozenset({"amplitude"})
+#: relative tolerance of an amplitude's at-bound test, against the recipe's
+#: largest amplitude: fit()'s own "collapsed line" criterion (a site whose
+#: amplitude is at most 1e-6 of the largest is pinned whole for the error
+#: pass). 1e-3 of the largest held a real weak line: an amplitude 0.08 % of
+#: the strongest and 0.25 sigma above 0 lost its error (tests/
+#: test_error_tools_noise.py, the ghost line)
+AMPLITUDE_AT_BOUND_REL_TOL = 1e-6
 #: the recipe note fit() writes (and prunes before rewriting) when
 #: parameters finished at a bound; the text after the prefix is unchanged
 AT_BOUND_NOTE_PREFIX = "parameters finished at a bound"
@@ -164,19 +178,44 @@ def effective_bounds(model: str | None, pname: str, p
     return pmin, pmax
 
 
-def bound_side(value, lo, hi, tol: float = AT_BOUND_REL_TOL) -> str | None:
-    """'min' when ``value - lo < tol * max(1, |value|)``, 'max' likewise for
-    ``hi``, else None. None and ±inf bounds never match (lmfit's unbounded
-    parameters carry ±inf). The fit's own test, moved here."""
+def bound_side(value, lo, hi, tol: float | None = None,
+               scale: float | None = None) -> str | None:
+    """'min' when ``value - lo < tol * span``, 'max' likewise for ``hi``,
+    else None; a value on (or past) a bound always matches. ``span`` is
+    ``max(1, |value|)`` with ``tol`` AT_BOUND_REL_TOL by default, or, when
+    ``scale`` is given (an amplitude: the recipe's largest amplitude,
+    amplitude_scale), ``max(scale, |value|)`` with AMPLITUDE_AT_BOUND_REL_TOL. None
+    and ±inf bounds never match (lmfit's unbounded parameters carry ±inf).
+    The fit's own test, moved here."""
     if not _finite(value):
         return None
     v = float(value)
-    span = max(1.0, abs(v))
-    if _finite(lo) and (v - float(lo)) < tol * span:
+    if scale is None:
+        span = max(1.0, abs(v))
+        tol = AT_BOUND_REL_TOL if tol is None else tol
+    else:
+        span = max(abs(float(scale)), abs(v))
+        tol = AMPLITUDE_AT_BOUND_REL_TOL if tol is None else tol
+    if _finite(lo) and ((v - float(lo)) < tol * span or v <= float(lo)):
         return "min"
-    if _finite(hi) and (float(hi) - v) < tol * span:
+    if _finite(hi) and ((float(hi) - v) < tol * span or v >= float(hi)):
         return "max"
     return None
+
+
+def amplitude_scale(recipe) -> float | None:
+    """The largest |value| of the INTENSITY_PARAMS over a Recipe or recipe
+    dict (or ``{"sites": [...]}``): the scale an amplitude's at-bound test
+    is relative to. None when the recipe has none."""
+    vals = []
+    for _model, _label, params in _sites(recipe):
+        for pname, p in (params or {}).items():
+            if pname not in INTENSITY_PARAMS:
+                continue
+            v = _field(p, "value") if _is_param_like(p) else p
+            if _finite(v):
+                vals.append(abs(float(v)))
+    return max(vals) if vals else None
 
 
 def _param_def(model: str | None, pname: str):
@@ -208,10 +247,13 @@ def at_model_default(model: str | None, pname: str, p) -> bool:
     return math.isclose(float(v), float(pd.default), rel_tol=1e-9, abs_tol=1e-12)
 
 
-def param_status(model: str | None, pname: str, p) -> ParamStatus:
+def param_status(model: str | None, pname: str, p,
+                 scale: float | None = None) -> ParamStatus:
     """Derive the status of one parameter from a recipe.Param, a
     ``{value, stderr, vary, min, max, expr}`` dict, or a bare number (which
-    carries no constraint information and reads as free). Precedence:
+    carries no constraint information and reads as free). ``scale``: the
+    recipe's amplitude_scale, used for INTENSITY_PARAMS only (without it an
+    amplitude is judged on max(1, |value|), the rule before 0.17). Precedence:
     linked (expr) > default (vary False on a ``default_fixed`` parameter still
     at its registry default) > fixed (vary False) > at a bound (free and
     within the tolerance of an effective bound) > free."""
@@ -226,7 +268,8 @@ def param_status(model: str | None, pname: str, p) -> ParamStatus:
             return ParamStatus("default")
         return ParamStatus("fixed")
     lo, hi = effective_bounds(model, pname, p)
-    side = bound_side(_field(p, "value"), lo, hi)
+    side = bound_side(_field(p, "value"), lo, hi,
+                      scale=scale if pname in INTENSITY_PARAMS else None)
     if side is None:
         return ParamStatus("free")
     return ParamStatus("at_bound", side=side,
@@ -251,9 +294,10 @@ def _sites(recipe):
 def recipe_statuses(recipe) -> dict[tuple[int, str], ParamStatus]:
     """``{(site_index, param_name): ParamStatus}`` for a Recipe or dict."""
     out: dict[tuple[int, str], ParamStatus] = {}
+    scale = amplitude_scale(recipe)
     for i, (model, _label, params) in enumerate(_sites(recipe)):
         for pname, p in params.items():
-            out[(i, pname)] = param_status(model, pname, p)
+            out[(i, pname)] = param_status(model, pname, p, scale)
     return out
 
 
@@ -262,11 +306,12 @@ def site_constraints(recipe, i: int) -> dict:
     [(pname, expr)], 'at_bound': [(pname, side, bound)]}`` -- the report's
     one-line-per-sample SI paragraph."""
     out: dict = {"fixed": [], "linked": [], "at_bound": []}
+    scale = amplitude_scale(recipe)
     for k, (model, _label, params) in enumerate(_sites(recipe)):
         if k != i:
             continue
         for pname, p in params.items():
-            st = param_status(model, pname, p)
+            st = param_status(model, pname, p, scale)
             if st.kind == "fixed":
                 out["fixed"].append(pname)
             elif st.kind == "linked":

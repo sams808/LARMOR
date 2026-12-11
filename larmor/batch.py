@@ -270,7 +270,8 @@ def build_table(entries: list[FitEntry], error_method: str = "covariance",
             # † fixed · ‡ at a bound · § linked, derived from the refitted
             # recipe's own Params (paramstatus): one status per column from
             # the parameter it comes from, the population's from the amplitude
-            flags = {h: paramstatus.param_status(s.model, src, s.params[src])
+            ascale = paramstatus.amplitude_scale(rec)
+            flags = {h: paramstatus.param_status(s.model, src, s.params[src], ascale)
                      for h, _v, _e, src in site_cells}
             names: dict[str, str] = {}
             for h, _v, _e, src in site_cells:
@@ -282,7 +283,7 @@ def build_table(entries: list[FitEntry], error_method: str = "covariance",
                 "pop": (qr.get("fraction_pct"), qr.get("fraction_err_pct")),
                 "flags": flags,
                 "pop_flag": paramstatus.param_status(s.model, "amplitude",
-                                                     s.params.get("amplitude")),
+                                                     s.params.get("amplitude"), ascale),
                 "constraints": paramstatus.site_constraints(rec, i),
                 "names": names,
             })

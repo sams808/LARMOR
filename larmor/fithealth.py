@@ -466,7 +466,7 @@ def _bound_words(rec: Recipe, at_bounds: list) -> tuple:
     tooltip). A name whose parameter is no longer free (pinned or linked since
     the fit, or held at its model default) is dropped: a held value is not
     'at a bound', whatever the fit said."""
-    from larmor.paramstatus import effective_bounds, param_status
+    from larmor.paramstatus import amplitude_scale, effective_bounds, param_status
 
     cells, short, long = [], [], []
     for name in at_bounds:
@@ -481,7 +481,8 @@ def _bound_words(rec: Recipe, at_bounds: list) -> tuple:
         if p is not None and (p.expr or not p.vary):
             continue
         label = param_label(rec, i, pname) if p is not None else name
-        st = param_status(model, pname, p) if p is not None else None
+        st = (param_status(model, pname, p, amplitude_scale(rec))
+              if p is not None else None)
         if st is not None and st.kind == "at_bound":
             side, bound = st.side, st.bound
         elif p is not None:

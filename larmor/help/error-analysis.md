@@ -15,7 +15,7 @@
 |---|---|---|
 | **Covariance** (every fit) | the standard error from the curvature of $\chi^2$ at the minimum, $s^2 (J^\mathsf{T}J)^{-1}$ | a locally quadratic $\chi^2$, independent points |
 | **χ² profile** (Fit ▸ Errors ▸ χ² profile…) | steps one parameter, refits all the others at every point, reads the interval where $\chi^2$ crosses $\chi^2_\min (1 + 1/\nu)$ (1σ) and $\chi^2_\min (1 + 3.84/\nu)$ (2σ) | independent points (the levels scale with $\nu$, the number of points minus free parameters) |
-| **Monte Carlo** (Fit ▸ Errors ▸ Monte-Carlo errors…) | adds noise at the residual level to the best-fit model and refits $N$ times; the error is the spread | the model is right; white noise unless **correlated** is chosen |
+| **Monte Carlo** (Fit ▸ Errors ▸ Monte-Carlo errors…) | adds noise at the level of the residual over the fitted points (the zones, or the fit window) to the best-fit model and refits $N$ times; the error is the spread | the model is right; white noise unless **correlated** is chosen |
 | **Parameter correlations**, **χ² map** | which pairs the data cannot separate | — |
 
 Use more than one when a number matters. In a degenerate valley (two lines

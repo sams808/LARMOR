@@ -654,12 +654,13 @@ def monte_carlo_errors(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
     mx, model_raw, _ = engine.simulate(best, exp_ppm=exp_ppm)
     model = np.interp(exp_ppm, mx, np.asarray(model_raw, float))
 
-    # 2. noise level: residual std inside the fit window
-    if window_ppm:
-        lo, hi = min(window_ppm), max(window_ppm)
-        m = (exp_ppm >= lo) & (exp_ppm <= hi)
-    else:
-        m = np.ones(exp_ppm.shape, bool)
+    # 2. noise level: residual std over the points the fit used (its zones,
+    # else window_ppm, else the recipe's window: fit.fit_points), every point
+    # of them, not only every k-th. Until 0.17 the mask was window_ppm or the
+    # whole axis: what zones or the recipe's window left out (an unmodelled
+    # line, a sideband) counted as noise and every Monte-Carlo sigma scaled
+    # with it, 5-10 times too large in the audit's cases (findings 08#2, 09#4)
+    m, _hi, _lo = fitmod.fit_points(best, exp_ppm, window_ppm, fit_every=1)
     resid = exp_amp[m] - model[m]
     sigma = float(noise) if noise else float(np.std(resid))
     if not np.isfinite(sigma) or sigma <= 0:

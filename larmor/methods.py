@@ -104,6 +104,7 @@ def latex_table(recipe: dict, quant: dict | None = None,
     # only the kinds that occurred, so an all-free recipe prints exactly the
     # plain table
     entries: list[tuple[str, paramstatus.ParamStatus]] = []
+    ascale = paramstatus.amplitude_scale({"sites": sites})
     for i_site, s in enumerate(sites):
         params = s.get("params", {})
         label_s = s.get("label") or s.get("model", "")
@@ -116,14 +117,14 @@ def latex_table(recipe: dict, quant: dict | None = None,
             else:
                 v = p.get("value") if isinstance(p, dict) else p
                 e = p.get("stderr") if isinstance(p, dict) else None
-                st = paramstatus.param_status(model_s, key, p)
+                st = paramstatus.param_status(model_s, key, p, ascale)
                 if st.kind not in ("free", "default"):
                     entries.append((f"{label_s} {head}", st))
                 row.append(_fmt(float(v), e, fmt, st))
         frac, ferr = pops.get(f"s{i_site}", (None, None))
         # the population inherits the amplitude's status: a held (or zeroed)
         # amplitude is not a fitted population
-        amp_st = paramstatus.param_status(model_s, "amplitude", params.get("amplitude"))
+        amp_st = paramstatus.param_status(model_s, "amplitude", params.get("amplitude"), ascale)
         if frac is not None and amp_st.kind != "free":
             entries.append((f"{label_s} pop. (\\%)", amp_st))
         row.append("--" if frac is None else

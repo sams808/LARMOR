@@ -278,7 +278,8 @@ def build_long(entries: list[FitEntry]) -> tuple[tuple[str, ...], list[list]]:
             for key, p in (site.get("params") or {}).items():
                 if not isinstance(p, dict):
                     continue
-                st = statuses.get((i, key)) or paramstatus.param_status(model, key, p)
+                st = statuses.get((i, key)) or paramstatus.param_status(
+                    model, key, p, paramstatus.amplitude_scale(e.recipe))
                 rows.append([e.name, _site_name(site, i), model, key,
                              _num_or_none(p.get("value")),
                              None if st.held else _num_or_none(p.get("stderr")),
