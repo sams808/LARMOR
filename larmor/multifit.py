@@ -63,8 +63,7 @@ class MultiFitResult:
     per_dataset: list[dict]          # {"x":..., "y_fit":..., "per_site":...}
     share: tuple[str, ...] = ()      # the parameter names that were tied
     weighting: str = "max"           # see fit_cofit
-    #: residual points per dataset: a 1D's window points; for a 2D map the kernel points
-    #: on the measured map at the final F1 reference (sum of twod.data_weight, a float)
+    #: residual points per dataset: a 1D's window points, a 2D map's points
     points: list[float] | None = None
     #: free parameters the model does not respond to, held for the fit and
     #: the error pass (fit._inert_parameters); they carry no error
@@ -121,26 +120,29 @@ def _prepare_1d(rec: Recipe, ppm, amp, window):
 
 
 def _prepare_2d(rec: Recipe, data2d, method: str):
-    from scipy.interpolate import RegularGridInterpolator
-
+    """A 2D dataset of the co-fit: its residual is the model at every measured
+    point of the map (twod.model_on_data), as in twod.fit_2d. Until 0.17 the
+    map was interpolated onto the 192 x 96 kernel grid (findings 12#1, 12#7,
+    08#10); the kernel is now only the display grid."""
     from larmor import twod
 
     d = data2d.normalized()
-    kernel = twod._kernel_for(rec, d, method)      # δ1-isotropic F1 kernel
-    interp = RegularGridInterpolator((d.f1_ppm, d.f2_ppm), d.z,
-                                     bounds_error=False, fill_value=0.0)
-    G1, G2 = np.meshgrid(kernel.f1_ppm, kernel.f2_ppm, indexing="ij")
+    kernel = twod._kernel_for(rec, d, method)      # display grid, δ1-isotropic F1
+    f1 = np.asarray(d.f1_ppm, float)
+    f2 = np.asarray(d.f2_ppm, float)
+    z = np.asarray(d.z, float)
+    return {"kind": "2d", "r": rec, "kernel": kernel, "f1": f1, "f2": f2,
+            "z_exp": z, "n_pts": int(z.size),
+            "w": 1.0 / (np.abs(z).max() or 1.0)}
 
-    def sample_exp(b):                             # experiment at (f1_iso + β)
-        pts = np.stack([(G1 + b).ravel(), G2.ravel()], axis=-1)
-        return interp(pts).reshape(kernel.shape)
 
-    def weight(b):                                 # twod.data_weight: 0 off the data
-        return twod.data_weight(d, G1 + b, G2)
+def _model_2d(e) -> np.ndarray:
+    """A 2D dataset's model at its map's points, at the recipe's F1 reference."""
+    from larmor import twod
 
-    z0 = sample_exp(0.0)
-    return {"kind": "2d", "r": rec, "kernel": kernel, "sample_exp": sample_exp,
-            "weight": weight, "z_exp": z0, "w": 1.0 / (np.abs(z0).max() or 1.0)}
+    r = e["r"]
+    return twod.model_on_data(r, e["kernel"], e["f1"], e["f2"],
+                              float(getattr(r, "mqmas_f1_ref_ppm", 0.0)))
 
 
 def fit_cofit(entries: list[tuple], share: tuple[str, ...] | None = None,
@@ -161,7 +163,7 @@ def fit_cofit(entries: list[tuple], share: tuple[str, ...] | None = None,
     dataset. ``weighting``: ``"max"`` divides each dataset's residual by its
     largest |experiment| value, so a dataset weighs in proportion to its number
     of residual points (an MQMAS map's measured points usually outnumber a 1D
-    window about 20 to 1); ``"equal"`` also divides by the square root of that
+    window by tens to one: 16512 against 614 on the shipped pCABS2-4 example); ``"equal"`` also divides by the square root of that
     number, so every dataset contributes its mean square residual and none
     dominates by point count.
     """
@@ -194,25 +196,16 @@ def fit_cofit(entries: list[tuple], share: tuple[str, ...] | None = None,
             ppm, amp = spec
             prep.append(_prepare_1d(rec, np.asarray(ppm, float),
                                     np.asarray(amp, float), win))
-    # residual points per dataset: a 1D's window, a 2D's kernel points that fall on the
-    # measured map (the sum of twod.data_weight: the kernel's F1 window is padded past the
-    # map, and those points carry no residual). The 2D count depends on the F1 reference
-    # beta, so for "equal" it is re-evaluated at every beta (scale_2d). Before 0.17 the 2D
-    # count was the whole kernel grid, which with the weighting of commit 35f8c14 gave a 2D
-    # map about 0.75 of an equal weight (pCABS2-4 3620: 18432 kernel points, 13870 on the
-    # map); found by the chi2 bookkeeping of paper/measurements/scripts/m8_cofit.py.
+    # residual points per dataset: a 1D's window, a 2D map's points (the model is
+    # read at every measured point, twod.model_on_data). Before 0.17 the 2D count
+    # was the whole kernel grid, padded F1 rows included (pCABS2-4 3620: 18432
+    # kernel points, 13870 of them on the map; the map itself has 16512 points;
+    # paper/measurements/scripts/m8_cofit.py).
     for e in prep:
         e["equal"] = weighting == "equal"
-        if e["equal"] and e["kind"] == "1d":
-            e["w"] /= np.sqrt(max(int(e["sel"].sum()), 1))
-
-    def scale_2d(e, b):
-        """(data weight, residual scale) of a 2D dataset at F1 reference ``b``."""
-        w = e["weight"](b)
-        sc = e["w"]
         if e["equal"]:
-            sc = sc / np.sqrt(max(float(w.sum()), 1e-12))
-        return w, sc
+            n = int(e["sel"].sum()) if e["kind"] == "1d" else e["n_pts"]
+            e["w"] /= np.sqrt(max(n, 1))
 
     # ---------------- parameters
     # bounds: the recipe's, else the model's physical ones from the registry,
@@ -236,16 +229,8 @@ def fit_cofit(entries: list[tuple], share: tuple[str, ...] | None = None,
             continue
         vary_ref = getattr(e["r"], "mqmas_f1_ref_vary", True)
         if vary_ref:
-            m0, _ = twod.simulate_2d(e["r"], e["kernel"]); m0f = m0.ravel()
-            m0n = float(np.sqrt((m0f * m0f).sum())) or 1.0
-            best = (-1.0, 0.0)
-            for b in np.linspace(-60.0, 60.0, 121):
-                ev = e["sample_exp"](b).ravel()
-                den = np.sqrt((ev * ev).sum()) * m0n
-                corr = float((ev * m0f).sum()) / den if den > 0 else 0.0
-                if corr > best[0]:
-                    best = (corr, float(b))
-            init = best[1]
+            init = twod.coarse_f1_ref(e["r"], e["kernel"], e["f1"], e["f2"],
+                                      e["z_exp"], -60.0, 60.0, 121)
         else:
             init = float(getattr(e["r"], "mqmas_f1_ref_ppm", 0.0))
         params.add(f"mqmas_f1_ref_{k}", value=init, min=-80.0, max=80.0,
@@ -289,10 +274,7 @@ def fit_cofit(entries: list[tuple], share: tuple[str, ...] | None = None,
             total = np.sum([simulate_site(s, e["ctx"]) for s in r.sites], axis=0)
             model = np.interp(e["ppm"][e["sel"]], e["ctx"].x_ppm, total)
             return (model - e["exp"]) * e["w"]
-        total, _ = twod.simulate_2d(r, e["kernel"])
-        exp = e["sample_exp"](r.mqmas_f1_ref_ppm)    # experiment at (f1_iso + β)
-        w, sc = scale_2d(e, r.mqmas_f1_ref_ppm)
-        return (np.sqrt(w) * (total - exp)).ravel() * sc
+        return (_model_2d(e) - e["z_exp"]).ravel() * e["w"]
 
     def residual(p):
         apply_params(p)
@@ -309,11 +291,8 @@ def fit_cofit(entries: list[tuple], share: tuple[str, ...] | None = None,
             model = np.interp(e["ppm"][e["sel"]], e["ctx"].x_ppm, model)
             exp = e["exp"]
         else:
-            model, _ = twod.simulate_2d(e["r"], e["kernel"])
-            b = getattr(e["r"], "mqmas_f1_ref_ppm", 0.0)
-            sw = np.sqrt(e["weight"](b)).ravel()
-            exp = e["sample_exp"](b).ravel() * sw
-            model = model.ravel() * sw
+            model = _model_2d(e).ravel()
+            exp = e["z_exp"].ravel()
         den = float(model @ model)
         sc = float(exp @ model) / den if den > 0 else 1.0
         if not (0 < sc < 1e12):
@@ -381,12 +360,10 @@ def fit_cofit(entries: list[tuple], share: tuple[str, ...] | None = None,
     for e in prep:
         r = e["r"]
         norm = np.abs(e["z_exp"] if e["kind"] == "2d" else e["exp"]).max() or 1.0
-        if e["kind"] == "2d":   # mean over the points with an experiment value
-            w, sc = scale_2d(e, r.mqmas_f1_ref_ppm)
-            rv = resid_vec(e) / (sc or 1.0)          # sqrt(weight) * (model - experiment)
-            wsum = float(w.sum()) or 1.0
-            rmsds.append(float(np.sqrt((rv ** 2).sum() / wsum)) / norm)
-            points.append(wsum)
+        if e["kind"] == "2d":   # mean over the map's points
+            rv = resid_vec(e) / (e["w"] or 1.0)      # model - experiment
+            rmsds.append(float(np.sqrt(np.mean(rv ** 2)) / norm))
+            points.append(e["n_pts"])
         else:
             rv = resid_vec(e) / (e["w"] or 1.0)      # model - experiment
             rmsds.append(float(np.sqrt(np.mean(rv ** 2)) / norm))
@@ -418,8 +395,7 @@ def _per_dataset_errors(result, prep, resid_vec, apply_params, ds) -> list | Non
     The covariance of the estimator actually used is the sandwich
     A^-1 B A^-1, A = sum_k J_k'J_k, B = sum_k s_k^2 J_k'J_k, with s_k^2 the
     residual variance of dataset k at the solution over its own points (a 2D
-    map's points are the sum of its data weight, not the whole kernel grid:
-    finding 17#12). The Jacobian is the solver's own forward difference.
+    map's points, not the whole kernel grid: finding 17#12). The Jacobian is the solver's own forward difference.
     Writes stderr (and correlations) into ``result.params``; returns the s_k,
     or None when the matrix is singular (lmfit's errors are kept)."""
     names = [n for n, p in result.params.items() if p.vary and not p.expr]
@@ -433,7 +409,7 @@ def _per_dataset_errors(result, prep, resid_vec, apply_params, ds) -> list | Non
         if e["kind"] == "1d":
             npts.append(float(e["sel"].sum()))
         else:
-            npts.append(float(e["weight"](e["r"].mqmas_f1_ref_ppm).sum()))
+            npts.append(float(e["n_pts"]))
     jac = [np.zeros((r.size, len(names))) for r in r0]
     steps = []
     for j, n in enumerate(names):

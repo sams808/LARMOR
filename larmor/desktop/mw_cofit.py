@@ -55,7 +55,8 @@ class _CofitMixin:
         self.cbCofitEqual.setToolTip(
             "Weigh the 1D and the 2D equally: each contributes its mean square "
             "residual.\nUnticked, each dataset weighs by its number of points, "
-            "and the 2D map usually outnumbers the 1D about 20 to 1.")
+            "and a 2D map usually outnumbers a 1D window by tens to one\n"
+            "(about 27 to 1 on the shipped example).")
         ctl.addWidget(self.cbCofitEqual)
         ctl.addStretch(1)
         self.cofit_rmsd = QLabel("")
@@ -412,19 +413,9 @@ class _CofitMixin:
         kernel = twod._kernel_for(rec, d)
         total, per = twod.simulate_2d(rec, kernel)
         if getattr(rec, "mqmas_f1_ref_vary", True):     # auto-align β for preview
-            from scipy.interpolate import RegularGridInterpolator
-            itp = RegularGridInterpolator((d.f1_ppm, d.f2_ppm), d.z,
-                                          bounds_error=False, fill_value=0.0)
-            G1, G2 = np.meshgrid(kernel.f1_ppm, kernel.f2_ppm, indexing="ij")
-            mf = total.ravel(); mn = np.sqrt((mf * mf).sum()) or 1.0
-            best = (-1.0, 0.0)
-            for b in np.linspace(-40, 40, 81):
-                ev = itp(np.stack([(G1 + b).ravel(), G2.ravel()], -1)).ravel()
-                den = np.sqrt((ev * ev).sum()) * mn
-                cc = float((ev * mf).sum()) / den if den > 0 else 0.0
-                if cc > best[0]:
-                    best = (cc, float(b))
-            rec.mqmas_f1_ref_ppm = best[1]
+            # the fit's own search (twod.fit_2d), at the map's points
+            rec.mqmas_f1_ref_ppm = twod.coarse_f1_ref(rec, kernel, d.f1_ppm, d.f2_ppm,
+                                                      d.z, -40.0, 40.0, 81)
         per_disp = [p if i not in self.hidden else np.zeros_like(p)
                     for i, p in enumerate(per)]
         self.cofit_view2d.set_model(np.sum(per_disp, axis=0), kernel.f2_ppm,
@@ -445,7 +436,7 @@ class _CofitMixin:
                    (Recipe.from_dict(json.loads(json.dumps(st["r2"]))),
                     st["d2"][0])]
         self.btnCofitRun.setEnabled(False)
-        self._progress_start("co-fit (building MQMAS kernel…)")
+        self._progress_start("co-fit…")
 
         def _cb(params, it, resid, *a, **k):
             self._prog_label = "co-fit"

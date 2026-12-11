@@ -34,6 +34,22 @@ positive); Echo–Antiecho was reduced to its even rows and States-TPPI was trea
 as States. A `ser` with an odd number of rows is refused for these modes: its last
 increment is incomplete.
 
+The mode is the dataset's own (`acqu2s` FnMODE) unless one is chosen in the
+**Open FID** dialog; *undefined* and *QSEQ* are transformed as QF. Before
+version 0.17 a raw 2D opened from the main window was always transformed as
+States whatever FnMODE said (a States-TPPI line landed half the F1 spectral
+width away), and the dialog replaced a mode missing from its list by States.
+In TPPI the $t_1$ series is sampled at twice the rate, and the window
+functions now use that dwell, $1/(2\,	ext{SW}_1)$ (before 0.17 $1/	ext{SW}_1$,
+which doubled an F1 line broadening).
+
+**First $t_1$ point.** A $t_1$ series sampled from $t_1 = 0$ has its first
+point halved before the F1 transform (F1 first-point factor 0.5, TopSpin's
+`proc2s` FCOR), in every mode. Without it every F2 column that holds signal
+carries a constant ridge of half that point along the whole F1 axis: 8–9 % of
+the peak on the shipped 11-increment ²⁷Al `ser` before 0.17, against 0.5 % in
+TopSpin's `2rr`. From the core the factor is `FT2DParams.f1_fcor`.
+
 Opening a raw `ser` gives a 2D preview so you can process it; the reader loads the
 **hypercomplex quadrants** (`2rr`, `2ri`, `2ir`, `2ii`) when they exist, which is
 what makes exact phasing possible (§3). Apodization, zero-fill and FT are applied
@@ -62,6 +78,18 @@ written: on the shipped ²⁷Al 3QMAS example (`xfshear` F1 shift −10 ppm) the
 raw F1 axis, and the lines after LARMOR's own shear, sat 10 ppm high — the
 sheared map was 4.3 F1 points (9.6 ppm) off TopSpin's `2rr`, now 0.25 points
 (0.5 ppm).
+
+**Apply shear** shears about the F2 transmitter (carrier) position, the pivot
+`xfshear` uses, which LARMOR records when it reads a `2rr` or transforms a
+`ser`; a map that does not know it (a transposed map, a text import) is sheared
+about 0 ppm. Each F2 column is moved along F1 circularly and exactly (a linear
+phase on its Fourier transform along F1): signal that leaves one edge of the
+F1 window comes back at the other, as in TopSpin. The factor and the pivot are
+recorded on the map. Before version 0.17 the pivot was always 0 ppm, which put
+the lines of the shipped example factor × carrier = 46 ppm away in F1 from
+TopSpin's sheared map, and the shift was a linear interpolation with zeros
+outside the window, which dropped 8–10 % of the signal and widened lines along
+F1. A map sheared in a 0.16 project replays as it was saved (about 0 ppm).
 
 ---
 
@@ -123,7 +151,7 @@ shear / transpose / reverse / symmetrize; a calibration survives it.
 | **Symmetrize** | average the map with its transpose (square grids) |
 | **Diagonal → fit** | extract the diagonal trace to a workbench |
 | **Projection → fit / CSV** | send or save an F1/F2 projection |
-| **Apply shear** | shear an unsheared MQMAS dataset (see the MQMAS manual) |
+| **Apply shear** | shear an unsheared MQMAS dataset about the F2 carrier (§1, MQMAS manual) |
 
 Transpose, Reverse, Symmetrize and Apply shear are recorded on the map and
 replayed when a project containing it is reopened; Flip is a view setting and

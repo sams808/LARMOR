@@ -547,8 +547,9 @@ class _EditingMixin:
             + ("scales it (shift held)" if fixed else "scales and re-shifts it"))
 
     def add_site_2d(self, f2_ppm: float, f1_ppm: float):
-        """Place a 2D site from a click on the contour: the isotropic shift
-        starts at the clicked F1 (isotropic) position."""
+        """Place a 2D site from a click on the contour: δiso and C_Q (σ for
+        a Czjzek site) put the site's ridge maximum on the click
+        (twod.place_site_on_map); the other parameters keep their defaults."""
         name = next((n for n, a in self._model_actions.items()
                      if a.isChecked()), None)
         if not name or self.recipe is None:
@@ -560,6 +561,26 @@ class _EditingMixin:
                   for p in m.params}
         if "isotropic_chemical_shift_ppm" in params:
             params["isotropic_chemical_shift_ppm"]["value"] = float(f1_ppm)
+            d2 = getattr(self, "_data2d", None)
+            if d2 is not None and getattr(self, "_data2d_fittable", False):
+                from larmor import twod
+                key = twod._SCALE_KEY_2D.get(name)
+                bounds = ((params[key]["min"], params[key]["max"])
+                          if key in params else (0.05, 40.0))
+                try:
+                    placed = twod.place_site_on_map(
+                        name, {k: p["value"] for k, p in params.items()}, d2,
+                        f2_ppm, f1_ppm,
+                        beta=float(self.recipe.get("mqmas_f1_ref_ppm", 0.0) or 0.0),
+                        nucleus=self.recipe.get("nucleus") or None,
+                        larmor_MHz=self.recipe.get("larmor_frequency_MHz") or None,
+                        scale_bounds=(max(float(bounds[0] or 0.05), 0.05),
+                                      float(bounds[1] or 40.0)))
+                except Exception:   # placement is a convenience: keep F1
+                    placed = {}
+                for k, val in placed.items():
+                    if k in params:
+                        params[k]["value"] = val
         if "amplitude" in params:
             params["amplitude"]["value"] = 1.0
         n = len(self.recipe["sites"])

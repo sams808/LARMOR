@@ -548,7 +548,9 @@ def test_contour_view_records_ops_and_persisted_view_replays(qapp):
     v._reset_phase()
     # the phase before the second calibrate is gone, the calibrate stays
     assert v._ops == [{"op": "transpose"}, {"op": "shift", "d2": 1.0, "d1": -2.0},
-                      {"op": "shear", "factor": 0.3},
+                      # the pivot is recorded; a transposed map has no known
+                      # F2 carrier, so it is 0 ppm (twod.shear)
+                      {"op": "shear", "factor": 0.3, "ref_ppm": 0.0},
                       {"op": "shift", "d2": 0.5, "d1": 0.0}]
     assert np.allclose(v.data.z, v._orig.z)
 

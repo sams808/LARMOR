@@ -572,7 +572,7 @@ class ProcessingStepsDialog(QDialog):
 
 
 class ComputingParamsDialog(QDialog):
-    """Tune the Czjzek / MQMAS kernel resolution (dmfit's Computing parameters):
+    """Tune the 1D Czjzek kernel resolution (dmfit's Computing parameters):
     accuracy vs speed. Clears the kernel caches on OK."""
 
     def __init__(self, parent):
@@ -582,7 +582,7 @@ class ComputingParamsDialog(QDialog):
 
         self.engine, self.twod = engine, twod
         form = QFormLayout(self)
-        e, m = engine.KERNEL_SETTINGS, twod.MQMAS_SETTINGS
+        e = engine.KERNEL_SETTINGS
 
         def spin(val, lo, hi, dec=0):
             s = QDoubleSpinBox(); s.setDecimals(dec); s.setRange(lo, hi)
@@ -599,12 +599,13 @@ class ComputingParamsDialog(QDialog):
         form.addRow("Cq max (1D)", auto)
         self.ncq = spin(e["n_cq"], 10, 200); form.addRow("Cq steps", self.ncq)
         self.neta = spin(e["n_eta"], 3, 41); form.addRow("η steps", self.neta)
-        form.addRow(QLabel("<b>MQMAS kernel</b>"))
-        self.n2 = spin(m["n2"], 48, 512); form.addRow("F2 points", self.n2)
-        self.n1 = spin(m["n1"], 32, 512); form.addRow("F1 points", self.n1)
-        self.mncq = spin(m["n_cq"], 8, 120); form.addRow("Cq steps (2D)", self.mncq)
-        self.mneta = spin(m["n_eta"], 3, 21); form.addRow("η steps (2D)", self.mneta)
-        self.mcqmax = spin(m["cq_max_MHz"], 2, 40, 1); form.addRow("Cq max (2D, MHz)", self.mcqmax)
+        # NO MQMAS block since 0.17: every 2D site is rendered from its own
+        # scaled unit pattern at the map's points (twod._render_site_2d); the
+        # F2/F1 points and (Cq, eta) steps of the old kernel reach no fit
+        mq = QLabel("rendered at the map's own points, no kernel to size")
+        mq.setStyleSheet(f"color: {theme.active().text_dim};")
+        form.addRow(QLabel("<b>MQMAS</b>"))
+        form.addRow("2D sites", mq)
 
         info = engine.kernel_cache_info()
         cache = QLabel(f"kernel cache: {info['entries']} kernel(s), "
@@ -624,10 +625,6 @@ class ComputingParamsDialog(QDialog):
         self.engine.KERNEL_SETTINGS.update(
             npts=int(self.npts.value()),
             n_cq=int(self.ncq.value()), n_eta=int(self.neta.value()))
-        self.twod.MQMAS_SETTINGS.update(
-            n2=int(self.n2.value()), n1=int(self.n1.value()),
-            n_cq=int(self.mncq.value()), n_eta=int(self.mneta.value()),
-            cq_max_MHz=float(self.mcqmax.value()))
         self.engine.clear_kernel_cache(); self.twod.clear_kernel_cache()
         self.accept()
 

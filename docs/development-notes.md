@@ -205,8 +205,9 @@ CT centroid vs δ₂ to < 0.03 ppm; Czjzek kernel vs a direct ensemble ≤ 0.64 
 RMSD; MQMAS δiso recovery 60.0 vs 60.0 ppm; two-field extrapolation recovering
 δiso 57.8 ± 0.5 (true 58.0) and C_Q 4.16 (true 4.2); pCABS2-4 ²⁷Al 3QMAS
 (`examples/pCABS2-4/3620`, `twod.fit_2d` from dmfit's 2022 fit through
-`fxmla.to_recipe`, wid 4 ppm fixed) 62.67 / 30.04 / −0.19 ppm at RMSD 0.016884
-(2026-12-08, the 2D residual over measured points only; 0.014653 over the padded grid),
+`fxmla.to_recipe`, wid 4 ppm fixed) 62.69 / 30.05 / −0.18 ppm at RMSD 0.016826
+(2026-12-10, the 0.17 2D fit at the map's own points; 2026-12-08 on the kernel grid
+62.67 / 30.04 / −0.19 at 0.016884; 0.014653 over the padded grid),
 vs dmfit 20230120 refitting the same file 62.7 / 29.9 / −0.3; a start 2 ppm
 higher ends at the same minimum (2026-12-07, scaled-unit-pattern 2D czjzek
 render; before it, commit 6eff40f: 63.0 / 30.0 / −0.2 at 0.017042, and the
@@ -371,7 +372,7 @@ Worth knowing before concluding "the model cannot fit this".
   there. It falls back to the full-window kernel when more than
   `NARROW_MAX_LOST = 1e-3` of the line lies outside that window (spinning
   sidebands: ²⁷Al at 26 kHz from σ ≈ 0.9 MHz). Measured against a direct
-  mrsimulator ensemble in `tests/test_czjzek_small_cq.py`. 2D MQMAS is separate: `twod.MQMAS_SETTINGS` cq_max 16 MHz, 40×6, for the basis sites (ext. Czjzek, quadrupolar); a czjzek site in 2D is `twod._render_czjzek_2d`, the σ0 = 1 MHz unit pattern scaled by (σ/σ0)² on both axes (every frequency ∝ C_Q² at infinite spinning), deposited cloud-in-cell, Gaussian-smoothed by FFT with the deposit's sinc² divided out, sampled with cubic `map_coordinates`; round width ≥ one grid point (pix/√12).
+  mrsimulator ensemble in `tests/test_czjzek_small_cq.py`. 2D MQMAS is separate: since 0.17 every 2D site is a unit pattern scaled by (C_Q/1 MHz)² on both axes (every frequency ∝ C_Q² at infinite spinning): `twod._site_unit_2d` (one mrsimulator pattern per η step of 0.001), `_czjzek_unit_2d` (σ0 = 1 MHz), and `_ext_nodes_2d` for ext. Czjzek (nodes over its own ensemble draws); `_render_levels_2d` deposits the scaled levels with a quadratic B-spline, applies the shift/line Gaussians and the cell box in Fourier space with the deposit's sinc³ divided out, and reads the map at the data's own points with cubic `map_coordinates`. `twod.MQMAS_SETTINGS` is read by nothing since 0.17.
 - **Parameter bounds**: `CQ_MAX_MHZ = 120` (quad_ct, quad_first, quad_csa,
   ext_czjzek); `AMORPH_CQ_MAX = 6.0`; CSA ζ ±1000 ppm; ≤32 sidebands per side;
   J-multiplicity ≤12. `czjzek.sigma_Cq_MHz` ≤ **40 MHz** (10σ against the
@@ -487,8 +488,8 @@ Ordered by how likely they are to mislead someone.
     footer Compute is a no-op (`_simulate_now` returns early for the 2D
     view) and only `_fit2d_done` draws a 2D model. This is also why a
     reopened project restores a 2D map's fit parameters but not its model
-    overlay — the MQMAS kernel build takes seconds and is memory-cached
-    only, so the notes box says to run Fit.
+    overlay — the first 2D render at a field takes seconds (its unit
+    patterns are memory-cached only), so the notes box says to run Fit.
 17. ~~**Held values exported as `1.00 ± 0.00`; at-bound and linked status
     reached no export.**~~ **fixed with N5** (`paramstatus.py`): every
     table marks † fixed (printed without its error), ‡ finished at a bound

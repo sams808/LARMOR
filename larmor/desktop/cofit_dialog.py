@@ -331,7 +331,7 @@ class CofitDialog(QDialog):
             spec = ds["data2d"] if ds["kind"] == "2d" else (ds["ppm"], ds["amp"])
             entries.append((r, spec))
         share = tuple(n for n, cb in self.share_boxes.items() if cb.isChecked())
-        self.report.setPlainText("running co-fit… (building any MQMAS kernels)")
+        self.report.setPlainText("running co-fit…")
         self.btnRun.setEnabled(False)
         from PySide6.QtWidgets import QApplication
 
@@ -412,32 +412,21 @@ class CofitDialog(QDialog):
                                    / (np.abs(amp).max() or 1)))
             else:
                 d = ds["data2d"].normalized()
-                kernel = twod._kernel_for(r, d)     # δ1-isotropic F1 kernel
-                from scipy.interpolate import RegularGridInterpolator
-                itp = RegularGridInterpolator((d.f1_ppm, d.f2_ppm), d.z,
-                                              bounds_error=False, fill_value=0.0)
-                G1, G2 = np.meshgrid(kernel.f1_ppm, kernel.f2_ppm, indexing="ij")
-
-                def sample_exp(b):
-                    return itp(np.stack([(G1 + b).ravel(), G2.ravel()], -1)
-                               ).reshape(kernel.shape)
+                kernel = twod._kernel_for(r, d)     # display grid, δ1-isotropic F1
                 total, ps = twod.simulate_2d(r, kernel)
                 if getattr(r, "mqmas_f1_ref_vary", True):   # auto-align preview β
-                    m0f = total.ravel(); m0n = np.sqrt((m0f * m0f).sum()) or 1.0
-                    best = (-1.0, 0.0)
-                    for b in np.linspace(-60, 60, 121):
-                        ev = sample_exp(b).ravel(); den = np.sqrt((ev * ev).sum()) * m0n
-                        cc = float((ev * m0f).sum()) / den if den > 0 else 0.0
-                        if cc > best[0]:
-                            best = (cc, float(b))
-                    r.mqmas_f1_ref_ppm = best[1]
-                z_exp = sample_exp(r.mqmas_f1_ref_ppm)
-                den = float((total * total).sum())
-                sc = float((z_exp * total).sum() / den) if den else 1.0
+                    # the co-fit's own search (multifit.fit_cofit), at the map's points
+                    r.mqmas_f1_ref_ppm = twod.coarse_f1_ref(
+                        r, kernel, d.f1_ppm, d.f2_ppm, d.z, -60.0, 60.0, 121)
+                z_exp = np.asarray(d.z, float)
+                m_on = twod.model_on_data(r, kernel, d.f1_ppm, d.f2_ppm,
+                                          r.mqmas_f1_ref_ppm)
+                den = float((m_on * m_on).sum())
+                sc = float((z_exp * m_on).sum() / den) if den else 1.0
                 per.append({"kind": "2d", "f2": kernel.f2_ppm,
                             "f1": kernel.f1_ppm + r.mqmas_f1_ref_ppm,
                             "z_fit": sc * total, "per_site": [sc * x for x in ps]})
-                rmsds.append(float(np.sqrt(np.mean((sc * total - z_exp) ** 2))
+                rmsds.append(float(np.sqrt(np.mean((sc * m_on - z_exp) ** 2))
                                    / (np.abs(z_exp).max() or 1)))
         return recipes, per, rmsds
 

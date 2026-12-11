@@ -5,8 +5,8 @@
 Tutorial 1 (TopSpin-processed `2rr` with its `2ri`/`2ir`/`2ii` quadrants and
 the raw `ser`), and `examples/pCABS2-4/3616` is the quantitative single-pulse
 spectrum of the same sample. Run the commands from the repository root. The
-first 2D fit builds the MQMAS kernel, which takes noticeably longer than a
-1D kernel.*
+first 2D fit at a field simulates the 2D unit patterns, which takes
+noticeably longer than later fits.*
 
 Tutorial 1 ended on a degenerate 1D fit: three overlapping Czjzek sites whose
 minor components the 1D lineshape could not pin down. An MQMAS spectrum
@@ -104,9 +104,10 @@ with the 1D, quantify from `3616`, not from the map (§10).
 
 1. **Edit > Add line > Czjzek (quad. distribution)**. The action
    stays checked: every click on the map now adds a site.
-2. Click the map once on each ridge: AlO₄ (F1 near the 1D position of the
-   main site), AlO₅, then AlO₆. Each click seeds the site's isotropic shift
-   from the clicked F1 position and reports:
+2. Click the map once on the top of each ridge: AlO₄ (F1 near the 1D
+   position of the main site), AlO₅, then AlO₆. Each click sets the site's
+   isotropic shift and σ so that its own ridge maximum lies on the clicked
+   point, and reports:
 
    ```
    added czjzek at F1≈63.8 ppm — click to add more, or click czjzek again (Esc) to stop; Fit ▸ Fit to fit the 2D
@@ -117,9 +118,11 @@ with the 1D, quantify from `3616`, not from the map (§10).
    parameters* dock as `Czjzek-0`, `Czjzek-1`, `Czjzek-2`; rename them to
    AlO₄ / AlO₅ / AlO₆ there.
 3. **Fit** (F5). The status bar reads
-   `fitting the 2D (building the MQMAS kernel, first time is slow)…`; the
-   kernel is a grid of 2D lineshapes over C_Q and η that is built once per
-   nucleus, field and window and then cached. Only the models with a 2D
+   `fitting the 2D (the first fit at a field simulates its unit patterns)…`.
+   Every 2D site is drawn from a pattern simulated once per nucleus, field
+   and method (one per η for a crystalline site) and scaled by C_Q² (σ² for
+   a Czjzek site), then compared with the map at its own measured points.
+   Only the models with a 2D
    implementation can take part: Czjzek, ext. Czjzek, Quad CT (2nd order) and
    Quad CT + CSA — a fit containing any other line is refused with a message
    listing them.
@@ -136,36 +139,35 @@ for AlO₄ / AlO₅ / AlO₆ (with ±21 ppm on the middle one — the 1D
 decomposition is degenerate, and a second 1D minimum of the same quality
 sits at 62.2 / 39 / 4.0 ppm: Tutorial 6, §4). The same 2D fit run through
 the Python core, started from a dmfit fit of this map (three Czjzek lines),
-ends at δiso = 62.67 / 30.04 / −0.19 ppm, RMSD 0.01688, F1 ref +0.10 ppm;
+ends at δiso = 62.69 / 30.05 / −0.18 ppm, RMSD 0.01683, F1 ref +0.07 ppm;
 dmfit, refitting its own model of the map, ends at 62.7 / 29.9 / −0.3 ppm.
 Started instead 2 ppm higher on every site with every shift FWHM × 1.2, the
-core fit ends at the same place (62.67 / 30.04 / −0.19 ppm, RMSD 0.01688). A
+core fit ends at the same place (62.69 / 30.05 / −0.18 ppm, RMSD 0.01683). A
 fit started from the three ridge clicks should land within a few ppm of those
 values for the two strong sites; the AlO₆ position is set far better by the
 2D than by the 1D because the ridge is resolved in F1.
 
-<!-- measured 2026-12-08 on ci-0.17-dev with the scaled-unit-pattern 2D czjzek render and the
-2D residual restricted to measured points (twod.data_weight):
+<!-- measured 2026-12-10 on ci-0.17-dev with the 0.17 2D fit (every site a scaled unit pattern
+read at the map's own points, audit20 H13):
 paper/measurements/scripts/m8_mqmas_timing.py --reps 1, i.e.
 twod.read_bruker_2d(examples/pCABS2-4/3620).region(f2_range=(-80, 150)); recipe =
 larmor.io.fxmla.to_recipe of dmfit's 2022 fit of this map (2rr.fxml, not shipped; three CzSimple
-lines) with line_fwhm_ppm = 4 fixed (dmfit's wid); twod.fit_2d with the default kernel: 62.672 /
-30.042 / −0.193, RMSD 0.016884, F1 ref 0.096. Second start: every δiso + 2 ppm, every
-shift_fwhm_ppm x 1.2: 62.674 / 30.044 / −0.191, RMSD 0.016884 (F1 ref 0.092). The RMSD is now the
-mean over the measured points only (it was 0.014653 over the whole padded kernel grid). dmfit 20230120 (commit 6eff40f,
+lines) with line_fwhm_ppm = 4 fixed (dmfit's wid); twod.fit_2d: 62.685 / 30.051 / −0.184,
+RMSD 0.016826, F1 ref 0.073. Second start: every δiso + 2 ppm, every shift_fwhm_ppm x 1.2:
+62.685 / 30.051 / −0.182, RMSD 0.016826 (F1 ref 0.074). The RMSD is the mean over the map's
+measured points (2026-12-08, on the kernel grid restricted to measured points: 62.672 / 30.042 /
+−0.193, RMSD 0.016884; before, over the whole padded kernel grid, 0.014653). dmfit 20230120 (commit 6eff40f,
 2026-12-05): Optimize from the same 2rr.fxml, stopped by itself, Sdev 1105.95 -> 1105.83. -->
 
 
-The kernel resolution is under **Fit > Fit settings > Computing
-parameters…**: the *MQMAS kernel* block defaults to 192 F2 points, 96 F1
-points, 40 C_Q steps, 6 η steps and a C_Q maximum of 16 MHz. Larger values
-cost time on every first fit; smaller ones make the ridges blocky. The C_Q
-and η settings do not touch Czjzek sites: those are drawn from one
-precomputed pattern scaled to σ, exact at any σ (Help > MQMAS, §5).
+There is no 2D resolution to set: the model is drawn at the map's own
+points, and **Fit > Fit settings > Computing parameters…** only sizes the 1D
+Czjzek kernel (until 0.17 it also set a 192 × 96 MQMAS kernel grid that the
+fit compared with an interpolated copy of the map; Help > MQMAS, §5).
 
 ## 7. The F1 reference
 
-The kernel's F1 axis follows the isotropic-shift convention (chemical shift on
+The model's F1 axis follows the isotropic-shift convention (chemical shift on
 the diagonal); an experimental F1 axis differs by a referencing offset that
 depends on how the map was processed. The fit determines this offset as one
 extra parameter, which is why the strip reports `F1 ref`. To hold it at a

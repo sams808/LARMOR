@@ -110,7 +110,7 @@ class TwoDDialog(QDialog):
             return
         self.data = twod.shear(self.data, self.shear.value())
         self._redraw()
-        self.res.setText(f"sheared by {self.shear.value():g}")
+        self.res.setText(self.data.notes[-1])
 
     def _redraw(self):
         if self.data is None:

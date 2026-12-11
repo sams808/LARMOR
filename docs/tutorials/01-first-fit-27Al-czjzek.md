@@ -105,15 +105,18 @@ the fit report. On this dataset:
 
 - The AlO₄ site is determined: δiso = 63.5 ± 0.1 ppm,
   σ(Cq) = 1.61 ± 0.03 MHz.
-- The AlO₅ site is not: δiso = 24 ± 21 ppm, σ(Cq) = 0.4 ± 3.8 MHz — the
+- The AlO₅ site is not: δiso = 24 ± 21 ppm, σ(Cq) = 0.4 ± 3.9 MHz — the
   errors are as large as the values or larger because this site trades off
   freely against its two neighbours.
 - The AlO₆ site looks determined: δiso = 5.7 ± 0.3 ppm, σ(Cq) = 1.59 ±
   0.02 MHz.
 
-<!-- measured 0.17 development (ci-0.17-dev after 4f62ec8, with the narrow-line Czjzek render), 2026-12-07: larmor fit on a copy of examples/pCABS2-4_27Al.recipe.json --window 150 -80
-(RMSD 0.006232; AlO₄ 63.514 ± 0.143, 1.614 ± 0.033; AlO₅ 23.63 ± 20.6,
-0.392 ± 3.78; AlO₆ 5.650 ± 0.281, 1.587 ± 0.017). The shipped recipe removes
+<!-- measured 0.17 development (ci-0.17-dev after 11f2ee9, the Czjzek kernel with the sideband count of
+the spinning rate, audit20 H1), 2026-12-10: larmor fit on a copy of examples/pCABS2-4_27Al.recipe.json --window 150 -80
+(RMSD 0.006221; AlO₄ 63.513 ± 0.141, 1.612 ± 0.032; AlO₅ 23.60 ± 21.1,
+0.386 ± 3.93; AlO₆ 5.657 ± 0.275, 1.590 ± 0.017). 2026-12-07 (after 4f62ec8, the narrow-line
+Czjzek render): RMSD 0.006232; AlO₄ 63.514 ± 0.143, 1.614 ± 0.033; AlO₅ 23.63 ± 20.6,
+0.392 ± 3.78; AlO₆ 5.650 ± 0.281, 1.587 ± 0.017. The shipped recipe removes
 the constant baseline offset first (0.15.1 fitted the uncorrected spectrum:
 RMSD 0.0458, AlO₄ 62.8 ± 1.0, AlO₅ 28 ± 113, AlO₆ −0.2 ± 4.3 ppm); the same
 fit with the processing step removed still gives RMSD 0.0458. v0.16.1, before

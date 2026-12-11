@@ -79,8 +79,11 @@ class FidDialog(QDialog):
         w2.addWidget(self.btnAuto)
         self.mode_lbl = QLabel("F1 mode")
         self.mode = QComboBox()
+        # every FnMODE the reader reports (io.bruker.FNMODE): a mode missing
+        # here was silently replaced by States (finding 12#6); QSEQ and
+        # undefined are transformed as QF (fourier.ft2d)
         self.mode.addItems(["States", "States-TPPI", "Echo-Antiecho", "TPPI",
-                            "QF"])
+                            "QF", "QSEQ", "undefined"])
         w2.addWidget(self.mode_lbl); w2.addWidget(self.mode)
         w2.addStretch(1)
         v.addLayout(w2)

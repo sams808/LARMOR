@@ -110,7 +110,16 @@ class FT2DParams:
     f1_ops: list = field(default_factory=list)     # apodization on the indirect dim
     f2_zf: int = 1
     f1_zf: int = 1
-    mode: str = "States"                           # indirect quadrature mode
+    #: indirect quadrature mode; None = the data's FnMODE (ft2d_from_nmrdata),
+    #: States for a bare ft2d call. Until 0.17 the default was "States", and
+    #: the main window, which passes parameters without a mode, transformed
+    #: every ser as States whatever FnMODE said (finding 12#6)
+    mode: str | None = None
+    #: factor on the first t1 point before the F1 transform (TopSpin's proc2s
+    #: FCOR): a t1 series sampled from t1 = 0 needs it halved, or every F2
+    #: column with signal carries a ridge of half its first point along F1
+    #: (8-9 % of the peak on the shipped 11-increment ser; finding 12#4)
+    f1_fcor: float = 0.5
     f2_p0: float = 0.0
     f2_p1: float = 0.0
     f1_p0: float = 0.0
@@ -128,7 +137,7 @@ def ft2d(ser: np.ndarray, sw2_Hz: float, sw1_Hz: float,
     """
     p = params or FT2DParams()
     ser = np.asarray(ser, complex)
-    mode = (p.mode or "QF").lower()
+    mode = (p.mode or "States").lower()
 
     def f2_transform(x):
         x = _apodize_axis(x, sw2_Hz, p.f2_ops, axis=1)
@@ -139,8 +148,11 @@ def ft2d(ser: np.ndarray, sw2_Hz: float, sw1_Hz: float,
             x = _phase_axis(x, p.f2_p0, p.f2_p1, axis=1)
         return x
 
-    def f1_prepare(x):
-        x = _apodize_axis(x, sw1_Hz, p.f1_ops, axis=0)
+    def f1_prepare(x, sw_Hz=sw1_Hz):
+        x = np.array(x, complex)
+        if x.shape[0] and p.f1_fcor != 1.0:
+            x[0] *= p.f1_fcor
+        x = _apodize_axis(x, sw_Hz, p.f1_ops, axis=0)
         n1 = int(2 ** np.ceil(np.log2(x.shape[0] * max(1, p.f1_zf))))
         return np.pad(x, ((0, n1 - x.shape[0]), (0, 0)))
 
@@ -159,8 +171,10 @@ def ft2d(ser: np.ndarray, sw2_Hz: float, sw1_Hz: float,
         f1 = _axis_ppm(sw1_Hz, sfo1_MHz, z.shape[0], offset1_ppm)
     elif mode == "tppi":
         # One real t1 series sampled at twice the rate, the carrier at the edge
-        # of the F1 window: real FT, keep the positive half, recentre.
-        z = f1_prepare(f2_transform(ser).real.astype(complex))
+        # of the F1 window: real FT, keep the positive half, recentre. The
+        # window functions see that dwell, 1 / (2 SW1) (until 0.17 1 / SW1:
+        # an F1 line broadening doubled)
+        z = f1_prepare(f2_transform(ser).real.astype(complex), 2.0 * sw1_Hz)
         n1 = z.shape[0]
         z = np.fft.fft(z, axis=0)[: n1 // 2]
         f1 = _axis_ppm(sw1_Hz, sfo1_MHz, z.shape[0], offset1_ppm)
@@ -204,7 +218,10 @@ def ft2d_from_nmrdata(data, params: FT2DParams | None = None):
     if data.ndim != 2 or data.domain != "time":
         raise ValueError("ft2d_from_nmrdata needs a raw 2D FID")
     f1_axis, f2_axis = data.axes
-    p = params or FT2DParams(mode=data.meta.get("fnmode", "States"))
+    p = params or FT2DParams()
+    if p.mode is None:
+        from dataclasses import replace
+        p = replace(p, mode=data.meta.get("fnmode") or "States")
     if data.is_pseudo2d:
         # arrayed experiment: only the direct dimension is spectroscopic; its
         # axis carries the carrier offset like a 1D transform (carrier at
@@ -222,7 +239,7 @@ def ft2d_from_nmrdata(data, params: FT2DParams | None = None):
                    else np.arange(z.shape[0], dtype=float))
         return Data2D(f2_ppm=ppm, f1_ppm=f1_vals, z=z,
                       nucleus=data.nucleus, larmor_MHz=data.meta["larmor_MHz"],
-                      source=data.source,
+                      source=data.source, f2_carrier_ppm=float(off_rows),
                       notes=["pseudo-2D: F1 kept as the arrayed axis"] +
                             list(data.warnings))
     from larmor.qcpmg import carrier_ppm
@@ -246,4 +263,5 @@ def ft2d_from_nmrdata(data, params: FT2DParams | None = None):
         offset2_ppm=off2, offset1_ppm=off1)
     return Data2D(f2_ppm=f2, f1_ppm=f1, z=z.real, nucleus=data.nucleus,
                   larmor_MHz=meta["larmor_MHz"], source=data.source,
-                  notes=notes)
+                  notes=notes + [f"F1 transformed as {p.mode}"],
+                  f2_carrier_ppm=float(off2))

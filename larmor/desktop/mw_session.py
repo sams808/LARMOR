@@ -223,7 +223,7 @@ class _SessionMixin:
         (_load_nonfittable -> _show_2d -> _register_ws), then lay the saved
         recipe, contour settings, recorded processing (twod.replay_ops on the
         fresh load) and projection overlays on top. The fitted model overlay
-        is not re-simulated (the MQMAS kernel build takes seconds); the
+        is not re-simulated (a first 2D render at a field takes seconds); the
         parameters come back and the notes say to run Fit."""
         title = w.get("title") or "2D"
         src = project.relocate(w.get("source_path"), project_dir,

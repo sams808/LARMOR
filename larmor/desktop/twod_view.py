@@ -647,10 +647,14 @@ class Contour2DView(QWidget):
         from larmor import twod
 
         factor = float(self.shearv.value())
-        self._orig = twod.shear(self._committed, factor)
+        # about the F2 carrier when the map knows it (twod.shear); the pivot
+        # is recorded so that a replay gives the same map
+        car = self._committed.f2_carrier_ppm
+        ref = float(car) if car is not None else 0.0
+        self._orig = twod.shear(self._committed, factor, ref)
         self._committed = self._orig
         self.data = self._orig
-        self._ops.append({"op": "shear", "factor": factor})
+        self._ops.append({"op": "shear", "factor": factor, "ref_ppm": ref})
         self._redraw()
 
     # ---------- 2D operations ----------

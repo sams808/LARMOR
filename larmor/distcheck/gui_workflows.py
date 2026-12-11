@@ -1449,7 +1449,7 @@ def tools_misc(say, ctx):
             if win.cofit_view1d._model is None or win.cofit_view2d._model_sites is None:
                 raise AssertionError("the co-fit panels show no model overlay")
             say(f"co-fit: 1D {st['d1'][2]} + 2D {st['d2'][1]} simulated "
-                f"({time.perf_counter() - t0:.1f} s, MQMAS kernel) · {_status(win)}")
+                f"({time.perf_counter() - t0:.1f} s, first 2D render) · {_status(win)}")
             win.close_cofit()
             if win.central_stack.currentWidget() is win.cofit_page:
                 raise AssertionError("close_cofit left the co-fit page showing")

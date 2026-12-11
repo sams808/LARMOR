@@ -51,19 +51,23 @@ Two independent cross-validations do most of the work:
 On real data, LARMOR's fitted MQMAS $\delta_\text{iso}$ agrees with dmfit to
 0.15 ppm for all three sites (pCABS2-4, $^{27}$Al 3QMAS,
 `examples/pCABS2-4/3620`, both programs started from the same dmfit fit:
-62.67 / 30.04 / −0.19 ppm against dmfit 62.7 / 29.9 / −0.3 ppm for
+62.69 / 30.05 / −0.18 ppm against dmfit 62.7 / 29.9 / −0.3 ppm for
 AlIV/AlV/AlVI). A start 2 ppm higher on every site ends at the same minimum.
 LARMOR fits the map in 7.5 s (15 s for the first Czjzek fit of a session,
 which builds the unit pattern once) and dmfit 20230120 in 133 s on the same
-laptop. Scored with LARMOR's model, dmfit's final shapes give an RMSD 1.0 %
+laptop. Scored with LARMOR's model, dmfit's final shapes give an RMSD 0.7 %
 above LARMOR's own minimum.
 
 <!-- measured 2026-12-07 on ci-0.17-dev with the scaled-unit-pattern 2D czjzek render (the
 commit that introduced it), Acer laptop, machine idle (machine_state.ps1 GOOD, load 12.7 %);
-fitted values and RMSDs re-measured 2026-12-08 with the 2D residual restricted to measured points
-(twod.data_weight; m8_mqmas_timing.py --reps 1 and m8_cross.py, machine loaded, timings not
-re-measured): 62.672 / 30.042 / −0.193, RMSD 0.016884, F1 ref +0.096 ppm; second start 62.674 /
-30.044 / −0.191, RMSD 0.016884; dmfit's shapes 0.017047 (+0.97 %). The 2026-12-07 values were:
+fitted values and RMSDs re-measured 2026-12-10 with the 0.17 2D fit (every site a scaled unit
+pattern read at the map's own points, audit20 H13; m8_mqmas_timing.py --reps 1 and m8_cross.py,
+machine state not checked, TIMINGS NOT RE-MEASURED: the single run took 34.9 s from dmfit's start
+and 25.4 s from the second, the 7.5 s above is the 2026-12-07 render): 62.685 / 30.051 / −0.184,
+RMSD 0.016826, F1 ref +0.073 ppm; second start 62.685 / 30.051 / −0.182, RMSD 0.016826 (F1 ref
++0.074); dmfit's shapes 0.016945 (+0.71 %). 2026-12-08 (residual restricted to measured points
+by twod.data_weight on the kernel grid): 62.672 / 30.042 / −0.193, RMSD 0.016884, F1 ref +0.096;
+dmfit's shapes 0.017047 (+0.97 %). The 2026-12-07 values were:
 paper/measurements/scripts/m8_mqmas_timing.py --reps 3, twod.fit_2d from
 larmor.io.fxmla.to_recipe of dmfit's 2022 2rr.fxml (wid 4 ppm fixed, default kernel; median of 3,
 7.47 s; first repetition 15.07 s), RMSD 0.014653, F1 ref +0.098 ppm. The second start (every δiso
@@ -363,26 +367,33 @@ this one paper).
 **LARMOR's 2D engine on the processed 3QMAS maps.** All 8 `2rr` maps were fit
 with two discrete `quad_ct` BO₃ sites (η held at the published value; δiso,
 C<sub>Q</sub>, Gaussian width and amplitude fitted), the data cropped to
-F2 ∈ [2, 26], F1 ∈ [15, 29] ppm to leave out the dominant, unmodelled BO₄ peak,
-the kernel built on the wider window F2 ∈ [−20, 40], F1 ∈ [−3, 31] ppm of the
-same map (it must hold the δiso = 0 patterns). Starts: the published values,
-and every C<sub>Q</sub> ±0.2 MHz with δiso ±1 ppm.
-<!-- measured 2026-12-09: paper/measurements/scripts/m2x_b11_mqmas_bo3.py (not in the repository) -->
+F2 ∈ [2, 26], F1 ∈ [15, 29] ppm to leave out the dominant, unmodelled BO₄ peak.
+Starts: the published values, and every C<sub>Q</sub> ±0.2 MHz with δiso ±1 ppm.
+<!-- measured 2026-12-10 with the 0.17 2D fit (every site a scaled unit pattern read at the map's
+own points, audit20 H13): paper/measurements/scripts/m2x_b11_mqmas_bo3.py and
+paper/measurements/audit20/fix/h13_b11_lowcq_probe.py (not in the repository). 2026-12-09, on the
+kernel grid: beta held 0.00-0.14 MHz (mean 0.036), 0.04-2.2 ppm (mean 0.77); beta fitted mean
+0.68 ppm / 0.040 MHz, |beta| <= 0.64, and from the low start three Ca maps at C_Q 1.85-1.94 MHz,
+beta +2.1 to +2.7 ppm. -->
 
 - With the F1 reference β held at 0, the three starts end at the same point for
-  all 16 sites (C<sub>Q</sub> within 0.02 MHz of each other), 0.00–0.14 MHz
-  from the published C<sub>Q</sub> (mean 0.036 MHz) and 0.04–2.2 ppm from the
-  published δiso (mean 0.77 ppm; the largest offsets are the weaker BO₃ line
-  of the Ca glasses). Peak-normalised RMSD 0.031–0.075.
-- With β fitted, from the published start: mean |Δδiso| 0.68 ppm (max 2.1),
-  mean |ΔC<sub>Q</sub>| 0.040 MHz (max 0.086), |β| ≤ 0.64 ppm. From the start
-  0.2 MHz below, three of the four Ca maps end with the first BO₃ line at
-  C<sub>Q</sub> 1.85–1.94 MHz and β = +2.1 to +2.7 ppm, at an RMSD slightly
-  below that of the published start (0.0602 against 0.0620 for the 2 GPa
-  Ca21B18 map); the fourth stops at 2.30 MHz (β +1.6 ppm, higher RMSD).
-  C<sub>Q</sub>, δiso and the F1 reference trade off on these cropped maps,
-  so the 2D fit alone does not fix C<sub>Q</sub> there. The four Na maps
-  end within 0.13 MHz of the published values from every start.
+  all 16 sites, 0.002–0.14 MHz from the published C<sub>Q</sub> (mean
+  0.035 MHz) and 0.06–2.2 ppm from the published δiso (mean 0.77 ppm; the
+  largest offsets are the weaker BO₃ line of the Ca glasses). Peak-normalised
+  RMSD 0.031–0.075.
+- With β fitted, the three starts again end at the same point for all 16
+  sites: mean |Δδiso| 0.73 ppm (max 2.2), mean |ΔC<sub>Q</sub>| 0.043 MHz
+  (max 0.096), |β| ≤ 0.49 ppm. C<sub>Q</sub> differs between β held and β
+  fitted by up to 0.07 MHz (pNABS2-4, second BO₃ line: 2.762 against
+  2.693 MHz), about 20 times its standard error.
+- These starts do not find the deepest minimum. Started at C<sub>Q</sub>
+  near 1.9 MHz for the first BO₃ line with β near +2.5 ppm, the fit of three
+  of the four Ca maps ends at C<sub>Q</sub> 1.63–1.79 MHz and β = +3.1 to
+  +3.8 ppm, at an RMSD 2–6 % below that of the fit from the published values
+  (0.0585 against 0.0620 for the 2 GPa Ca21B18 map). C<sub>Q</sub>, δiso and
+  the F1 reference trade off on these cropped maps, so the 2D fit alone does
+  not fix C<sub>Q</sub> there: hold β at its known value, or fit the map
+  together with a 1D spectrum.
 
 Until 0.17 a discrete 2D site took the nearest pattern of the kernel's
 (C<sub>Q</sub>, η) grid, so its C<sub>Q</sub> could not move during a fit.
@@ -392,8 +403,7 @@ to ±200 kHz) measured that grid, not the data.
 
 A workflow note: with an unmodelled dominant peak (here BO₄) inside the
 fitted region, the coarse F1-reference search can lock onto it. Crop the data
-region to the sites actually being modelled, and build the kernel on a window
-that holds the δiso = 0 patterns.
+region to the sites actually being modelled.
 
 ### 5.9 Issues found during validation <a name="issues"></a>
 
@@ -411,8 +421,12 @@ cropped tightly around the data ridge excluded the kernel's own δiso = 0
 basis patterns (simulated near F2 = δ₂ ≤ 0 and translated); the amplitude
 pre-scale then zeroed every site and the optimizer exited immediately with β
 pinned at a search bound. `fit_2d` now detects an all-zero initial model and
-raises with an explanation of the windowing rule
-(`test_twod.py::test_fit_2d_refuses_a_kernel_window_that_zeroes_the_basis`).
+raises instead of returning it. Since 0.17 the 2D model is rendered at the
+map's own points, with each site's whole pattern held in its own unit
+pattern, so no kernel window can crop it: a fit on a cropped region returns
+the same parameters as one on the full map
+(`test_twod.py::test_fit_2d_kernel_window_does_not_zero_the_model`,
+`test_twod_units.py::test_fit_2d_residual_is_the_map_and_crop_invariant`).
 
 ---
 
@@ -438,9 +452,11 @@ raises with an explanation of the windowing rule
 
 Two model-choice cautions for publication. (i) Do not read CSA parameters
 from the `sidebands` model, which is an empirical intensity envelope rather
-than Herzfeld–Berger; use `csa_mas`. (ii) In a 2D (MQMAS) fit the discrete
-`quad_ct`/`quad_csa` grid snaps crystalline $C_Q/\eta$ to ~0.4 MHz; for
-precise crystalline $C_Q$ use the exact 1D `quad_ct` or a finer grid (§10).
+than Herzfeld–Berger; use `csa_mas`. (ii) In a 2D (MQMAS) fit a `quad_csa`
+site is drawn without its CSA terms (infinite spinning), so ζ and η_CS are
+held there; read them from a 1D fit. Until 0.16 the 2D `quad_ct`/`quad_csa`
+render also snapped crystalline $C_Q/\eta$ to a ~0.4 MHz grid; since 0.17
+both are continuous in 2D (§10).
 
 ---
 
@@ -550,11 +566,11 @@ provenance only.
 
 | Approximation | Where | Impact / mitigation |
 |---|---|---|
-| $(C_Q,\eta)$ kernel grid (80×11 in 1D; 40×6 in 2D) | Czjzek fits | ≤ 0.64 % lineshape RMSD (Fig. 2); raise in *Computing parameters* for demanding cases |
-| `cq_max` (2D: 16 MHz) | ext. Czjzek, quadrupolar | in 2D it bounds the C_Q × η basis that ext. Czjzek and quadrupolar sites are drawn from; a Czjzek site is drawn from one pattern scaled to σ (out to 10σ, no ceiling, since 0.17). In 1D the ceiling follows the requested width automatically (`engine.kernel_cq_max`, a 2.5–400 MHz ladder, requested at 10σ; steps below 25 MHz build the narrow-window kernel for σ ≤ 1 MHz: 21 % of the d = 5 mass lies beyond 5σ, 4.5·10⁻⁵ beyond 10σ), so it needs no manual adjustment there; σ is bounded at 40 MHz so 10σ never exceeds the ladder |
-| Discrete quad in 2D snaps to the grid | `quad_ct`/`quad_csa` MQMAS | crystalline 2D $C_Q/\eta$ grid-limited (~0.4 MHz); use 1D `quad_ct` (exact) for precise crystalline $C_Q$ |
+| $(C_Q,\eta)$ kernel grid (80×11, 1D) | Czjzek fits | ≤ 0.64 % lineshape RMSD (Fig. 2); raise in *Computing parameters* for demanding cases. 2D has no kernel grid since 0.17: every site is a unit pattern (C_Q or σ = 1 MHz) scaled by C_Q² on both axes, the exact infinite-spinning scaling |
+| `cq_max` (1D) | ext. Czjzek, quadrupolar | 2D has no ceiling since 0.17: a Czjzek site is scaled out to 10σ, an ext. Czjzek site is summed over nodes spanning its own sampled ensemble. In 1D the ceiling follows the requested width automatically (`engine.kernel_cq_max`, a 2.5–400 MHz ladder, requested at 10σ; steps below 25 MHz build the narrow-window kernel for σ ≤ 1 MHz: 21 % of the d = 5 mass lies beyond 5σ, 4.5·10⁻⁵ beyond 10σ), so it needs no manual adjustment there; σ is bounded at 40 MHz so 10σ never exceeds the ladder |
+| Discrete quad in 2D: one unit pattern per η step of 0.001 | `quad_ct`/`quad_csa` MQMAS | $C_Q$ is continuous (the pattern is scaled, not looked up); the rendered map lies within 2 % of its peak of a direct mrsimulator map (`tests/test_twod_units.py`). Before 0.17 the 2D $C_Q/\eta$ snapped to a 40×6 grid (~0.4 MHz). The CSA terms of `quad_csa` are not rendered in 2D and are held |
 | Parameter rounding for the sim cache | all mrsimulator paths | $C_Q$ to 1 kHz, $\eta$ to 0.001 — negligible vs experimental error |
-| 5-point Gaussian for dCS | Czjzek 2D | coarse but adequate for a smooth Gaussian (`csa_czjzek`'s σζ uses exact Gaussian bins since 0.17, at most 800) |
+| Gaussian dCS and line width in 2D | all 2D sites | exact since 0.17: applied as a Gaussian in Fourier space (before 0.17 dCS was a 5-point Gaussian); `csa_czjzek`'s σζ uses exact Gaussian bins since 0.17, at most 800 |
 | Quantification error = amplitude error only | `quantify.py` | first-order, stated in output; use *Errors Analysis* for the full χ² profile |
 | `sidebands` intensities empirical | `sidebands` model | use `csa_mas` for CSA extraction |
 | Integration window truncates broad tails | populations | measured per site (`tail_outside_pct`); the strip flags a line above 2 %; one click widens the window to 99.5 % coverage |
@@ -632,8 +648,8 @@ chemical-shift anisotropy."*
    *independent*, refit or run Monte-Carlo errors first.
 2. **Czjzek glasses** — report σ, $\sqrt{\langle P_Q^2\rangle}$, and dCS
    rather than a single $C_Q$ (mode $\approx 3.7\sigma$). Both the 1D kernel and
-   the 2D Czjzek render reach 10σ automatically; for an ext. Czjzek site in 2D,
-   check that `cq_max` covers the distribution.
+   the 2D Czjzek render reach 10σ automatically, and a 2D ext. Czjzek site
+   spans its own sampled distribution.
 3. **MQMAS** — confirm the fitted F1 reference offset β is small; the fitted
    $\delta_\text{iso}$ is the chemical shift and $C_Q/P_Q$ the quadrupolar
    product.

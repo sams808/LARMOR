@@ -45,7 +45,7 @@ $$c = -\frac{p-R}{1+R},\qquad R = \left|\frac{C_4(I,\,p/2)}{C_4(I,\,1/2)}\right|
 
 For $I=\frac{5}{2}$ triple-quantum, $R = \frac{19}{12}$ and $c = -\frac{17}{31}$.
 **mrsimulator's `ThreeQ_VAS` returns F1 in exactly this sheared convention.**
-LARMOR rescales the kernel's F1 axis by $1/c$ at build time so that its internal
+LARMOR divides the simulated F1 axis by $c$ so that its internal
 convention is the **δ₁-isotropic** one (a pure-CS site sits on the diagonal),
 which is what a Bruker/dmfit `2rr` axis already approximates. Only a small
 residual **referencing offset** then remains — see §4.
@@ -95,13 +95,17 @@ part by Hilbert transform (good for re-phasing absorptive data). Full details in
 the **2D processing** manual.
 
 **Apply shear** is available for data processed *without* `xfshear` on the
-spectrometer. mrsimulator-simulated MQMAS is already in the sheared convention.
+spectrometer. It shears about the F2 transmitter (carrier) position, as
+`xfshear` does, and moves each column along F1 circularly; the **2D processing**
+manual (§1) has the details and the 0.16 behaviour (pivot at 0 ppm, 46 ppm off
+on the shipped example). mrsimulator-simulated MQMAS is already in the sheared
+convention.
 
 ---
 
 ## 4 · Isotropic-axis (F1) referencing — the one knob to know
 
-Even after the kernel is rescaled to δ₁-isotropic (§1), the experimental F1 axis
+Even with the model in the δ₁-isotropic convention (§1), the experimental F1 axis
 is referenced by its own convention (3Q/5Q ratio, transmitter offset, the choice
 of δ₁ vs the Amoureux/Massiot scales) and typically sits a few — sometimes tens —
 of ppm away from the model. LARMOR therefore carries a **single global F1
@@ -114,12 +118,17 @@ it) and it is **auto-fitted** and reported after every 2D fit.
 > reference…**; re-run with Cancel to return to auto-fit. The offset is held when
 > you pin it and reported in the fit summary.
 
-**Lines at the edge of the map.** The fit compares the model with the
-experiment only where the experiment was measured. When a line's F1 tail runs
-past the first or last F1 row of the spectrum, the model there is left out of
-the residual instead of being compared with zero (before 0.17 it was compared
-with zero, which pulled the site's C_Q, δ_iso and the F1 offset to make the
-tail vanish at the edge). The RMSD is the mean over the measured points.
+**What the fit compares.** The model is evaluated at every measured point of
+the map (at F1 minus the F1 reference) and compared with the experiment point
+for point: nothing is interpolated, nothing is padded, and a line whose tail
+runs past the edge of the map is compared only where the map was measured.
+The RMSD is the mean over the measured points, and cropping the map to a
+region that still holds a peak whole returns the same fit. Until 0.17 the
+experiment was interpolated onto a 192 × 96 kernel grid spanning the map: a
+map with fewer points than that grid got error bars up to three times too
+small, the grid's padded F1 rows (a quarter of it on the shipped example) carried no
+data, and a crop that cut the δ_iso = 0 patterns of the sites failed or
+returned a wrong C_Q.
 
 **Narrow lines: pin the offset.** For a site with a small C_Q (a BO₄ line in
 ¹¹B 3QMAS, for example) the F1 offset and C_Q are nearly interchangeable: the
@@ -139,11 +148,24 @@ against a literature example.
 ## 5 · Fit
 
 1. Pick **Czjzek** (glasses) or **ext. Czjzek / Quad CT** (crystalline) from
-   Models, then **click the contour** to place a site (its $\delta_\text{iso}$
-   starts at the clicked F1). Placing is sticky — drop as many sites as needed.
-2. **Fit.** The MQMAS kernel builds once (cached), then the fitted model overlays
+   Models, then **click the top of a ridge** to place a site: its
+   $\delta_\text{iso}$ and $C_Q$ (σ for a Czjzek site) are set so that the
+   site's own ridge maximum lies on the clicked point, the other parameters at
+   their defaults. A click on or above the diagonal places only
+   $\delta_\text{iso}$. Placing is sticky — drop as many sites as needed.
+   Until 0.17 a click set $\delta_\text{iso}$ to the clicked F1, which leaves
+   the ridge several ppm higher in F1 than the click (12 ppm for a ²³Na site
+   at 105.8 MHz with the default $C_Q$ of 3 MHz); on a narrow peak that start
+   missed the peak entirely.
+2. **Fit.** The first fit at a field simulates the unit patterns (below; cached), then the fitted model overlays
    as per-site contours **in the same colour the site has in the 1D table**, with
    the RMSD and each site's $\delta_\text{iso}$ / $C_Q$ / $\eta$ / σ ± error.
+   A start whose patterns do not overlap the measured peaks (they touch only
+   through the tails of the line shapes, about two line widths away or more)
+   is refused: *the sites' start patterns do not overlap the measured peaks,
+   so the fit has nothing to follow*. Move the sites onto their ridges and fit
+   again. Before 0.17 such a fit returned an amplitude of 0 with meaningless
+   errors.
 3. Or pull the **isotropic projection** to the workbench and fit it as a 1D, or
    **co-fit** the map with a 1D MAS spectrum of the same sample (see the
    **Multi-dataset & co-fitting** manual).
@@ -166,24 +188,30 @@ in the **Lineshapes** reference.
 quadrupolar frequency scales as $C_Q^2$, so a Czjzek site of any σ is one
 precomputed pattern scaled to σ, then broadened by dCS and line. The map is
 therefore as exact at σ = 0.1 MHz as at σ = 2 MHz: no comb, no spikes and no
-dependence on the C_Q grid of the kernel. Before 0.17 a site narrower than about
-σ = 0.8 MHz was built from that grid and was off by 3–26 % of its peak. One
-limit remains: the round linewidth is never narrower than one point of the fit
-grid (a box of one point), so a site with line = 0 is drawn at the smallest
-width the grid can show.
+C_Q grid. Before 0.17 a site narrower than about σ = 0.8 MHz was built from
+a (C_Q, η) grid and was off by 3–26 % of its peak. Each cell of the pattern is
+drawn as a box of its own scaled width, so a wide site is smooth too: before
+0.17 the cells were points, and a σ = 3 MHz ²⁷Al site with line = 0 broke into
+a lattice of dots that a 0.1 % change of σ moved by 13–40 % of the map, so
+fits returned σ at its start value. One limit remains: the round linewidth is
+never narrower than about one point of the map (a box of one point), so a site
+with line = 0 is drawn at the smallest width the map can show; a width of two
+points or more is used as given.
 
-**Crystalline (Quad CT) sites.** A discrete site is simulated at its own
-$C_Q$ and $\eta$ on the fit grid, so both are fitted continuously and get an
-error. Before 0.17 such a site took the nearest pattern of the kernel's
-(C_Q, η) grid (0.41 MHz and 0.2 apart by default): the map did not change
-between grid points, and the fit returned the starting $C_Q$ and $\eta$
-unchanged, without an error. On a simulated ²⁷Al map (C_Q 4.37 MHz,
-η 0.37, both between grid points) the fit now ends within 0.004 MHz and
-0.001 of the true values from starts 0.4 MHz and 0.27 away, with the F1
-reference held at its true value. With the F1 reference free, a start far
-from the peak can stop elsewhere, because the reference is placed once by a
-coarse search at the start values: start close to the contour, or fix the
-reference when it is known.
+**Crystalline (Quad CT) sites.** A discrete site is drawn from one pattern
+simulated at $C_Q$ = 1 MHz for its $\eta$ (in steps of 0.001) and scaled by
+$C_Q^2$, so both are fitted continuously and get an error. Until 0.16 such a
+site took the nearest pattern of a (C_Q, η) grid (0.41 MHz and 0.2 apart by
+default): the map did not change between grid points, and the fit returned
+the starting $C_Q$ and $\eta$ unchanged, without an error. On an independent
+²⁷Al map (simulated directly with mrsimulator: $C_Q$ 4.37 MHz, η 0.37,
+FWHM 3 ppm) the fit ends at $C_Q$ 4.372 MHz and η 0.369, from the true values
+and from a start 0.43 MHz, 0.23 and 1 ppm away; with the F1 reference free it
+ends at 4.373 MHz and 0.370, with a reference of −0.008 ppm. 0.16 gave
+4.360 MHz with the reference held and 4.09 MHz with a reference of 1.5 ppm
+when it was free. The F1 reference is placed
+once by a coarse search at the start values, so with it free place the sites
+on their ridges (a click does), or fix the reference when it is known.
 
 ### Constraining overlapping sites
 

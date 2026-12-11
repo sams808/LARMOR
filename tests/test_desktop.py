@@ -200,6 +200,29 @@ def test_hmqc_uncorrelated_features(qapp):
     assert atm20 > 0.5                 # uncorrelated peak retained
 
 
+def test_twod_click_puts_the_site_ridge_on_the_click(qapp, win):
+    """A click on the map places a quad_ct site whose own ridge maximum is
+    the clicked point (twod.place_site_on_map): delta_iso alone at the
+    clicked F1 put the ridge C_Q-dependent ppm higher in F1, off a narrow
+    peak, and the fit returned amplitude 0 (audit20, H13)."""
+    from larmor import twod
+    from larmor.recipe import Recipe
+
+    f2 = np.arange(-40.0, 110.01, 0.5); f1 = np.arange(-20.0, 110.01, 0.5)
+    d = twod.Data2D(f2_ppm=f2, f1_ppm=f1, z=np.zeros((f1.size, f2.size)),
+                    nucleus="27Al", larmor_MHz=130.3)
+    win._show_2d(d, "syn", "2D"); qapp.processEvents()
+    win._model_actions["quad_ct"].setChecked(True)
+    win.add_site_2d(55.0, 64.0); qapp.processEvents()
+    win._set_add_mode(None)
+    rec = Recipe.from_dict(win.recipe)
+    m = twod.model_on_data(rec, twod._kernel_for(rec, d), f1, f2, rec.mqmas_f1_ref_ppm)
+    j1, j2 = np.unravel_index(int(np.argmax(m)), m.shape)
+    assert abs(f2[j2] - 55.0) <= 0.5 and abs(f1[j1] - 64.0) <= 0.5
+    p = win.recipe["sites"][0]["params"]
+    assert p["isotropic_chemical_shift_ppm"]["value"] < 64.0      # the ridge lies above delta_iso in F1
+
+
 def test_twod_fit_wiring(qapp, win):
     """A displayed 2D gets a recipe, click-to-add places 2D sites, the fitted
     overlay renders, and run_fit routes to the 2D path (rejecting 1D-only models)."""

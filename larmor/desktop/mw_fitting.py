@@ -197,7 +197,7 @@ class _FittingMixin:
         self._sanitize_constraints_before_fit()
         self.snapshot()
         self.statusBar().showMessage(
-            "fitting the 2D (building the MQMAS kernel, first time is slow)…")
+            "fitting the 2D (the first fit at a field simulates its unit patterns)…")
         self.lines_table.btnFit.setEnabled(False)
         self._progress_start("2D MQMAS fit")
         self._fit2d_worker = Fit2DWorker(

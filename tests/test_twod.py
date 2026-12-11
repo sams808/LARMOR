@@ -479,7 +479,7 @@ def test_f1_cs_scale_is_the_analytic_ratio(nuc, larmor, c):
     assert twod.f1_cs_scale(nuc, larmor, "3QMAS") == pytest.approx(c, rel=1e-4)
 
 
-def test_fit_2d_refuses_a_kernel_window_that_zeroes_the_basis():
+def test_fit_2d_kernel_window_does_not_zero_the_model():
     """Regression: a kernel window cropped tightly around the DATA ridge
     excludes the kernel's own deltaiso=0 basis patterns (simulated near
     F2 = delta2 <= 0 / F1 near 0, then translated) -- the model then
@@ -504,5 +504,15 @@ def test_fit_2d_refuses_a_kernel_window_that_zeroes_the_basis():
             "eta": Param(0.2, min=0.0, max=1.0),
             "shift_fwhm_ppm": Param(3.0, min=0.5, max=8.0),
             "amplitude": Param(1.0, min=0.0)})])
-    with pytest.raises(ValueError, match="all zeros.*kernel window"):
+    # since 0.17 a site renders from its own scaled unit pattern, not from the
+    # kernel's basis: the cropped kernel gives the model of a wide one
+    wide = twod.target_kernel("11B", 160.46, np.linspace(-40, 40, 64),
+                              np.linspace(-40, 40, 64))
+    m_crop = twod.simulate_2d(rec, k, f1=f1, f2=f2)[0]
+    m_wide = twod.simulate_2d(rec, wide, f1=f1, f2=f2)[0]
+    assert m_crop.max() > 0.5
+    assert np.abs(m_crop - m_wide).max() < 1e-9
+    # a model that is zero on the whole map is still refused, not "fitted"
+    rec.sites[0].params["isotropic_chemical_shift_ppm"] = Param(-200.0, vary=False)
+    with pytest.raises(ValueError, match="zero at every point"):
         twod.fit_2d(rec, data, kernel=k)
