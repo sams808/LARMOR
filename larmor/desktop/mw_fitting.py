@@ -595,7 +595,8 @@ class _FittingMixin:
                   self._last_mc_sig == fithealth.recipe_signature(self.recipe)
                   else None)
             q = quantify(rec, window_ppm=(max(x0, x1), min(x0, x1)),
-                         uvars=uv, mc=mc)
+                         uvars=uv, mc=mc,
+                         lmfit_result=self._last_lmfit if mc is None else None)
         except Exception as exc:
             self.statusBar().showMessage("quantify: " + str(exc))
             return

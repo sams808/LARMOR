@@ -251,7 +251,7 @@ def _free_params(rec: Recipe):
             if p.vary and not getattr(p, "expr", None)]
 
 
-def _family_errors(rec: Recipe, *, uvars=None, mc=None) -> dict:
+def _family_errors(rec: Recipe, *, uvars=None, mc=None, lmfit_result=None) -> dict:
     """``{(-1, 'family:NAME'): ParamError, (-1, 'ratio:NAME'): ParamError}``
     for one fitted spectrum -- the family populations and defined ratios of
     ``larmor.quantify`` with their PROPAGATED error: the amplitude
@@ -263,7 +263,7 @@ def _family_errors(rec: Recipe, *, uvars=None, mc=None) -> dict:
     from larmor.quantify import quantify
 
     try:
-        q = quantify(rec, uvars=uvars, mc=mc)
+        q = quantify(rec, uvars=uvars, mc=mc, lmfit_result=lmfit_result)
     except Exception:
         return {}
     if q.get("family_basis") not in ("covariance", "montecarlo"):
@@ -364,9 +364,10 @@ def batch_error_analysis(result: BatchFitResult, data: list[tuple], *,
                 try:
                     fr = fitmod.fit(rec, np.asarray(ppm, float), np.asarray(amp, float),
                                     window_ppm=window, compute_errorbars=True)
-                    # family sums / ratios over the amplitude covariance (N3)
+                    # family sums / ratios over the fit's full covariance (N3)
                     fam = _family_errors(
-                        rec, uvars=fitmod.amplitude_uvars(fr.lmfit_result, rec))
+                        rec, uvars=fitmod.amplitude_uvars(fr.lmfit_result, rec),
+                        lmfit_result=fr.lmfit_result)
                 except Exception:
                     pass                     # keep whatever stderr it already had
             fam_rows.append(fam)

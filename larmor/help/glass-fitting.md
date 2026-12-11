@@ -149,27 +149,33 @@ The uncertainty of a Σ row or a ratio is propagated on one of three bases,
 and the basis is always stated (row tooltip, Copy CSV, the LaTeX table, the
 Methods sentence):
 
-- **covariance** — right after a fit: the family integral is Σ kᵢ·aᵢ with
-  kᵢ = integral/amplitude fixed at the best fit, and fractions and ratios
-  are evaluated with the full covariance between the amplitudes (lmfit's
-  correlated values; linked amplitudes exact). Lineshape covariance is
-  neglected, as for the site rows.
+- **covariance** — right after a fit: every site integral is differentiated
+  with respect to every free parameter of the fit (amplitudes, positions,
+  widths, C_Q or Czjzek widths), and fractions and ratios are propagated to
+  first order over the fit's full covariance. An integral is height × shape:
+  when lines overlap, a width error moves a population as much as an
+  amplitude error, and the two are correlated. On three overlapping lines
+  the amplitudes alone gave 0.44 to 4.6 times the spread of the populations
+  over noise realisations; the full covariance gives 0.92 to 0.97 times it.
+  The site rows use the same propagation.
 - **Monte-Carlo** — after **Fit ▸ Errors ▸ Monte-Carlo errors ▸ Use as fit
   errors**: every synthetic refit is re-integrated, the family sum and the
   ratio are recomputed per trial, and the spread of those per-trial values
-  is the error. This is the only basis that also carries the lineshape
-  covariance, and it has to be integrals rather than amplitudes: the
+  is the error. It works on integrals rather than amplitudes: the
   amplitude is the peak height for most models. The dialog lists the
   per-trial populations, Σ families and ratios with their histograms.
+  Beyond first order (a population near zero, a strongly curved χ²) it is
+  the one to quote.
 - **independent** — printed whenever neither is available (no fit yet, a
   value edited after the fit, a Monte-Carlo run integrated over another
   window): the lines are treated as independent and the site errors are
   combined in quadrature (delta method for a ratio). It is a fallback and it
   is flagged as one — refit, or run Monte-Carlo errors, before quoting it.
 
-A one-line family's Σ row can show a slightly different ± than its site
-row: the site rows keep their first-order amplitude-only statement, the Σ
-rows carry the propagation above. Batch fit (F5) writes the same families
+Right after a fit a one-line family's Σ row shows the same ± as its site
+row. After a value is edited, the fit's covariance no longer describes the
+recipe: the site rows fall back to each amplitude's own error with the
+lines independent, and the Σ rows to the flagged *independent* basis. Batch fit (F5) writes the same families
 as `family_pct` / `ratio` rows (manual *Multi-dataset* §6).
 
 ## 6 · Quantitative intensities from quadrupolar nuclei

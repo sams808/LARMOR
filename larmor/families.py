@@ -15,7 +15,10 @@ member. This module carries that propagation on three stated bases:
     is ``F = Σ k_i·a_i`` with ``k_i = |integral_i| / amplitude_i`` fixed at
     the best fit, so fractions and ratios evaluated in ufloat arithmetic carry
     the full first-order propagation over the amplitude covariance (shape
-    covariance neglected, as quantify() states for its own rows).
+    covariance neglected). quantify() passes instead the site integrals
+    correlated through the fit's FULL covariance (``uvars_kind="integral"``,
+    quantify.integral_uvars) with the signed integrals as amplitudes, so
+    ``k_i`` is the sign and the shape covariance is carried.
 ``montecarlo``
     per-trial site integrals from ``autofit.monte_carlo_errors`` (every
     synthetic refit is re-integrated, which also carries the shape
@@ -209,14 +212,17 @@ def summarize(integrals: Sequence[float], amplitudes: Sequence[float],
               families: Sequence[str], nucleus: str, *,
               sigma: Sequence[float | None] | None = None,
               uvars: dict | None = None,
-              samples: np.ndarray | None = None) -> dict:
+              samples: np.ndarray | None = None,
+              uvars_kind: str = "amplitude") -> dict:
     """Family populations and named ratios from per-site window integrals.
 
     ``integrals`` / ``amplitudes`` / ``families`` are per site at the best
     fit; ``sigma`` the per-site absolute integral errors (quantify's
     ``integral_err``, None where unknown). One error input picks the basis:
     ``samples`` (n_trials x n_sites per-trial integrals) -> ``montecarlo``;
-    else ``uvars`` ({site index: ufloat amplitude}) -> ``covariance``; else
+    else ``uvars`` ({site index: ufloat amplitude}, or ufloat integrals with
+    ``uvars_kind="integral"`` and the integrals passed as ``amplitudes``)
+    -> ``covariance``; else
     ``independent``. Returns ``{families, ratios, untagged, basis, note}``;
     an untagged recipe gives ``families == [] and ratios == []``.
     """
@@ -285,10 +291,14 @@ def summarize(integrals: Sequence[float], amplitudes: Sequence[float],
                 fam_err[f] = _std(100.0 * Fu[f] / Tu)
             except (ZeroDivisionError, AttributeError):
                 fam_err[f] = None
-        note_bits.append("covariance (lmfit uvars: full first-order "
-                         "propagation over the amplitude covariance, "
-                         "integral/amplitude fixed at the best fit; "
-                         "lineshape covariance neglected)")
+        note_bits.append(
+            "covariance (full first-order propagation over the fit's "
+            "covariance, amplitudes and lineshape parameters)"
+            if uvars_kind == "integral" else
+            "covariance (lmfit uvars: full first-order "
+            "propagation over the amplitude covariance, "
+            "integral/amplitude fixed at the best fit; "
+            "lineshape covariance neglected)")
     else:
         # first-order propagation over independent site integrals: a family's
         # integral F has σ_F = √Σσ_i² over its members, and its share

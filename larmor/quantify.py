@@ -11,6 +11,9 @@ covariance is neglected and this is stated in the output).
 """
 from __future__ import annotations
 
+import json
+import weakref
+
 import numpy as np
 
 from larmor import families
@@ -119,6 +122,124 @@ def site_integrals(recipe: Recipe, window_ppm: tuple[float, float] | None = None
     return integrals, (hi, lo)
 
 
+#: relative step of the central differences of integral_uvars, in units of
+#: each parameter's standard error (1e-3 sigma: far inside the region where
+#: the integral is linear in the parameter, far above the float noise of a
+#: simulated lineshape)
+DERIV_STEP_SIGMA = 1e-3
+
+#: integral_uvars results per fit result (weakly held) and per recipe state:
+#: the Report re-quantifies after a family tag edit or on F6 with the same
+#: fit and the same values (1.7 s on the shipped 11B example, 0.03 s 27Al)
+_IU_CACHE: "weakref.WeakKeyDictionary" = weakref.WeakKeyDictionary()
+
+
+def _iu_key(recipe: Recipe, window_ppm) -> str:
+    d = recipe.to_dict()
+    for site in d.get("sites", []):
+        site.pop("label", None)
+        site.pop("family", None)
+    return json.dumps([d, list(window_ppm) if window_ppm else None],
+                      sort_keys=True, default=str)
+
+
+def integral_uvars(recipe: Recipe, lmfit_result, window_ppm=None) -> dict | None:
+    """``{site index: ufloat window integral}`` correlated through the fit's
+    FULL covariance: first-order propagation I = I(theta) over every free
+    parameter theta of ``lmfit_result`` (positions, widths, Czjzek or C_Q
+    widths, amplitudes), with dI/dtheta by central differences of
+    site_integrals and C_I = G C G^T. An integral is height x shape, so the
+    shape parameters' covariance matters as much as the amplitudes' when
+    lines overlap (finding 08#1: overlapped populations were 2.8x too small
+    or 4.7x too large with the amplitudes alone, independent).
+
+    None when the fit left no covariance, or when any fitted value differs
+    from the recipe's (edited since the fit: a stale covariance is not
+    quoted; the callers fall back to the flagged independent basis)."""
+    try:
+        key = _iu_key(recipe, window_ppm)
+        hit = _IU_CACHE.get(lmfit_result, {}).get(key, _MISS)
+    except TypeError:                     # not weak-referenceable / hashable
+        key, hit = None, _MISS
+    if hit is not _MISS:
+        return hit
+    out = _integral_uvars(recipe, lmfit_result, window_ppm)
+    if key is not None:
+        _IU_CACHE.setdefault(lmfit_result, {})[key] = out
+    return out
+
+
+_MISS = object()
+
+
+def _integral_uvars(recipe: Recipe, lmfit_result, window_ppm) -> dict | None:
+    from uncertainties import correlated_values
+
+    from larmor import fit as fitmod
+
+    cov = getattr(lmfit_result, "covar", None)
+    names = list(getattr(lmfit_result, "var_names", None) or [])
+    params = getattr(lmfit_result, "params", None)
+    if cov is None or not names or params is None:
+        return None
+    cov = np.asarray(cov, float)
+    if cov.shape != (len(names), len(names)) or not np.all(np.isfinite(cov)):
+        return None
+    where = {fitmod._lmfit_name(i, s, pn): (i, pn)
+             for i, s in enumerate(recipe.sites) for pn in s.params}
+    for n, p in params.items():                 # stale covariance check
+        if n not in where:
+            return None
+        i, pn = where[n]
+        ref = float(recipe.sites[i].params[pn].value)
+        if abs(float(p.value) - ref) > 1e-9 * max(1.0, abs(ref)):
+            return None
+    work = Recipe.from_dict(recipe.to_dict())
+    # ONE axis, the best fit's, for every perturbed point: integration_axis
+    # follows the positions and widths, and a +-h pair integrated on two
+    # different grids differentiates the grid, not the line
+    ctx, hi, lo, _ys, I0 = _integrate(work, window_ppm)
+    sel = (ctx.x_ppm >= lo) & (ctx.x_ppm <= hi)
+    xs = ctx.x_ppm[sel]
+    names_of = [[fitmod._lmfit_name(i, s, pn) for pn in s.params]
+                for i, s in enumerate(work.sites)]
+
+    def _ints(ps) -> np.ndarray:
+        # only the sites whose values moved are simulated again (a parameter
+        # moves its own site, and those linked to it through an expression)
+        out = np.array(I0, float)
+        for i, site in enumerate(work.sites):
+            if any(float(ps[m].value) != float(params[m].value) for m in names_of[i]):
+                for pn, m in zip(site.params, names_of[i]):
+                    site.params[pn].value = float(ps[m].value)
+                out[i] = float(np.trapezoid(simulate_site(site, ctx)[sel], xs))
+                for pn, m in zip(site.params, names_of[i]):
+                    site.params[pn].value = float(params[m].value)
+        return out
+
+    G = np.zeros((len(I0), len(names)))
+    for k, n in enumerate(names):
+        sd = float(np.sqrt(cov[k, k]))
+        v0 = float(params[n].value)
+        h = DERIV_STEP_SIGMA * sd if sd > 0 else 1e-6 * max(1.0, abs(v0))
+        ends = []
+        for sign in (1.0, -1.0):
+            ps = params.copy()
+            ps[n].value = v0 + sign * h        # lmfit clips at a bound
+            ps.update_constraints()            # linked parameters follow
+            ends.append((float(ps[n].value), _ints(ps)))
+        (vp, Ip), (vm, Im) = ends
+        if vp != vm:
+            G[:, k] = (Ip - Im) / (vp - vm)
+    C_I = G @ cov @ G.T
+    C_I = 0.5 * (C_I + C_I.T)
+    try:
+        vals = correlated_values([float(v) for v in I0], C_I)
+    except Exception:          # a covariance numerically not positive semi-definite
+        return None
+    return dict(enumerate(vals))
+
+
 def _same_window(a, b) -> bool:
     """Two (hi, lo) windows agree to 1e-6 of their span (float view ranges)."""
     if a is None or b is None or len(a) != 2 or len(b) != 2:
@@ -155,7 +276,7 @@ def fraction_err_pct(integrals, errs, i: int) -> float | None:
 
 
 def quantify(recipe: Recipe, window_ppm: tuple[float, float] | None = None,
-             *, uvars: dict | None = None, mc=None) -> dict:
+             *, uvars: dict | None = None, mc=None, lmfit_result=None) -> dict:
     """Integrate every site over the window. Returns a JSON-friendly table.
 
     Each row also carries ``tail_outside_pct``: the share of the line's
@@ -166,11 +287,17 @@ def quantify(recipe: Recipe, window_ppm: tuple[float, float] | None = None,
     Sites carrying a ``family`` tag are additionally summed into families
     with the named ratios of the nucleus (``families`` / ``ratios`` /
     ``untagged`` / ``family_basis`` / ``family_note``, see larmor.families).
-    ``uvars`` (``fit.amplitude_uvars`` of the fit that produced these values)
-    selects the covariance basis; ``mc`` (a ``MonteCarloResult`` carrying
+    ``lmfit_result`` (the MinimizerResult of the fit that produced these
+    values) propagates the site rows' integral and population errors AND the
+    family sums over the fit's full covariance (integral_uvars); without it,
+    or when that covariance is stale, the rows use each amplitude's own
+    error with the lines independent. ``uvars`` (``fit.amplitude_uvars``,
+    the amplitude covariance only) selects the older covariance basis of
+    the family block; ``mc`` (a ``MonteCarloResult`` carrying
     ``site_integrals`` over THIS window) the Monte-Carlo basis; otherwise
-    the family block is flagged ``independent``. The per-site rows are
-    identical whatever the basis. An untagged recipe adds empty lists.
+    the family block is flagged ``independent``. The per-site rows depend
+    only on ``lmfit_result``, not on the family basis. An untagged recipe
+    adds empty lists.
     """
     ctx, hi, lo, ys, integrals = _integrate(recipe, window_ppm)
 
@@ -204,10 +331,26 @@ def quantify(recipe: Recipe, window_ppm: tuple[float, float] | None = None,
 
     total = sum(abs(r["integral"]) for r in rows) or 1.0
     errs = [r["integral_err"] for r in rows]
+    Iu = (integral_uvars(recipe, lmfit_result, window_ppm)
+          if lmfit_result is not None else None)
     for i, r in enumerate(rows):
         r["fraction_pct"] = 100.0 * abs(r["integral"]) / total
         r["fraction_err_pct"] = fraction_err_pct(
             [abs(q["integral"]) for q in rows], errs, i)
+    if Iu is not None:
+        # the fit's full covariance: integral errors with the shape
+        # parameters, population errors with every correlation (08#1)
+        # |I| as sign x I (abs() of a ufloat is deprecated in uncertainties)
+        Au = [(1.0 if rows[j]["integral"] >= 0 else -1.0) * Iu[j]
+              for j in range(len(rows))]
+        Tu = sum(Au)
+        for i, r in enumerate(rows):
+            sd = float(Iu[i].std_dev)
+            if sd == 0.0 and r["integral_err"] is None:
+                continue                # nothing free moves this line
+            r["integral_err"] = sd
+            r["fraction_err_pct"] = (0.0 if len(rows) == 1 else
+                                     float((100.0 * Au[i] / Tu).std_dev))
 
     # ---- family sums and named ratios (only when a line is tagged)
     samples = None
@@ -221,10 +364,18 @@ def quantify(recipe: Recipe, window_ppm: tuple[float, float] | None = None,
             fam_note_extra = (f"Monte-Carlo integrals not used: they cover "
                               f"{max(mc_win):g}..{min(mc_win):g} ppm, the "
                               f"table {hi:g}..{lo:g} ppm")
-    fam = families.summarize(
-        integrals, [s.params["amplitude"].value for s in recipe.sites],
-        [getattr(s, "family", "") for s in recipe.sites], recipe.nucleus,
-        sigma=[r["integral_err"] for r in rows], uvars=uvars, samples=samples)
+    if Iu is not None:
+        # integrals as their own "amplitudes": k_i = |I_i| / I_i = sign
+        fam = families.summarize(
+            integrals, list(integrals),
+            [getattr(s, "family", "") for s in recipe.sites], recipe.nucleus,
+            sigma=[r["integral_err"] for r in rows], uvars=Iu, samples=samples,
+            uvars_kind="integral")
+    else:
+        fam = families.summarize(
+            integrals, [s.params["amplitude"].value for s in recipe.sites],
+            [getattr(s, "family", "") for s in recipe.sites], recipe.nucleus,
+            sigma=[r["integral_err"] for r in rows], uvars=uvars, samples=samples)
     fam_note = fam["note"]
     if fam_note_extra and fam["families"]:
         fam_note = fam_note_extra + ("; " + fam_note if fam_note else "")
@@ -233,13 +384,21 @@ def quantify(recipe: Recipe, window_ppm: tuple[float, float] | None = None,
         "window_ppm": [hi, lo],
         "axis_ppm": [float(ctx.x_ppm.max()), float(ctx.x_ppm.min())],
         "rows": rows,
-        "note": "fraction errors are first-order (amplitude covariance only; "
-                "lineshape-parameter covariance neglected); tail_outside_pct "
-                "is a lower bound measured on the simulation axis",
+        "note": ("fraction errors are first-order over the fit's full "
+                 "covariance (amplitudes and lineshape parameters)"
+                 if Iu is not None else
+                 "fraction errors are first-order with the lines independent "
+                 "(each amplitude's own error; no covariance)")
+                + "; tail_outside_pct is a lower bound measured on the "
+                  "simulation axis",
         "families": fam["families"],
         "ratios": fam["ratios"],
         "untagged": fam["untagged"],
         "family_basis": fam["basis"],
+        # what the covariance basis covered: the fit's full covariance
+        # (integral_uvars) or the amplitudes' alone (uvars)
+        "covariance_scope": ("full" if Iu is not None else "amplitudes")
+                            if fam["basis"] == "covariance" else None,
         "family_note": fam_note,
     }
 

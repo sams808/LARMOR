@@ -206,7 +206,10 @@ def _family_clause(quant: dict | None) -> str:
                                           else "") for r in ratios)
                 + (" are" if len(ratios) > 1 else " is") + " reported")
     basis = quant.get("family_basis", "")
-    if basis == "covariance":
+    if basis == "covariance" and quant.get("covariance_scope") == "full":
+        txt += (" with uncertainties that propagate the fit's full covariance "
+                "(line amplitudes and lineshape parameters).")
+    elif basis == "covariance":
         txt += (" with uncertainties that propagate the covariance between "
                 "line amplitudes.")
     elif basis == "montecarlo":

@@ -222,7 +222,7 @@ def _errors_for(entry: FitEntry, method: str, n_mc: int, seed: int,
     """Return (fitted recipe, {(site,param):err}, quant table). Always does one
     covariance fit (best fit + populations); for 'montecarlo' the parameter
     errors are replaced by the bootstrap σ. The quant table's family block
-    (N3) takes the matching basis: the amplitude covariance of that fit, or
+    (N3) takes the matching basis: the full covariance of that fit, or
     the per-trial integrals of the Monte-Carlo run."""
     rec = Recipe.from_dict(entry.recipe)
     fr = fitmod.fit(rec, entry.ppm, entry.amp, window_ppm=entry.window)
@@ -240,7 +240,8 @@ def _errors_for(entry: FitEntry, method: str, n_mc: int, seed: int,
     else:
         quant = quantmod.quantify(
             rec, window_ppm=entry.window,
-            uvars=fitmod.amplitude_uvars(fr.lmfit_result, rec))
+            uvars=fitmod.amplitude_uvars(fr.lmfit_result, rec),
+            lmfit_result=fr.lmfit_result)
     return rec, errors, quant
 
 
@@ -660,8 +661,9 @@ def _write_report(path: Path, entries, table: BatchTable, plot_links, warnings,
                           "`table.csv`.")
     if _n_sites(table) != len(table.rows):
         errors_para += (" Family rows (Σ) sum their lines; their errors "
-                        "propagate the amplitude covariance (covariance "
-                        "method) or are the spread of per-trial sums "
+                        "propagate the fit's covariance, amplitudes and "
+                        "lineshape parameters (covariance method), or are "
+                        "the spread of per-trial sums "
                         "(Monte-Carlo), never a quadrature of independent "
                         "errors.")
     lines += ["## Table", "", _markdown_table(table), "", errors_para, ""]

@@ -289,8 +289,8 @@ command line: `larmor srcheck <session folder> --csv audit.csv`.
    Q0–Q4 — or type any name; **Edit ▸ Constraints ▸ Label lines from literature
    ranges** fills it for ²⁷Al and ¹¹B). The Report then adds a bold **Σ** row
    per family and the named ratios of the nucleus (N4 = BO4/(BO3+BO4), ⟨CN⟩ Al,
-   ⟨n⟩); their uncertainty propagates the covariance between the line
-   amplitudes after a fit, or the spread of the Monte-Carlo trials after
+   ⟨n⟩); their uncertainty propagates the fit's full covariance (amplitudes
+   and lineshape parameters) after a fit, or the spread of the Monte-Carlo trials after
    **Use as fit errors**, and the row tooltip states which basis was used —
    *covariance*, *Monte-Carlo* or, when neither is available, *independent*
    (see **Fitting glasses for publication** §5).

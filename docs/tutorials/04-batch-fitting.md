@@ -234,7 +234,7 @@ runs anywhere.
   and a `ratio` row for N₄ per glass (site ids `f0`, `r0`), the results table
   its `Σ BO4 / family %` and `N4 / ratio` columns, and the Series plot and
   species bar their Σ items. After **Compute errors** their error is the
-  exact per-glass value — propagated over the amplitude covariance or the
+  exact per-glass value — propagated over the fit's full covariance or the
   spread of the Monte-Carlo trials, never a quadrature of independent site
   errors; before it, the tooltip flags the estimate as *independent*.
 - **Save table…** writes `batch_table.csv` (shared values once, then the

@@ -473,7 +473,7 @@ manual, §2, describes the rule and the flags.
    long format — the headers do not change. Their error is the exact
    per-spectrum value of the last error calculation when one was run
    (Monte-Carlo: the spread of the per-trial re-integrated sums;
-   covariance: propagated over the amplitude covariance), else the flagged
+   covariance: propagated over the fit's full covariance), else the flagged
    *independent* estimate; the results table under the grid shows them as
    trailing `Σ BO4 / family %` and `N4 / ratio` columns in a neutral colour
    (blank where every line of the family is excluded), and the tooltip

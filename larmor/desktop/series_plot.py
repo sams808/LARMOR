@@ -158,9 +158,9 @@ def population_integral(result, error_method: str | None = None
     A site's integral is proportional to its amplitude for a fixed lineshape, so
     the population's error is the amplitude's *relative* error under the chosen
     ``error_method`` (covariance / Monte-Carlo / χ² profile), applied to the
-    fraction — first-order, same approximation as quantify.py's own table
-    (the other sites' amplitude errors, which also shift the total, are
-    neglected)."""
+    fraction — first-order, the approximation quantify.py makes when no fit
+    result is passed (the other sites' amplitude errors, which also shift
+    the total, and the lineshape parameters' are neglected)."""
     from larmor.quantify import quantify
     comps = component_map(result.recipes)
     n, nc = len(result.recipes), len(comps)

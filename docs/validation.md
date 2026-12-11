@@ -466,9 +466,16 @@ both are continuous in 2D (§10).
 (`numpy.trapezoid`) rather than the amplitude parameter. This matters:
 because the models are peak-normalised, a broad quadrupolar site has more
 area per unit peak height, and integrating the curve counts that area
-properly. The reported uncertainty is a stated first-order approximation
-(amplitude covariance only; shape-parameter covariance neglected) and is
-printed with the table.
+properly. The reported uncertainty is first-order over the fit's full
+covariance: each site integral is differentiated (central differences)
+with respect to every free parameter, $C_I = G\,C\,G^\mathsf{T}$, and the
+populations $|I_i|/\sum_j |I_j|$ are propagated through $C_I$. Until 0.17
+only each amplitude's own error entered, the lines independent; on three
+overlapping lines that gave 0.44 to 4.6 times the spread of the populations
+over 120 noise realisations, the full covariance 0.92 to 0.97 times it
+(`tests/test_population_covariance.py`). After a value is edited the
+covariance is stale and the table falls back to the independent
+statement, which it prints.
 
 > **Caveat for publication.** The integral is taken over the fit window. A
 > broad quadrupolar tail extending outside the window is truncated, biasing
@@ -494,22 +501,20 @@ for single-pulse spectra. Both are caveats, never corrections.
 **Family sums and named ratios.** Lines tagged with a family
 (`larmor.families`) are summed into Σ rows, and the named ratios of the
 nucleus ($N_4$, ⟨CN⟩ Al, ⟨n⟩) are derived from them. Their uncertainty is
-propagated on one of three stated bases: *covariance* — the family integral
-$F = \sum_i k_i a_i$ with $k_i = |I_i|/a_i$ fixed at the best fit, fractions
-and ratios evaluated over the full amplitude covariance through lmfit's
-`uvars` (linked amplitudes exact; lineshape covariance neglected, as for the
-site rows); *Monte-Carlo* — every synthetic refit is re-integrated and the
-family value recomputed per trial, so the spread also carries the lineshape
-covariance (integrals, not amplitudes: the amplitude is the peak height for
-most models); *independent* — the flagged fallback (quadrature of the site
+propagated on one of three stated bases: *covariance* — the site integrals
+correlated through the fit's full covariance, as for the site rows, summed
+into families and ratios (with only lmfit's amplitude `uvars`, as before
+0.17, $F = \sum_i k_i a_i$ with $k_i = |I_i|/a_i$ fixed at the best fit);
+*Monte-Carlo* — every synthetic refit is re-integrated and the family value
+recomputed per trial (integrals, not amplitudes: the amplitude is the peak
+height for most models); *independent* — the flagged fallback (quadrature of the site
 errors, delta method for a ratio) printed whenever neither is available.
 `tests/test_families.py` pins the covariance basis against the analytic
 two-site formula
 $\sigma^2(N_4) = (b^2\sigma_a^2 + a^2\sigma_b^2 - 2ab\,\mathrm{cov}_{ab})/(a+b)^4$
 and the Monte-Carlo basis against the plain spread of the per-trial ratio.
-The site rows keep their first-order amplitude-only statement; only the Σ
-rows carry the new propagation, so a one-line family may show a slightly
-different ± than its site row.
+Right after a fit, a one-line family's Σ row and its site row carry the
+same propagation and the same ±.
 
 ---
 
@@ -619,7 +624,7 @@ within ~0.5 ppm."*
 
 **Site populations.** *"Relative site populations were obtained by numerical
 integration of each fitted subspectrum over the full spectral window.
-Reported uncertainties are first-order (amplitude covariance); key ratios
+Reported uncertainties are first-order (full fit covariance); key ratios
 were cross-checked with a χ² profile analysis."*
 
 **Two-field QCPMG isotropic shift.** *"The central-transition centre of
