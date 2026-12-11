@@ -25,6 +25,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .convert import mrsim_axis_ppm
+
 _KERNEL2D_CACHE: dict[tuple, "Kernel2D"] = {}
 #: exact single-site 2D patterns of discrete sites, see discrete_pattern_2d;
 #: least recently used entries go first (a 96 x 192 pattern is 147 kB)
@@ -176,7 +178,7 @@ class Data2D:
         if n < 2:
             return self
         piv = _pivot_index(coords, pivot_ppm)
-        ramp = (np.arange(n) - piv) / max(n - 1, 1)
+        ramp = (np.arange(n) - piv) / max(n, 1)
         # op_phase's convention (TopSpin's PHC0 sense) on TopSpin's quadrants,
         # which hold the conjugate: phi = -theta (see phase_1d)
         phase = np.deg2rad(-p0_deg + p1_deg * ramp)
@@ -214,7 +216,7 @@ class Data2D:
             return phase_1d(rr, coords, p0_deg, p1_deg, pivot_ppm)
         n = rr.size
         piv = _pivot_index(coords, pivot_ppm)
-        ramp = (np.arange(n) - piv) / max(n - 1, 1)
+        ramp = (np.arange(n) - piv) / max(n, 1)
         phase = np.deg2rad(-p0_deg + p1_deg * ramp)
         return rr * np.cos(phase) + im * np.sin(phase)
 
@@ -237,7 +239,7 @@ def phase_1d(y: np.ndarray, coords: np.ndarray, p0_deg: float, p1_deg: float,
     y = np.asarray(y, float)
     n = y.size
     piv = _pivot_index(coords, pivot_ppm)
-    ramp = (np.arange(n) - piv) / max(n - 1, 1)
+    ramp = (np.arange(n) - piv) / max(n, 1)
     # scipy's analytic signal y + iH(y) is in TopSpin's (conjugate) sense:
     # Re[(y + iH) exp(-i phi)] with phi = -theta is op_phase's theta on
     # y - iH (op_hilbert); before 0.17 phi was +p0 + p1*ramp
@@ -368,11 +370,18 @@ def f1_cs_scale(nucleus: str, larmor_MHz: float, method: str = "3QMAS") -> float
                              SpectralDimension(count=256, spectral_width=sw)])
     sim = Simulator(spin_systems=systems, methods=[m]); sim.run()
     ds = sim.methods[0].simulation
-    c1 = ds.x[1].coordinates
-    f1 = c1.value if str(c1.unit) == "ppm" else c1.to("Hz").value / larmor_MHz
+    # c is a pure number (-17/31 for I = 5/2 3QMAS, 17/8 for 3/2, -17/73 for
+    # 7/2, -17/127 for 9/2). mrsimulator places the probe's F1 shift with the
+    # dimension's origin offset (the nucleus reference frequency), not with the
+    # Larmor frequency convert.mrsim_axis_ppm divides by, so F1 is read here in
+    # Hz over that offset; Hz / Larmor carried the ratio of the two (up to
+    # 0.3 % for 93Nb) into c and the QIS slope (audit20, 2026-12-10)
+    f1_hz = mrsim_axis_ppm(ds.x[1], larmor_MHz) * float(larmor_MHz)
+    ref_MHz = float(ds.x[1].origin_offset.to("Hz").value) * 1e-6
     z = np.asarray(ds.y[0].components[0].real, float)   # (x1, x0)
     proj = np.clip(z.sum(axis=1), 0, None)              # onto F1
-    c = float((proj * f1).sum() / proj.sum() / ref) if proj.sum() else 1.0
+    c = (float((proj * f1_hz).sum() / proj.sum() / ref_MHz / ref)
+         if proj.sum() and ref_MHz > 0 else 1.0)
     _CS_SCALE_CACHE[key] = c
     return c
 
@@ -423,8 +432,8 @@ def qis_slope(nucleus: str, larmor_MHz: float, method: str = "3QMAS") -> float:
     sim = Simulator(spin_systems=systems, methods=[m])
     sim.config.decompose_spectrum = "spin_system"; sim.run()
     ds = sim.methods[0].simulation
-    a2 = np.asarray(ds.x[0].coordinates.value, float)
-    a1 = np.asarray(ds.x[1].coordinates.value, float) / cs      # -> δ1-isotropic
+    a2 = mrsim_axis_ppm(ds.x[0], larmor_MHz)
+    a1 = mrsim_axis_ppm(ds.x[1], larmor_MHz) / cs               # -> δ1-isotropic
     cg = []
     for dv in ds.y:
         z = np.clip(np.asarray(dv.components[0].real, float), 0, None)
@@ -595,11 +604,8 @@ def _simulate_2d_basis(nucleus: str, larmor_MHz: float, f2_window, f1_window,
 
     ds = sim.methods[0].simulation
     # mrsimulator returns x[0] = direct (MAS/F2), x[1] = indirect (iso/F1)
-    c2 = ds.x[0].coordinates
-    c1 = ds.x[1].coordinates
-    f2 = c2.value if str(c2.unit) == "ppm" else c2.to("Hz").value / larmor_MHz
-    f1 = c1.value if str(c1.unit) == "ppm" else c1.to("Hz").value / larmor_MHz
-    f1 = np.asarray(f1) / cs                       # sheared native -> δ1-isotropic
+    f2 = mrsim_axis_ppm(ds.x[0], larmor_MHz)
+    f1 = mrsim_axis_ppm(ds.x[1], larmor_MHz) / cs                       # sheared native -> δ1-isotropic
     o2, o1 = np.argsort(f2), np.argsort(f1)        # (cs < 0 flips F1 -> re-sort)
     K = np.array([np.asarray(dv.components[0].real, float)[np.ix_(o1, o2)]
                   for dv in ds.y])
@@ -851,15 +857,12 @@ def _czjzek_unit_2d(nucleus: str, larmor_MHz: float, method: str):
     sim = Simulator(spin_systems=systems, methods=[m])
     sim.run()
     ds = sim.methods[0].simulation
-    c2, c1 = ds.x[0].coordinates, ds.x[1].coordinates
-    f2 = np.asarray(c2.value if str(c2.unit) == "ppm" else c2.to("Hz").value / larmor_MHz, float)
-    f1 = np.asarray(c1.value if str(c1.unit) == "ppm" else c1.to("Hz").value / larmor_MHz,
-                    float) / cs
+    f2 = mrsim_axis_ppm(ds.x[0], larmor_MHz)
+    f1 = mrsim_axis_ppm(ds.x[1], larmor_MHz) / cs
     o2, o1 = np.argsort(f2), np.argsort(f1)
     U = np.asarray(ds.y[0].components[0].real, float)[np.ix_(o1, o2)]
     f1, f2 = f1[o1], f2[o2]
-    # mrsimulator's ppm carries its own reference frequency: the two steps are
-    # equal to each other, ~1e-3 off h
+    # equal to h up to floating point (both axes are Hz / larmor_MHz)
     h0 = float(f2[1] - f2[0])
     U = np.clip(U, 0.0, None)
     G1, G2 = np.meshgrid(f1, f2, indexing="ij")

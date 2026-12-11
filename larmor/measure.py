@@ -24,27 +24,39 @@ def integrate(x: np.ndarray, y: np.ndarray, region=None) -> float:
 
 
 def centre_of_mass(x: np.ndarray, y: np.ndarray, region=None) -> float:
-    """Intensity-weighted centroid (ppm) over a region."""
+    """Intensity-weighted centroid (ppm) over a region, with the SIGNED
+    intensities (sum x y / sum y): zero-mean noise then adds no bias. Until
+    0.17 the weights were shifted up by the region's most negative point,
+    which turned noise into a pedestal that pulled the centre towards the
+    middle of the region (2.3 ppm at S/N 100; finding 07#2, audit20).
+    NaN when the region's net intensity is not clearly positive (below 1 %
+    of its summed |intensity|): there is no centre to report."""
     m = _region_mask(x, region)
-    xs, ys = np.asarray(x)[m], np.asarray(y)[m]
+    xs, ys = np.asarray(x, float)[m], np.asarray(y, float)[m]
     if not xs.size:                 # a region between two points: nothing to weigh
         return 0.0
-    w = ys - min(ys.min(), 0.0)
-    s = w.sum()
-    return float((xs * w).sum() / s) if s else float(xs.mean() if xs.size else 0.0)
+    s = float(ys.sum())
+    if s <= 0.01 * float(np.abs(ys).sum()):
+        return float("nan")
+    return float((xs * ys).sum() / s)
 
 
 def fwhm(x: np.ndarray, y: np.ndarray, region=None) -> float:
     """Full width at half maximum (ppm) of the tallest peak in a region, by
-    linear interpolation of the half-max crossings."""
+    linear interpolation of the half-max crossings. Half maximum is half the
+    peak height above zero (a baseline-corrected spectrum), not above the
+    region's lowest point: that made a Lorentzian 3 % narrow in a +-3 FWHM
+    region and 18 % in a +-1 FWHM one, and a noisy line's width depend on
+    its noise (finding 07#4, audit20)."""
     m = _region_mask(x, region)
     xs, ys = np.asarray(x, float)[m], np.asarray(y, float)[m]
     if xs.size < 3:
         return 0.0
     o = np.argsort(xs); xs, ys = xs[o], ys[o]
-    base = ys.min()
     i0 = int(np.argmax(ys))
-    half = base + 0.5 * (ys[i0] - base)
+    if ys[i0] <= 0:
+        return 0.0
+    half = 0.5 * ys[i0]
 
     def cross(seq_i, direction):
         i = i0

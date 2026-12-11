@@ -17,6 +17,11 @@ from larmor import families
 from larmor.engine import make_context, simulate_site
 from larmor.recipe import Recipe
 
+#: points per narrowest declared line width (FWHM) of the integration axis
+INTEGRATION_POINTS_PER_FWHM = 20
+#: ceiling on the integration axis (the step grows past it)
+INTEGRATION_MAX_POINTS = 1 << 18
+
 #: share (%) of a line's simulated area outside the integration window above
 #: which the fit-health strip flags the line (its population is biased low)
 TAIL_LIMIT_PCT = 2.0
@@ -52,14 +57,50 @@ def _tail_outside_pct(y: np.ndarray, x: np.ndarray, lo: float, hi: float):
     return float(np.clip(100.0 * (1.0 - inside / full), 0.0, 100.0))
 
 
+def integration_axis(recipe: Recipe, window_ppm=None) -> np.ndarray:
+    """The axis lines are simulated on to be integrated: it covers the
+    recipe's default axis, the window and every line's position +- the
+    engine's width margin, at a step of at most the narrowest declared width
+    over INTEGRATION_POINTS_PER_FWHM (and no coarser than the default axis).
+
+    Until 0.17 the lines were integrated on the default axis alone (-300 ..
+    300 ppm on 2048 points, or the 0.56 ppm Czjzek kernel axis), whatever the
+    data: a 0.2 ppm line was mis-integrated by tens of percent and a line
+    beyond 300 ppm counted 0 % (paper/measurements/audit20, findings 06#1,
+    07#0, 14#1, 15#0)."""
+    from larmor.engine import _WIDTH_PARAM_NAMES, site_width_margin
+
+    base = np.asarray(make_context(recipe).x_ppm, float)
+    lo, hi = float(base.min()), float(base.max())
+    if window_ppm:
+        lo, hi = min(lo, min(window_ppm)), max(hi, max(window_ppm))
+    margin = site_width_margin(recipe.sites)
+    widths = []
+    for site in recipe.sites:
+        p = site.params.get("isotropic_chemical_shift_ppm")
+        if p is not None:
+            lo, hi = min(lo, p.value - margin), max(hi, p.value + margin)
+        for wn in _WIDTH_PARAM_NAMES:
+            if wn in site.params and abs(float(site.params[wn].value)) > 0:
+                widths.append(abs(float(site.params[wn].value)))
+    step = float(np.median(np.abs(np.diff(base)))) if base.size > 1 else 1.0
+    if widths:
+        step = min(step, min(widths) / INTEGRATION_POINTS_PER_FWHM)
+    n = int(np.ceil((hi - lo) / max(step, 1e-9))) + 1
+    n = int(min(max(n, 2), INTEGRATION_MAX_POINTS))
+    return np.linspace(lo, hi, n)
+
+
 def _integrate(recipe: Recipe, window_ppm):
     """Simulate every site and integrate it over the window: ``(ctx, hi, lo,
     [y per site], integrals)`` -- the one loop quantify() and
     site_integrals() share, so the Report and the Monte-Carlo worker
     integrate identically."""
-    ctx = make_context(recipe)
-    window = window_ppm or recipe.fit_window_ppm or \
-        (float(ctx.x_ppm.max()), float(ctx.x_ppm.min()))
+    window = window_ppm or recipe.fit_window_ppm or None
+    ctx = make_context(recipe, exp_ppm=integration_axis(recipe, window))
+    if not window:
+        base = make_context(recipe).x_ppm
+        window = (float(np.max(base)), float(np.min(base)))
     hi, lo = max(window), min(window)
     sel = (ctx.x_ppm >= lo) & (ctx.x_ppm <= hi)
     ys = [simulate_site(site, ctx) for site in recipe.sites]
@@ -211,7 +252,9 @@ def window_containing_tails(recipe: Recipe, coverage: float = TAIL_COVERAGE,
     ``exp_ppm`` the window is clipped to the acquired axis and the third
     element names, per line, the share (%) clipped away ({label: pct}).
     """
-    ctx = make_context(recipe)
+    ctx = make_context(recipe, exp_ppm=integration_axis(
+        recipe, (float(np.max(exp_ppm)), float(np.min(exp_ppm)))
+        if exp_ppm is not None and len(exp_ppm) else None))
     x = None
     q_lo, q_hi = (1.0 - coverage) / 2.0, 1.0 - (1.0 - coverage) / 2.0
     highs, lows, cums = [], [], []

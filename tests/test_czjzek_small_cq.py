@@ -161,9 +161,12 @@ def test_narrow_path_correlated_shift_moves_the_centroid_by_slope_times_spread()
 
 @pytest.mark.slow
 def test_large_sigma_is_still_the_full_window_kernel():
-    """sigma 1.2 MHz (10 sigma above the narrow ceiling) renders exactly as
-    before the narrow path existed: the 25 MHz full-window kernel, reweighted,
-    broadened on its own axis and interpolated onto the points."""
+    """sigma 1.2 MHz (10 sigma above the narrow ceiling) renders from the
+    25 MHz full-window kernel: reweighted, broadened at 0 ppm on its own axis
+    and read out once at x - delta_iso. Until 0.17 the pattern was translated
+    on the kernel axis and interpolated a second time onto the points; that
+    double interpolation (0.56 ppm grid here) moved the peak by up to 1.7 %
+    of its height, but the centre of gravity must not move."""
     nucleus, larmor, spin = AL27
     x = np.arange(-60.0, 40.0, 0.37)
     v = {"isotropic_chemical_shift_ppm": 2.0, "sigma_Cq_MHz": 1.2, "shift_fwhm_ppm": DCS_PPM,
@@ -172,9 +175,13 @@ def test_large_sigma_is_still_the_full_window_kernel():
     assert q._narrow_kernel(ctx, 12.0) is None
     k = q._kernel_for(ctx, 12.0)
     assert k.cq_grid_MHz[-1] == pytest.approx(25.0)
+    y = models.get("czjzek").render(v, ctx)
+    yb = q._broaden(k.x_ppm, k.weights(1.2) @ k.K, DCS_PPM)
+    assert np.allclose(y, np.interp(x - 2.0, k.x_ppm, yb) / yb.max(), atol=1e-12)
     y_old = q._broaden_shift(k.x_ppm, k.weights(1.2) @ k.K, 2.0, DCS_PPM)
     y_old = np.interp(x, k.x_ppm, y_old / y_old.max())
-    assert np.allclose(models.get("czjzek").render(v, ctx), y_old, atol=1e-12)
+    assert float((x * y).sum() / y.sum()) == pytest.approx(
+        float((x * y_old).sum() / y_old.sum()), abs=1e-3)
 
 
 @pytest.mark.slow

@@ -159,14 +159,11 @@ def test_ext_czjzek_centre_of_gravity_follows_the_second_moment(eta0):
     eta0 0.3 (negative C_Q dropped, item 3).
     """
     from larmor.models import base
-    from mrsimulator.spin_system.isotope import Isotope
     cq0, eps = 2.0, 1.0
     ctx = _ctx()
     y = base.get("ext_czjzek").render(_v(Cq_MHz=cq0, eta=eta0, eps=eps, shift_fwhm_ppm=1.0), ctx)
     x = ctx.x_ppm
-    iso = Isotope(symbol="11B")
-    to_axis = NU0 / (float(iso.B0_to_ref_freq(NU0 / abs(iso.gyromagnetic_ratio))) / 1e6)
     f = (1.5 * 2.5 - 0.75) / (1.5 ** 2 * 2.0 ** 2)
     pq2 = cq0 ** 2 * (1 + eta0 ** 2 / 3) * (1 + eps ** 2)
-    expected = -(3.0 / 40.0) * pq2 / NU0 ** 2 * f * 1e6 * to_axis
+    expected = -(3.0 / 40.0) * pq2 / NU0 ** 2 * f * 1e6
     assert float((x * y).sum() / y.sum()) == pytest.approx(expected, abs=0.2)

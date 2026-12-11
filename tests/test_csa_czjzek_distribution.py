@@ -47,18 +47,18 @@ def _reference(zeta0, sz, eta, fwhm, spin_hz, x_out):
         abundance=w / w.sum() * 100, rtol=1e-14)
     iso = Isotope(symbol=NUC)
     b0 = NU0 / abs(iso.gyromagnetic_ratio)
-    origin = float(iso.B0_to_ref_freq(b0)) / 1e6
     dx, n = 0.01, 64000                                    # -320 .. +320 ppm
     m = BlochDecaySpectrum(channels=[NUC], magnetic_flux_density=b0, rotor_frequency=spin_hz,
                            spectral_dimensions=[SpectralDimension(
-                               count=n, spectral_width=n * dx * origin, reference_offset=0.0)])
+                               count=n, spectral_width=n * dx * NU0, reference_offset=0.0)])
     sim = Simulator(spin_systems=systems, methods=[m])
     if spin_hz > 0:
         sim.config.number_of_sidebands = 256
     sim.run()
     ds = sim.methods[0].simulation
-    c = ds.x[0].coordinates
-    x = c.value if str(c.unit) == "ppm" else c.to("Hz").value / NU0
+    # the data's ppm: Hz / SF (mrsimulator's own ppm divides by the IUPAC
+    # reference frequency)
+    x = np.asarray(sim.methods[0].spectral_dimensions[0].coordinates_Hz(), float) / NU0
     y = np.asarray(ds.y[0].components[0].real, float)
     o = np.argsort(x)
     x, y = np.asarray(x, float)[o], y[o]

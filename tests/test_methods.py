@@ -26,6 +26,25 @@ def test_latex_table_has_sites_and_populations():
     assert "pop." in tex
 
 
+def test_latex_table_gives_two_lines_with_one_label_their_own_population():
+    """The shipped 11B example has two lines labelled BO3; the table printed
+    the second one's population for both (finding 07#1, audit20)."""
+    def g(pos, w, a):
+        return SiteModel(model="gauss_lor", label="BO3", params={
+            "isotropic_chemical_shift_ppm": Param(pos), "shift_fwhm_ppm": Param(w),
+            "amplitude": Param(a), "gl": Param(1.0)})
+    rec = Recipe(nucleus="11B", larmor_frequency_MHz=160.46, sites=[g(18.0, 4.0, 1.0),
+                                                                     g(12.0, 4.0, 3.0)])
+    q = quantify.quantify(rec, (40.0, -10.0))
+    want = [r["fraction_pct"] for r in q["rows"]]
+    assert abs(want[0] - 25.0) < 0.1 and abs(want[1] - 75.0) < 0.1   # areas 1 : 3
+    rows = [ln for ln in methods.latex_table(rec.to_dict(), q).splitlines()
+            if ln.startswith("BO3")]
+    pops = [float(ln.rsplit("&", 1)[1].split("\\\\")[0].strip().split()[0].replace("$", ""))
+            for ln in rows]
+    assert pops == [round(want[0], 1), round(want[1], 1)]
+
+
 def test_methods_sentence_names_nucleus_model_and_errors():
     s = methods.methods_sentence(_czjzek_recipe().to_dict())
     assert "27Al" in s and "130.3 MHz" in s

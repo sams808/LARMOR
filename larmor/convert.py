@@ -13,6 +13,29 @@ HBAR = 1.054571817e-34              # J·s
 
 
 # ---------------------------------------------------------------- chemical shift
+def mrsim_axis_ppm(dim, larmor_MHz: float) -> np.ndarray:
+    """Coordinates of a simulated mrsimulator / csdmpy dimension on the DATA's
+    ppm scale: offset in Hz divided by the spectrometer frequency.
+
+    mrsimulator computes every frequency with nu0 = gamma * B0, and LARMOR sets
+    B0 so that nu0 equals the spectrometer frequency SF (``larmor_MHz``): a
+    shielding of zeta ppm becomes zeta * SF Hz and the second-order shift uses
+    SF (measured to 0.02 %, paper/measurements/audit20/fix/h2_probe.py). Its
+    own ppm coordinates, however, divide by the IUPAC reference frequency of
+    the isotope (csdmpy's origin_offset), which differs from gamma * B0 by the
+    absolute shielding of the reference compound: 0.08 % for 27Al, 0.56 % for
+    119Sn, 1.4 % for 207Pb. Reading those ppm values directly stretched every
+    offset from delta_iso (sideband spacing, CSA span, quadrupolar shift and
+    width) by that ratio until 0.17.
+    """
+    c = dim.coordinates
+    if str(c.unit) == "ppm":
+        hz = np.asarray(c.value, float) * float(dim.origin_offset.to("Hz").value) * 1e-6
+    else:
+        hz = np.asarray(c.to("Hz").value, float)
+    return hz / float(larmor_MHz)
+
+
 def ppm_to_Hz(ppm: float, sfo_MHz: float) -> float:
     return ppm * sfo_MHz            # sfo in MHz, ppm·MHz = Hz
 

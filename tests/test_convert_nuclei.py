@@ -61,6 +61,24 @@ def test_measure_region():
     assert rows[1]["percent"] == pytest.approx(33.3, abs=0.5)
 
 
+def test_measure_fwhm_and_centre_against_analytic_lines():
+    """A Lorentzian of FWHM 4 read in a +-1 FWHM region is 4 wide (the old
+    region-minimum baseline read 18 % narrow), and the centre of a Gaussian
+    at 10 ppm with S/N 100 noise in the region -20 .. 80 ppm is 10 ppm (the
+    old noise pedestal pulled it 2.3 ppm towards the region's middle);
+    finding 07#2 / 07#4 of paper/measurements/audit20."""
+    from larmor import measure as M
+    x = np.linspace(-50.0, 100.0, 15001)
+    lor = 1.0 / (1.0 + ((x - 5.0) / 2.0) ** 2)
+    assert M.fwhm(x, lor, (1.0, 9.0)) == pytest.approx(4.0, abs=0.01)
+    rng = np.random.default_rng(7)
+    shifts = []
+    for _ in range(20):
+        y = np.exp(-4 * np.log(2) * ((x - 10.0) / 6.0) ** 2) + rng.normal(0.0, 0.01, x.size)
+        shifts.append(M.centre_of_mass(x, y, (-20.0, 80.0)) - 10.0)
+    assert abs(np.mean(shifts)) < 0.1 and np.max(np.abs(shifts)) < 0.6
+
+
 def test_measure_region_between_two_points_is_zero_not_a_crash():
     """The Integrals dialog seeds its first region from a view range pyqtgraph
     has not auto-ranged yet (0.4…0.6 ppm); on a ~1 ppm/point 27Al 1r that

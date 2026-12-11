@@ -27,10 +27,13 @@ def test_kernel_window_follows_the_data():
     sw, ref = engine.kernel_window(x_wide, 216.0)
     assert sw > engine.KERNEL_MIN_SW_HZ
     assert sw / 216.0 >= 12000.0                      # covers the axis in ppm
-    # a narrow axis keeps the historical window exactly (no silent change to
-    # every fit that already worked)
+    # the window is centred on 0 ppm (the kernel's delta_iso) and holds the
+    # data window translated by any position inside it: +-1.25 spans, never
+    # below the historical 150 kHz
     sw2, ref2 = engine.kernel_window(np.linspace(-100.0, 200.0, 1000), 130.3)
-    assert (sw2, ref2) == (engine.KERNEL_MIN_SW_HZ, 30.0)
+    assert (sw2, ref2) == (engine.KERNEL_MIN_SW_HZ, 0.0)
+    sw3, ref3 = engine.kernel_window(np.linspace(600.0, 1100.0, 1000), 130.3)
+    assert ref3 == 0.0 and sw3 / 130.3 >= 2 * 1.25 * 500.0
 
 
 def test_a_wide_czjzek_site_is_not_rendered_as_zero():
@@ -137,29 +140,45 @@ def test_czjzek_grid_ceiling_follows_the_requested_sigma():
     assert w10 > 1400.0                        # can now reach real 81Br widths
 
 
-def test_seed_probe_respects_the_experiment_spin_rate():
-    """The width->Cq probe used to be hard-coded static, under-seeding MAS
-    data: reproducing the same measured breadth under MAS needs a larger Cq
-    than under static (MAS narrows the second-order pattern). Same synthetic
-    spectrum, two rates -> the MAS seed must come out larger."""
+def _ct_data(nucleus, larmor, cq, rate, span, width):
     from larmor.recipe import Param, Recipe, SiteModel
     from larmor import engine
-
-    # a realistic wide 81Br CT pattern, simulated STATIC as the "data"
-    p = {"isotropic_chemical_shift_ppm": Param(0.0), "Cq_MHz": Param(30.0),
-         "eta": Param(0.5), "shift_fwhm_ppm": Param(20.0),
+    p = {"isotropic_chemical_shift_ppm": Param(0.0), "Cq_MHz": Param(cq),
+         "eta": Param(0.5), "shift_fwhm_ppm": Param(width),
          "amplitude": Param(1.0)}
-    r = Recipe(nucleus="81Br", larmor_frequency_MHz=216.0, spin_rate_Hz=0.0,
+    r = Recipe(nucleus=nucleus, larmor_frequency_MHz=larmor, spin_rate_Hz=rate,
                sites=[SiteModel("quad_ct", "s", p)])
-    x = np.linspace(-4000, 4000, 4001)
-    gx, y, _ = engine.simulate(r, exp_ppm=x)
+    gx, y, _ = engine.simulate(r, exp_ppm=np.linspace(-span, span, 4001))
+    return gx, y
 
+
+def test_seed_probe_respects_the_experiment_spin_rate():
+    """The width->Cq probe used to be hard-coded static, under-seeding MAS
+    data. Spinning faster than the static CT breadth (27Al, Cq 5 MHz at
+    130.3 MHz: about 9 kHz static, 30 kHz MAS) narrows the second-order
+    pattern, so the same breadth needs a larger Cq: MAS data seeded at its
+    own rate must land near the true coupling, the static probe well below."""
+    gx, y = _ct_data("27Al", 130.318, 5.0, 30000.0, 400.0, 2.0)
+    mas_seed = estimate.start_values("quad_ct", gx, y, "27Al", 130.318,
+                                     spin_rate_Hz=30000.0)
+    static_seed = estimate.start_values("quad_ct", gx, y, "27Al", 130.318,
+                                        spin_rate_Hz=0.0)
+    assert mas_seed["Cq_MHz"] == pytest.approx(5.0, rel=0.15)
+    assert static_seed["Cq_MHz"] < 0.7 * mas_seed["Cq_MHz"]
+
+
+def test_seed_probe_slow_spinning_follows_the_static_envelope():
+    """Spinning far slower than the CT breadth (81Br, Cq 30 MHz at 216 MHz:
+    about 840 kHz static, 20 kHz MAS) breaks the pattern into a sideband
+    manifold whose envelope follows the static powder pattern (Maricq and
+    Waugh, J. Chem. Phys. 70, 3300 (1979)), so the MAS probe must give the
+    static seed. Before 0.17 the probe kept a fixed number of sidebands that
+    covered only part of the manifold, measured a breadth 2.5 times too
+    small and seeded the coupling far too high."""
+    gx, y = _ct_data("81Br", 216.0, 30.0, 0.0, 4000.0, 20.0)
     static_seed = estimate.start_values("quad_ct", gx, y, "81Br", 216.0,
                                         spin_rate_Hz=0.0)
     mas_seed = estimate.start_values("quad_ct", gx, y, "81Br", 216.0,
                                      spin_rate_Hz=20000.0)
-    assert static_seed and mas_seed
-    # the static probe against static data must land near the true 30 MHz
     assert static_seed["Cq_MHz"] == pytest.approx(30.0, rel=0.35)
-    # and the MAS probe must ask for MORE coupling for the same breadth
-    assert mas_seed["Cq_MHz"] > static_seed["Cq_MHz"]
+    assert mas_seed["Cq_MHz"] == pytest.approx(static_seed["Cq_MHz"], rel=0.10)

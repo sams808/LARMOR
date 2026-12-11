@@ -43,6 +43,41 @@ class SimContext:
     larmor_MHz: float
     spin_rate_Hz: float
     x_ppm: np.ndarray           # ascending axis the site must be rendered on
+    #: (lo, hi) ppm of the DATA window the simulation windows are sized from
+    #: (site_sim_half_width); None = the ends of x_ppm. The fit's
+    #: window-restricted context sets it to the full axis, so the solver and
+    #: the returned curve use the same kernel.
+    window_ppm: tuple | None = None
+
+
+#: simulation windows (single-site patterns, full-window kernels) are centred
+#: on 0 ppm with this many data spans on each side (site_sim_half_width)
+SITE_WINDOW_SPANS = 1.25
+
+
+def site_data_window(ctx: "SimContext") -> tuple[float, float]:
+    """(lo, hi) of the data window ``ctx`` stands for."""
+    if ctx.window_ppm is not None:
+        lo, hi = (float(v) for v in ctx.window_ppm)
+    else:
+        x = np.asarray(ctx.x_ppm, float)
+        lo, hi = float(x.min()), float(x.max())
+    return min(lo, hi), max(lo, hi)
+
+
+def site_sim_half_width(ctx: "SimContext") -> float:
+    """Half-width W (ppm) of the simulation window [-W, W] of a pattern
+    simulated at delta_iso = 0 and translated to its position.
+
+    The translated pattern is read at x - delta_iso for every data point x,
+    so the window must hold [lo - delta_iso, hi - delta_iso]: with W = 1.25
+    data spans it does for any delta_iso within a quarter span of the data
+    window. Until 0.17 the simulation window WAS the data window, which holds
+    0 ppm only by accident: a 207Pb site at 1500 ppm on a 1000-2000 ppm axis, a
+    19F line at -120 ppm or a carbonyl manifold rendered as zero or cut
+    (paper/measurements/audit20, findings 03#0, 04#1, 06#0)."""
+    lo, hi = site_data_window(ctx)
+    return SITE_WINDOW_SPANS * max(hi - lo, 1e-6)
 
 
 @dataclass(frozen=True)

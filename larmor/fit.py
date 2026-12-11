@@ -8,6 +8,7 @@ with full error propagation.
 """
 from __future__ import annotations
 
+import dataclasses
 import re
 import warnings
 from dataclasses import dataclass
@@ -661,7 +662,11 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
     if grid_restrictable(recipe):
         margin = site_width_margin(recipe.sites)
         sel_pad = (exp_ppm >= lo - margin) & (exp_ppm <= hi + margin)
-        ctx = make_context(recipe, exp_ppm=exp_ppm[sel_pad])
+        # same simulation windows (kernel, single-site grid) as ctx_full: the
+        # solver must minimise the curve the fit returns (finding 06#2)
+        ctx = dataclasses.replace(
+            make_context(recipe, exp_ppm=exp_ppm[sel_pad]),
+            window_ppm=(float(np.min(exp_ppm)), float(np.max(exp_ppm))))
     else:
         ctx = ctx_full
 

@@ -84,10 +84,15 @@ def latex_table(recipe: dict, quant: dict | None = None,
     for key, head, fmt in _COLS:
         if any(key in s.get("params", {}) for s in sites):
             present.append((key, head, fmt))
+    # keyed by the row's site id ("s<i>", the recipe order), not its label:
+    # two lines may share a label (the shipped 11B example has two "BO3"), and
+    # a label key gave both the last one's population (23.1 % printed for a
+    # 35.1 % line; finding 07#1 of paper/measurements/audit20)
     pops = {}
     if quant:
-        for r in quant.get("rows", []):
-            pops[r.get("label")] = (r.get("fraction_pct"), r.get("fraction_err_pct"))
+        for k, r in enumerate(quant.get("rows", [])):
+            pops[str(r.get("site") or f"s{k}")] = (r.get("fraction_pct"),
+                                                   r.get("fraction_err_pct"))
 
     ncol = 1 + len(present) + 1
     lines = [r"\begin{table}[h]", r"\centering",
@@ -99,7 +104,7 @@ def latex_table(recipe: dict, quant: dict | None = None,
     # only the kinds that occurred, so an all-free recipe prints exactly the
     # plain table
     entries: list[tuple[str, paramstatus.ParamStatus]] = []
-    for s in sites:
+    for i_site, s in enumerate(sites):
         params = s.get("params", {})
         label_s = s.get("label") or s.get("model", "")
         model_s = s.get("model")
@@ -115,7 +120,7 @@ def latex_table(recipe: dict, quant: dict | None = None,
                 if st.kind not in ("free", "default"):
                     entries.append((f"{label_s} {head}", st))
                 row.append(_fmt(float(v), e, fmt, st))
-        frac, ferr = pops.get(label_s, (None, None))
+        frac, ferr = pops.get(f"s{i_site}", (None, None))
         # the population inherits the amplitude's status: a held (or zeroed)
         # amplitude is not a fitted population
         amp_st = paramstatus.param_status(model_s, "amplitude", params.get("amplitude"))

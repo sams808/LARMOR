@@ -29,7 +29,7 @@ def _centroid(npts_target):
     from larmor import engine
     from larmor.recipe import Param, Recipe, SiteModel
     need = npts_target * engine.KERNEL_MIN_SW_HZ / engine.KERNEL_SETTINGS["npts"] + 10.0
-    span = need / (engine.KERNEL_SPAN_MARGIN * L_MHZ)
+    span = need / (2.0 * engine.KERNEL_SPAN_MARGIN * L_MHZ)
     x = np.linspace(30.0 - span / 2, 30.0 + span / 2, 4096)
     rec = Recipe(nucleus="27Al", larmor_frequency_MHz=L_MHZ, spin_rate_Hz=26000.0, sites=[
         SiteModel(model="czjzek", label="t", params={

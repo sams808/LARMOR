@@ -75,9 +75,8 @@ def simulate_single_site(nucleus: str, larmor_khz: int, mas_hz: int,
         if weights is not None:
             yk = weights[k] * yk
         y = yk if y is None else y + yk
-    coords = sim.methods[0].simulation.x[0].coordinates
-    x = coords.value if str(coords.unit) == "ppm" \
-        else coords.to("Hz").value / larmor_MHz
+    from larmor.convert import mrsim_axis_ppm
+    x = mrsim_axis_ppm(sim.methods[0].simulation.x[0], larmor_MHz)
     order = np.argsort(x)
     xo = np.array(np.asarray(x, float)[order]); yo = np.array(y[order], float)
     xo.flags.writeable = False; yo.flags.writeable = False
@@ -133,9 +132,24 @@ SIM_POINTS_MAX = 32768
 
 
 def sim_points(n_axis: int) -> int:
-    """Number of points of the cached single-site simulation for an axis of
-    ``n_axis`` points (see SIM_POINTS_MIN)."""
+    """Number of points per data span of the cached single-site simulation
+    for an axis of ``n_axis`` points (see SIM_POINTS_MIN)."""
     return int(min(SIM_POINTS_MAX, max(SIM_POINTS_MIN, 2 * int(n_axis))))
+
+
+def sim_grid(ctx) -> tuple[float, float, int]:
+    """(x0, x1, npts) of the cached single-site simulation for ``ctx``: the
+    window [-W, W] of models.base.site_sim_half_width, at the point density
+    sim_points gives one data span, rounded up to an EVEN count (0 Hz then
+    sits on a grid point, and mrsimulator bins an odd count half a point off;
+    see engine.kernel_npts). W is rounded to the 0.01 ppm of the cache key."""
+    from larmor.models.base import site_data_window, site_sim_half_width
+
+    lo, hi = site_data_window(ctx)
+    w = round(site_sim_half_width(ctx), 2)
+    n = int(np.ceil(sim_points(len(ctx.x_ppm)) * 2.0 * w / max(hi - lo, 1e-6)))
+    n += n % 2
+    return -w, w, n
 
 
 def render_single_site(v: dict, ctx, *, cq_key: str | None = None,
@@ -143,7 +157,8 @@ def render_single_site(v: dict, ctx, *, cq_key: str | None = None,
                        zeta_key: str | None = None,
                        eta_cs_key: str | None = None,
                        ct_only: bool = True, n_ssb: int = 16) -> np.ndarray:
-    """Common render path: simulate (cached), shift, broaden, scale.
+    """Common render path: simulate (cached) at delta_iso = 0 on the window
+    of sim_grid, shift, broaden, scale.
 
     The simulations are cached on integer keys (C_Q in kHz, eta in 1/1000,
     zeta in 1/100 ppm). The pattern for the exact parameters is the linear
@@ -156,10 +171,9 @@ def render_single_site(v: dict, ctx, *, cq_key: str | None = None,
     MHz: eta stayed at the start value 0.5000 with no error bar,
     paper/measurements/crystalline/fit_thenardite.py, 2026-12-08).
     """
-    from larmor.models.quadrupolar import _broaden_shift
+    from larmor.models.quadrupolar import _at_points, _broaden
 
-    x0, x1 = float(ctx.x_ppm[0]), float(ctx.x_ppm[-1])
-    npts = sim_points(len(ctx.x_ppm))
+    x0, x1, npts = sim_grid(ctx)
     axes = [
         _corners(float(v[cq_key]), 1e-3) if cq_key else [(0, 1.0)],
         _corners(float(v.get(eta_q_key, 0.0)), 1e-3, hi=1.0) if eta_q_key else [(0, 1.0)],
@@ -177,13 +191,11 @@ def render_single_site(v: dict, ctx, *, cq_key: str | None = None,
                     x_k, y_k = simulate_single_site(
                         ctx.nucleus, int(round(ctx.larmor_MHz * 1000)),
                         int(round(ctx.spin_rate_Hz)), kq, ke, kz, kc,
-                        ct_only, n_ssb, round(x0, 2), round(x1, 2), npts)
+                        ct_only, n_ssb, x0, x1, npts)
                     if xs is None:
                         xs, ys = x_k, w * y_k
                     else:
                         ys = ys + w * y_k
-    y = _broaden_shift(xs, ys, v["isotropic_chemical_shift_ppm"],
-                       v["shift_fwhm_ppm"])
-    peak = y.max()
-    y = v["amplitude"] * (y / peak) if peak > 0 else y
-    return np.interp(ctx.x_ppm, xs, y, left=0.0, right=0.0)
+    y = _broaden(xs, ys, v["shift_fwhm_ppm"])
+    return _at_points(xs, y, v["isotropic_chemical_shift_ppm"], v["amplitude"],
+                      ctx.x_ppm)

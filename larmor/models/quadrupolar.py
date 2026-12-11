@@ -14,7 +14,8 @@ from __future__ import annotations
 
 import numpy as np
 
-from larmor.models.base import Model, ParamDef, SimContext, register
+from larmor.models.base import (Model, ParamDef, SimContext, register,
+                                 site_data_window)
 #: upper bound offered for a discrete Cq. 40 MHz was arbitrary and too low
 #: for the heavy quadrupolar halides this program is used on -- a real 81Br
 #: glass needs ~34 MHz, so the old ceiling sat right on top of the answer.
@@ -61,13 +62,35 @@ def _gauss_blur(y: np.ndarray, sigma_pts: float) -> np.ndarray:
 
 def _broaden_shift(x: np.ndarray, y: np.ndarray, pos_ppm: float,
                    fwhm_ppm: float) -> np.ndarray:
-    """Translate a delta_iso=0 lineshape to pos and apply Gaussian broadening."""
+    """Translate a delta_iso=0 lineshape to pos ON ITS OWN GRID and apply
+    Gaussian broadening. Only right when the grid holds both the pattern and
+    the translated pattern; the renders use _broaden + _at_points instead."""
     y = np.interp(x - pos_ppm, x, y, left=0.0, right=0.0)
+    return _broaden(x, y, fwhm_ppm)
+
+
+def _broaden(x: np.ndarray, y: np.ndarray, fwhm_ppm: float) -> np.ndarray:
+    """Gaussian broadening of ``y`` sampled on the uniform axis ``x``."""
     dppm = abs(x[1] - x[0])
     sigma_pts = _clamp_fwhm(x, fwhm_ppm) * FWHM_TO_SIGMA / dppm
     if sigma_pts > 0.05:
         y = _gauss_blur(y, sigma_pts)
     return y
+
+
+def _at_points(xs: np.ndarray, y: np.ndarray, pos_ppm: float, amplitude: float,
+               x_out: np.ndarray) -> np.ndarray:
+    """A delta_iso = 0 pattern ``y`` (on the ascending grid ``xs``) placed at
+    ``pos_ppm``, scaled to peak height ``amplitude`` and evaluated at
+    ``x_out``: y(x_out - pos), one linear interpolation, zero beyond the grid.
+    Translating on the simulation grid first and interpolating onto x_out
+    afterwards (until 0.17) needed a grid that held the DATA as well as the
+    pattern; a grid centred on 0 ppm (models.base.site_sim_half_width) does not
+    hold data far from 0 ppm."""
+    peak = float(np.max(y)) if np.size(y) else 0.0
+    out = np.interp(np.asarray(x_out, float) - float(pos_ppm), xs, y,
+                    left=0.0, right=0.0)
+    return amplitude * (out / peak) if peak > 0 else out
 
 
 def _czjzek_fwhm(v: dict) -> float:
@@ -173,7 +196,7 @@ def _kernel_for(ctx: SimContext, needed_cq_MHz: float,
     default)."""
     from larmor import engine
 
-    sw, ref = engine.kernel_window(ctx.x_ppm, ctx.larmor_MHz)
+    sw, ref = engine.kernel_window(site_data_window(ctx), ctx.larmor_MHz)
     # the ladder steps below 25 MHz belong to the narrow path, and to
     # ext_czjzek (its C_Q spread can be far below one 25 MHz node step);
     # the Czjzek family's full-window kernel keeps its historical 25 MHz floor
@@ -249,19 +272,16 @@ def _narrow_kernel(ctx: SimContext, needed_cq_MHz: float):
     """The narrow kernel for ``needed_cq_MHz``, or None when the ladder step
     is above NARROW_CQ_MAX_MHZ."""
     from larmor import engine
-    from mrsimulator.spin_system.isotope import Isotope
 
     cq_max = engine.kernel_cq_max(float(needed_cq_MHz))
     if cq_max > NARROW_CQ_MAX_MHZ or ctx.larmor_MHz <= 0:
         return None
     lo, hi = _narrow_window_ppm(ctx.nucleus, ctx.larmor_MHz, ctx.spin_rate_Hz, cq_max)
-    iso = Isotope(symbol=ctx.nucleus)
-    origin_MHz = float(iso.B0_to_ref_freq(ctx.larmor_MHz / abs(iso.gyromagnetic_ratio))) / 1e6
-    sw = (hi - lo) * origin_MHz
+    sw = (hi - lo) * ctx.larmor_MHz
     step = sw / NARROW_NPTS
     # 0 Hz (the kernel's delta_iso) exactly on a grid point: a near-delta
     # row lands on it instead of half a point away
-    ref_hz = round(0.5 * (lo + hi) * origin_MHz / step) * step
+    ref_hz = round(0.5 * (lo + hi) * ctx.larmor_MHz / step) * step
     return engine.build_kernel(
         ctx.nucleus, ctx.larmor_MHz, ctx.spin_rate_Hz, sw_Hz=sw,
         npts=NARROW_NPTS, ref_offset_ppm=ref_hz / ctx.larmor_MHz,
@@ -357,17 +377,6 @@ def _reweight(kernel, key: tuple, compute):
     return hit
 
 
-def _finish(kernel, y: np.ndarray, v: dict, ctx: SimContext) -> np.ndarray:
-    """Peak-normalise to the site amplitude and move from the kernel axis to
-    the context axis (no interpolation when they coincide)."""
-    peak = y.max()
-    y = v["amplitude"] * (y / peak) if peak > 0 else y
-    if kernel.x_ppm.shape == ctx.x_ppm.shape and \
-            np.allclose(kernel.x_ppm, ctx.x_ppm):
-        return y
-    return np.interp(ctx.x_ppm, kernel.x_ppm, y, left=0.0, right=0.0)
-
-
 def _render_narrow(v: dict, ctx: SimContext, nk, w: np.ndarray, key: tuple,
                    shifts_ppm: np.ndarray | None = None):
     """A Czjzek-family line from the narrow kernel ``nk`` with row weights
@@ -406,9 +415,9 @@ def _render_czjzek(v: dict, ctx: SimContext) -> np.ndarray:
     sigma = float(v["sigma_Cq_MHz"])
     y = _reweight(kernel, ("czjzek", sigma),
                   lambda: kernel.weights(sigma) @ kernel.K)
-    y = _broaden_shift(kernel.x_ppm, y, v["isotropic_chemical_shift_ppm"],
-                       _czjzek_fwhm(v))
-    return _finish(kernel, y, v, ctx)
+    y = _broaden(kernel.x_ppm, y, _czjzek_fwhm(v))
+    return _at_points(kernel.x_ppm, y, v["isotropic_chemical_shift_ppm"],
+                      v["amplitude"], ctx.x_ppm)
 
 
 register(Model(
@@ -679,9 +688,9 @@ def _render_czjzek_d(v: dict, ctx: SimContext) -> np.ndarray:
         return w @ kernel.K
 
     y = _reweight(kernel, ("czjzek_d", sigma, d), _basis)
-    y = _broaden_shift(kernel.x_ppm, y, v["isotropic_chemical_shift_ppm"],
-                       _czjzek_fwhm(v))
-    return _finish(kernel, y, v, ctx)
+    y = _broaden(kernel.x_ppm, y, _czjzek_fwhm(v))
+    return _at_points(kernel.x_ppm, y, v["isotropic_chemical_shift_ppm"],
+                      v["amplitude"], ctx.x_ppm)
 
 
 register(Model(
@@ -777,10 +786,10 @@ def _render_czjzek_corr(v: dict, ctx: SimContext) -> np.ndarray:
     # pivot at <C_Q>: pos stays the ensemble-MEAN shift for any slope and the
     # centre of gravity is slope-invariant (sum_q wq (C_Q - <C_Q>) = 0), so
     # pos and slope are decorrelated in the fit
-    shifts = pos + slope * (kernel.cq_grid_MHz - cq_mean)
+    shifts = slope * (kernel.cq_grid_MHz - cq_mean)
     y = _shift_sum(kernel.x_ppm, Y, shifts, weights=wq)
-    y = _broaden_shift(kernel.x_ppm, y, 0.0, _czjzek_fwhm(v))
-    return _finish(kernel, y, v, ctx)
+    y = _broaden(kernel.x_ppm, y, _czjzek_fwhm(v))
+    return _at_points(kernel.x_ppm, y, pos, v["amplitude"], ctx.x_ppm)
 
 
 register(Model(
@@ -902,7 +911,7 @@ def _render_amorphous(v: dict, ctx: SimContext) -> np.ndarray:
     out = _render_amorphous_narrow(v, ctx)
     if out is not None:
         return out
-    sw, ref = engine.kernel_window(ctx.x_ppm, ctx.larmor_MHz)
+    sw, ref = engine.kernel_window(site_data_window(ctx), ctx.larmor_MHz)
     kernel = engine.build_kernel(
         ctx.nucleus, ctx.larmor_MHz, ctx.spin_rate_Hz, sw_Hz=sw,
         npts=min(engine.kernel_npts(sw), 16384),
@@ -959,7 +968,9 @@ def _render_quad_ct(v: dict, ctx: SimContext) -> np.ndarray:
     from larmor.models._singlesite import render_single_site
 
     return render_single_site(v, ctx, cq_key="Cq_MHz", eta_q_key="eta",
-                              ct_only=True, n_ssb=8)
+                              ct_only=True,
+                              n_ssb=ct_n_ssb(ctx.nucleus, ctx.larmor_MHz,
+                                             ctx.spin_rate_Hz, float(v["Cq_MHz"])))
 
 
 register(Model(
@@ -991,6 +1002,51 @@ register(Model(
 #: 23Na, eta 0, 64 sidebands): |error| <= 0.006 ppm up to 0.75, then -0.04 ppm
 #: at 0.85, -0.17 at 0.90 and -0.57 (27Al) / -1.59 ppm (23Na) at 0.95.
 SSB_REACH_FRACTION = 0.7
+
+
+#: sideband counts of central-transition simulations (ct_n_ssb)
+CT_SSB_FLOOR = 16
+CT_SSB_CEILING = 512
+
+
+def ct_static_half_extent_Hz(nucleus: str, larmor_MHz: float, cq_MHz: float) -> float:
+    """Largest distance (Hz) of the STATIC second-order central-transition
+    pattern from delta_iso, for any eta: 12 q, q being the eta = 1 isotropic
+    shift scale of _narrow_window_ppm (whose static window -12 q .. 8 q holds
+    every pattern)."""
+    from mrsimulator.spin_system.isotope import Isotope
+
+    i = float(Isotope(symbol=nucleus).spin)
+    if i < 1.0 or larmor_MHz <= 0:
+        return 0.0
+    f = (i * (i + 1.0) - 0.75) / (i ** 2 * (2.0 * i - 1.0) ** 2)
+    q_ppm = 0.075 * (abs(cq_MHz) / larmor_MHz) ** 2 * f * (4.0 / 3.0) * 1e6
+    return 12.0 * q_ppm * larmor_MHz
+
+
+def ct_n_ssb(nucleus: str, larmor_MHz: float, spin_rate_Hz: float,
+             cq_MHz: float, zeta_ppm: float = 0.0,
+             floor: int = CT_SSB_FLOOR, ceiling: int = CT_SSB_CEILING) -> int:
+    """Sidebands a central-transition simulation needs: the instantaneous
+    frequency sweeps the static pattern (second-order quadrupolar extent plus
+    |zeta| of a shielding tensor) once per rotor period, and that excursion
+    must stay within SSB_REACH_FRACTION of the half-span the sidebands cover
+    (the rule of _n_ssb_satellites); a power of two, at least ``floor``.
+
+    Until 0.17 the Czjzek-family kernel used 4 sidebands, quad_ct 8 and quad_csa
+    16, whatever the breadth and the spin rate. Four Fourier samples per rotor
+    period cannot carry the second-order frequency, whose harmonics reach
+    4 nu_r: kernel rows missed the analytic CT centre of gravity by 1.3 to 34 ppm
+    (27Al C_Q 7.5-10 MHz, 23Na 3.8-5 MHz, 10-14 kHz) and a Czjzek fit of exact
+    data returned delta_iso 0.1-0.5 ppm low, dCS 2-18 % high, sigma 1-4 % low
+    (paper/measurements/audit20, findings 01#0 and 04#2)."""
+    if not spin_rate_Hz or spin_rate_Hz <= 0:
+        return int(floor)
+    half = (ct_static_half_extent_Hz(nucleus, larmor_MHz, cq_MHz)
+            + abs(float(zeta_ppm)) * float(larmor_MHz))
+    need = int(np.ceil(2.0 * half / (SSB_REACH_FRACTION * spin_rate_Hz))) + 2
+    n = 1 << int(np.ceil(np.log2(max(need, int(floor)))))
+    return int(min(max(n, int(floor)), int(ceiling)))
 
 
 def _n_ssb_satellites(cq_MHz: float, eta: float, ctx: SimContext,
@@ -1053,7 +1109,10 @@ def _render_quad_csa(v: dict, ctx: SimContext) -> np.ndarray:
 
     return render_single_site(v, ctx, cq_key="Cq_MHz", eta_q_key="eta_q",
                               zeta_key="zeta_ppm", eta_cs_key="eta_cs",
-                              ct_only=True, n_ssb=16)
+                              ct_only=True,
+                              n_ssb=ct_n_ssb(ctx.nucleus, ctx.larmor_MHz,
+                                             ctx.spin_rate_Hz, float(v["Cq_MHz"]),
+                                             zeta_ppm=float(v["zeta_ppm"])))
 
 
 register(Model(

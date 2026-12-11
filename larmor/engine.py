@@ -162,6 +162,13 @@ class kernel_build_feedback:
 KERNEL_DISK_CACHE_MB = 2048.0
 
 
+#: version of the kernel CONSTRUCTION, part of every disk file's stamp: a
+#: file written by an older construction is never reused. 2 = 0.17 (sideband
+#: count per C_Q column, axis Hz / larmor_MHz); unversioned files before it
+#: held 4-sideband kernels on mrsimulator's reference-frequency ppm scale.
+KERNEL_BUILD_VERSION = 2
+
+
 def _disk_cache_dir():
     import os
     from pathlib import Path
@@ -185,7 +192,7 @@ def _disk_key_file(key: tuple):
         return None
     import mrsimulator
 
-    stamp = f"{key!r}|mrsim={mrsimulator.__version__}"
+    stamp = f"{key!r}|mrsim={mrsimulator.__version__}|build={KERNEL_BUILD_VERSION}"
     return d / (hashlib.sha1(stamp.encode()).hexdigest() + ".npz")
 
 
@@ -318,6 +325,8 @@ def _build_kernel_uncached(key, nucleus, larmor_MHz, spin_rate_Hz, sw_Hz, npts,
     from mrsimulator.spin_system.isotope import Isotope
     from mrsimulator.utils.collection import single_site_system_generator
 
+    from larmor.convert import mrsim_axis_ppm
+
     B0 = larmor_MHz / abs(Isotope(symbol=nucleus).gyromagnetic_ratio)
     cq_grid = np.linspace(0.05, cq_max_MHz, n_cq)
     eta_grid = np.linspace(0, 1, n_eta)
@@ -338,39 +347,53 @@ def _build_kernel_uncached(key, nucleus, larmor_MHz, spin_rate_Hz, sw_Hz, npts,
             count=npts, spectral_width=sw_Hz,
             reference_offset=ref_offset_ppm * larmor_MHz)],
     )
-    # the (Cq, eta) systems are simulated in CHUNKS so a 23 s wideline build
-    # can report progress and be cancelled between chunks (each system is
-    # independent; per-chunk outputs concatenate in grid order). Verified
-    # bit-identical to the old monolithic run in tests/test_engine_fit.py.
+    # Every C_Q column of the grid is simulated with the sideband count its
+    # largest C_Q needs (models.quadrupolar.ct_n_ssb): small C_Q needs few,
+    # the top of a 25 MHz grid at 10 kHz a few hundred. One count for the
+    # whole grid (4 until 0.17) either wasted time on the small rows or got
+    # the large ones wrong. The systems are simulated in CHUNKS so a wideline
+    # build can report progress and be cancelled between chunks (each system
+    # is independent: decompose_spectrum = "spin_system"); every row is put
+    # back at its grid index (eta-major, i_eta * n_cq + i_cq).
+    from larmor.models.quadrupolar import ct_n_ssb
+
+    n_ssb_col = np.array([ct_n_ssb(nucleus, larmor_MHz, spin_rate_Hz, float(c))
+                          for c in cq_grid])
+    work = []                                     # (n_ssb, [system indices])
+    for nsb in np.unique(n_ssb_col):
+        cols = np.flatnonzero(n_ssb_col == nsb)
+        idx = (np.arange(n_eta)[:, None] * n_cq + cols[None, :]).ravel()
+        work.append((int(nsb), np.sort(idx)))
     cb = _BUILD_FEEDBACK.get("cb")
     cancel = _BUILD_FEEDBACK.get("cancel")
     n_chunks = _n_chunks(len(systems)) if (cb or cancel) else 1
-    bounds = np.linspace(0, len(systems), n_chunks + 1).astype(int)
-    rows, x = [], None
-    for ci in range(n_chunks):
+    # split every group in proportion to its size, at least one piece each
+    pieces = []
+    for nsb, idx in work:
+        k = max(1, int(round(n_chunks * idx.size / len(systems))))
+        pieces.extend((nsb, part) for part in np.array_split(idx, k) if part.size)
+    K, x = None, None
+    for ci, (nsb, part) in enumerate(pieces):
         if cancel is not None and cancel():
             raise KernelBuildCancelled(
-                f"kernel build cancelled at chunk {ci}/{n_chunks}")
-        chunk = systems[bounds[ci]:bounds[ci + 1]]
-        if not chunk:
-            continue
-        sim = Simulator(spin_systems=chunk, methods=[method])
+                f"kernel build cancelled at chunk {ci}/{len(pieces)}")
+        sim = Simulator(spin_systems=[systems[i] for i in part], methods=[method])
         sim.config.decompose_spectrum = "spin_system"
-        sim.config.number_of_sidebands = 4
+        sim.config.number_of_sidebands = nsb
         sim.run()
         ds = sim.methods[0].simulation
-        coords = ds.x[0].coordinates
-        x = (coords.value if str(coords.unit) == "ppm"
-             else coords.to("Hz").value / larmor_MHz)
-        # float32: the basis is a simulation on a coarse (Cq, eta) grid whose
-        # own quantisation dwarfs 1e-7 relative precision; halves both memory
-        # AND the weights @ K multiply in every residual evaluation.
-        # Example-fit RMSDs verified unchanged to <0.1 % against float64.
-        rows.extend(np.asarray(dv.components[0].real, dtype=np.float32)
-                    for dv in ds.y)
+        x = mrsim_axis_ppm(ds.x[0], larmor_MHz)
+        if K is None:
+            # float32: the basis is a simulation on a coarse (Cq, eta) grid
+            # whose own quantisation dwarfs 1e-7 relative precision; halves
+            # both memory AND the weights @ K multiply in every residual
+            # evaluation. Example-fit RMSDs verified unchanged to <0.1 %
+            # against float64.
+            K = np.zeros((len(systems), x.size), dtype=np.float32)
+        for i, dv in zip(part, ds.y):
+            K[i] = np.asarray(dv.components[0].real, dtype=np.float32)
         if cb is not None:
-            cb(ci + 1, n_chunks)
-    K = np.array(rows)
+            cb(ci + 1, len(pieces))
     order = np.argsort(x)
     kernel = CzjzekKernel(x_ppm=np.asarray(x)[order], K=K[:, order],
                           cq_grid_MHz=cq_grid, eta_grid=eta_grid)
@@ -389,8 +412,8 @@ def _build_kernel_uncached(key, nucleus, larmor_MHz, spin_rate_Hz, sw_Hz, npts,
 #: all zeros, and ext_czjzek could not produce a pattern wider than ~694 ppm no
 #: matter what Cq was asked for.
 KERNEL_MIN_SW_HZ = 150000.0
-#: how much wider than the data the kernel is built, so a pattern can spill
-#: past the fit window without being clipped
+#: half-width of the kernel window in data spans (kernel_window), the same
+#: rule as models.base.SITE_WINDOW_SPANS
 KERNEL_SPAN_MARGIN = 1.25
 #: the kernel's (Cq, eta) GRID ceiling. Fixing the spectral window alone was
 #: not enough: the grid stopped at 25 MHz, so a Czjzek distribution whose
@@ -423,29 +446,29 @@ def kernel_axis_ppm(nucleus: str, larmor_MHz: float, sw_Hz: float, npts: int,
     ``x_ppm`` (23 s and ~115 MB thrown away on a cold wideline dataset, the
     documented "two kernel builds" defect). The axis is pure arithmetic:
     mrsimulator's spectral dimension is ``(arange(n) - n//2) * (sw/n) + ro``
-    in Hz, converted to ppm against the isotope's REFERENCE frequency
-    (``Isotope.B0_to_ref_freq(B0)``, csdmpy's origin_offset) -- which differs
-    from the bare gamma*B0 by the IUPAC reference ratio (0.08 % for 27Al,
-    ~0.45 ppm at 550 ppm), so dividing by ``larmor_MHz`` would NOT reproduce
-    the kernel axis. Verified bin-exact against a real build in
-    tests/test_engine_fit.py.
+    in Hz, read back on the data's ppm scale (Hz / larmor_MHz,
+    convert.mrsim_axis_ppm). Until 0.17 the kernel axis was mrsimulator's own
+    ppm, Hz / (IUPAC reference frequency), 0.08 % off for 27Al and 1.4 % for
+    207Pb. Verified bin-exact against a real build in tests/test_engine_fit.py.
     """
-    from mrsimulator.spin_system.isotope import Isotope
-
-    iso = Isotope(symbol=nucleus)
-    B0 = larmor_MHz / abs(iso.gyromagnetic_ratio)
-    origin_Hz = float(iso.B0_to_ref_freq(B0))
     hz = ((np.arange(int(npts)) - int(npts) // 2) * (sw_Hz / int(npts))
           + ref_offset_ppm * larmor_MHz)
-    x = hz / origin_Hz * 1e6
+    x = hz / float(larmor_MHz)
     return np.sort(x)
 
 
 def kernel_window(x_ppm, larmor_MHz: float) -> tuple[float, float]:
-    """(sw_Hz, ref_offset_ppm) for a kernel that COVERS ``x_ppm``.
+    """(sw_Hz, ref_offset_ppm) of the full-window kernel for the data window
+    ``x_ppm`` (an axis, or its (lo, hi) ends).
 
-    Never narrower than the historical 150 kHz, so every axis that already
-    fitted keeps its kernel; only a wider request extends it.
+    The kernel's rows are patterns at delta_iso = 0 that a render translates
+    to the site's position, so the window is centred on 0 ppm and holds the
+    data window translated by any position within a quarter span of it:
+    [-W, W] with W = KERNEL_SPAN_MARGIN data spans (models.base.
+    site_sim_half_width), never narrower than KERNEL_MIN_SW_HZ. Until 0.17
+    it was 150 kHz about +30 ppm, or 1.25 spans about the middle of the data,
+    and a line far from 0 ppm rendered as zero or lost a tail (findings 03#0,
+    06#2, 13#1 of paper/measurements/audit20).
     """
     if x_ppm is None or larmor_MHz <= 0:
         return KERNEL_MIN_SW_HZ, 30.0
@@ -453,10 +476,8 @@ def kernel_window(x_ppm, larmor_MHz: float) -> tuple[float, float]:
     if x.size < 2:
         return KERNEL_MIN_SW_HZ, 30.0
     lo, hi = float(np.min(x)), float(np.max(x))
-    need = (hi - lo) * KERNEL_SPAN_MARGIN * larmor_MHz
-    if need <= KERNEL_MIN_SW_HZ:
-        return KERNEL_MIN_SW_HZ, 30.0      # unchanged: the historical window
-    return float(need), 0.5 * (lo + hi)
+    need = 2.0 * (hi - lo) * KERNEL_SPAN_MARGIN * larmor_MHz
+    return float(max(need, KERNEL_MIN_SW_HZ)), 0.0
 
 
 def kernel_npts(sw_Hz: float) -> int:

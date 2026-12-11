@@ -120,9 +120,8 @@ def _zeta_ensemble(nucleus: str, larmor_MHz: float, mas_hz: float,
     sim.config.number_of_sidebands = int(n_ssb)
     sim.run()
     ds = sim.methods[0].simulation
-    coords = ds.x[0].coordinates
-    x = coords.value if str(coords.unit) == "ppm" \
-        else coords.to("Hz").value / larmor_MHz
+    from larmor.convert import mrsim_axis_ppm
+    x = mrsim_axis_ppm(ds.x[0], larmor_MHz)
     y = np.asarray(ds.y[0].components[0].real, float)
     order = np.argsort(x)
     out = (np.asarray(x, float)[order], y[order])
@@ -148,22 +147,21 @@ def _render_csa_czjzek(v: dict, ctx: SimContext) -> np.ndarray:
     Gaussian bin masses in area, are spaced finely enough for the edges of
     a static pattern (_zeta_nodes), and the sideband count is sized like
     csa_mas' (_n_ssb_for) from the largest node |ζ|."""
-    from larmor.models._singlesite import sim_points
-    from larmor.models.quadrupolar import _broaden_shift
+    from larmor.models._singlesite import sim_grid
+    from larmor.models.quadrupolar import _at_points, _broaden
 
     z0 = float(v["zeta_ppm"])
     sig = max(float(v.get("sigma_zeta_ppm", 20.0)), 0.0)
     fwhm = float(v["shift_fwhm_ppm"])
     zs, w = _zeta_nodes(z0, sig, _resolution_ppm(fwhm, ctx))
-    x0, x1 = float(ctx.x_ppm[0]), float(ctx.x_ppm[-1])
+    x0, x1, npts = sim_grid(ctx)
     xs, ys = _zeta_ensemble(
         ctx.nucleus, float(ctx.larmor_MHz), float(ctx.spin_rate_Hz), zs, w,
         float(v["eta"]), _n_ssb_for(float(np.max(np.abs(zs))), ctx),
-        x0, x1, sim_points(len(ctx.x_ppm)))
-    y = _broaden_shift(xs, ys, v["isotropic_chemical_shift_ppm"], fwhm)
-    peak = y.max()
-    y = v["amplitude"] * (y / peak) if peak > 0 else y
-    return np.interp(ctx.x_ppm, xs, y, left=0.0, right=0.0)
+        x0, x1, npts)
+    y = _broaden(xs, ys, fwhm)
+    return _at_points(xs, y, v["isotropic_chemical_shift_ppm"], v["amplitude"],
+                      ctx.x_ppm)
 
 
 register(Model(

@@ -29,18 +29,18 @@ def _reference(cq_MHz, eta, pos, dcs, x_out):
 
     iso = Isotope(symbol="11B")
     b0 = NU0 / abs(iso.gyromagnetic_ratio)
-    origin = float(iso.B0_to_ref_freq(b0)) / 1e6          # csdmpy's ppm origin (MHz)
     dx, n = 0.005, 16000                                  # 0.005 ppm, -40 .. +40 ppm
     sys_ = SpinSystem(sites=[Site(isotope="11B", isotropic_chemical_shift=0.0,
                                   quadrupolar={"Cq": cq_MHz * 1e6, "eta": eta})])
     m = BlochDecayCTSpectrum(channels=["11B"], magnetic_flux_density=b0, rotor_frequency=MAS,
                              spectral_dimensions=[SpectralDimension(
-                                 count=n, spectral_width=n * dx * origin, reference_offset=0.0)])
+                                 count=n, spectral_width=n * dx * NU0, reference_offset=0.0)])
     sim = Simulator(spin_systems=[sys_], methods=[m])
     sim.run()
     ds = sim.methods[0].simulation
-    c = ds.x[0].coordinates
-    x = c.value if str(c.unit) == "ppm" else c.to("Hz").value / NU0
+    # the data's ppm: Hz / SF (mrsimulator's own ppm divides by the IUPAC
+    # reference frequency, 0.016 % off for 11B)
+    x = np.asarray(sim.methods[0].spectral_dimensions[0].coordinates_Hz(), float) / NU0
     y = np.asarray(ds.y[0].components[0].real, float)
     o = np.argsort(x)
     x, y = np.asarray(x, float)[o], y[o]

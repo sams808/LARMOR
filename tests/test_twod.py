@@ -464,6 +464,21 @@ def test_qis_slope_is_spin_dependent():
     assert twod.f1_cs_scale("11B", 160.0) != pytest.approx(c_al, abs=0.1)
 
 
+@pytest.mark.parametrize("nuc,larmor,c", [
+    ("11B", 64.2, 17 / 8), ("27Al", 130.3, -17 / 31),
+    ("51V", 131.5, -17 / 73), ("93Nb", 122.4, -17 / 127)])
+def test_f1_cs_scale_is_the_analytic_ratio(nuc, larmor, c):
+    """The F1 chemical-shift scale of the 3QMAS isotropic dimension is a pure
+    number fixed by the MQMAS ratio k of Medek, Harwood and Frydman
+    (J. Am. Chem. Soc. 117, 12779 (1995)): k = -7/9, 19/12, 101/45, 91/36 for
+    I = 3/2, 5/2, 7/2, 9/2 give |c| = (3 + k)/(1 + |k|) = 17/8 and
+    (3 - k)/(1 + k) = 17/31, 17/73, 17/127. Reading the probe on a Larmor-
+    frequency axis instead put the reference/Larmor ratio into c (0.13 % for
+    51V, 0.3 % for 93Nb) and moved the QIS slope by up to 1e-3."""
+    twod._CS_SCALE_CACHE.clear()
+    assert twod.f1_cs_scale(nuc, larmor, "3QMAS") == pytest.approx(c, rel=1e-4)
+
+
 def test_fit_2d_refuses_a_kernel_window_that_zeroes_the_basis():
     """Regression: a kernel window cropped tightly around the DATA ridge
     excludes the kernel's own deltaiso=0 basis patterns (simulated near
