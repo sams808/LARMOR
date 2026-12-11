@@ -604,8 +604,8 @@ def monte_carlo_errors(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
     autocorrelation of the data's noise: predicted from TopSpin's processing
     when the recipe's source allows it (``noisecorr.predict_for_recipe``;
     the draw is then exactly windowed complex noise, zero-filled and Fourier
-    transformed), else the fit residual's autocorrelation over
-    ``noisecorr.DEFAULT_MAX_LAG`` lags. White noise on a processed spectrum
+    transformed), else the fit residual's autocorrelation up to its first
+    zero (``noisecorr.residual_correlation``). White noise on a processed spectrum
     makes every Monte-Carlo σ too small by the same factor as the covariance
     errors (coverage study 2026-12-08: 68 % coverage 0.22-0.26 instead of
     0.68 with correlated noise). The result's ``noise_note`` says which.
@@ -785,8 +785,8 @@ def _noise_drawer(recipe: Recipe, exp_ppm: np.ndarray, resid: np.ndarray,
                 "white noise (too few points for a correlation)"
         rho, period = rc.rho, False
         note = (f"correlated noise with the fit residual's autocorrelation over "
-                f"{rc.max_lag} lags (lag-1 {rc.lag1:.2f}; no processing "
-                f"prediction: {why})")
+                f"{rc.max_lag} lags, to its first zero (lag-1 {rc.lag1:.2f}; no "
+                f"processing prediction: {why})")
 
     def draw(rng, sigma):
         e = noisecorr.correlated_noise(rng, n, sigma, rho, period=period)

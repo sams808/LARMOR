@@ -82,9 +82,15 @@ Next to the RMSD — in the Report (a **Noise correlation** block), the status
 bar, the fit-health tooltip, the command-line output and `recipe.fit_noise`:
 
 - **the residual's lag-1 autocorrelation** $\rho_1$ and $N_\mathrm{eff}$, with
-  $f$ summed over 10 lags of the residual on the fitted points. The residual
-  also holds any misfit (sidebands, a missing line, baseline), so this is an
-  upper estimate of the noise correlation;
+  $f$ summed over the residual's autocorrelation on the fitted points up to
+  its first lag at or below zero (at most a quarter of the points; the note
+  says when that limit is reached). The residual also holds any misfit
+  (sidebands, a missing line, baseline), which this $f$ includes. On noise
+  alone its median is 0.87–1.07 of the true $f$, single spectra between
+  about 0.75 and 1.2 times it (windows from none to EM 100 Hz at 3 Hz per
+  point); up to 0.16 it was
+  summed over 10 lags, which caps it at 4.58 and read it 1.1–2.2 times too
+  small once the noise correlation spans more than a few points;
 - **the prediction from the processing**, for a TopSpin `1r`: the points
   used, the zero fill, the window, the predicted $\rho_1$ and $f$. The
   prediction needs the dataset's `acqus` and `procs` and is not made when
@@ -110,9 +116,9 @@ TD 2048, TDeff 800 (400 complex points), SI 2048 (zero fill ×5.12), EM 100 Hz.
 |---|---|---|
 | predicted from acqus/procs, every point | 0.888 | 2.64 |
 | measured on signal-free baseline windows | 0.889 | — |
-| fit residual, every point (fit window 150 … −80 ppm) | 0.97 | about 3.9 ($N_\mathrm{eff}$ ≈ 40 of 614) |
+| fit residual, every point (fit window 150 … −80 ppm) | 0.97 | about 6.1 ($N_\mathrm{eff}$ ≈ 17 of 614) |
 | predicted, every 5th point | 0.14 | 1.18 |
-| fit residual, every 5th point | 0.72 | about 2.7 ($N_\mathrm{eff}$ ≈ 17 of 123) |
+| fit residual, every 5th point | 0.72 | about 2.7 ($N_\mathrm{eff}$ ≈ 16 of 123) |
 
 The residual stays more correlated than the noise: it also holds the misfit
 of the three-line model (its standard deviation is 1.8 times that of the
@@ -147,8 +153,8 @@ $f$:
 - **× f predicted from the processing** (`"processing"`): the prediction of
   §3 for the fitted points (with `fit_every` set, the $f$ of every *k*-th
   point, which is 1 when those points are independent);
-- **× f measured on the residual** (`"residual"`): $f$ over 10 lags of the
-  residual; it includes misfit, so it is an upper estimate.
+- **× f measured on the residual** (`"residual"`): $f$ of the residual's
+  autocorrelation summed to its first zero; it includes misfit.
 
 A recipe note states the factor ("standard errors multiplied by …"); a refit
 without the option removes it. When no prediction exists, the errors are
@@ -158,7 +164,7 @@ option; use `fit_every` or read the profile's interval as too narrow by $f$.
 **Correlated Monte Carlo** (the **noise** choice in the Monte-Carlo window,
 `noise_model="correlated"` in Python). The synthetic noise is drawn with the
 autocorrelation predicted from the processing, or measured on the residual
-(10 lags) when there is no prediction, by circulant embedding. **white**
+(to its first zero) when there is no prediction, by circulant embedding. **white**
 (the default) draws independent noise, as before.
 
 ### Measured effect

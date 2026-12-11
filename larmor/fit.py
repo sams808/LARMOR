@@ -606,9 +606,13 @@ def _noise_record(recipe: Recipe, exp_ppm, sel, resid_w, xw, step: int,
         factor = rc.f if rc is not None else None
         if factor is not None:
             note = (f"{STDERR_NOTE_PREFIX} {factor:.2f} for the residual's "
-                    f"autocorrelation over {rc.max_lag} lags (fit step {step}); "
-                    "the residual also holds model misfit, so this factor is "
-                    "an upper estimate of the noise part")
+                    f"autocorrelation, summed over {rc.max_lag} lags to its "
+                    f"first zero (fit step {step}); the residual also holds "
+                    "model misfit, which the factor includes")
+            if rc.cut:
+                note += ("; the autocorrelation was still positive at the "
+                         "last lag summed (a quarter of the fitted points), "
+                         "so the factor may be too small")
         else:
             note = ("correlation-corrected errors (residual) not available: the "
                     "residual autocorrelation is not positive; the errors are the "

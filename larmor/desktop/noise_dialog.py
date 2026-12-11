@@ -31,8 +31,8 @@ ERROR_CHOICES = (
      "fitted points"),
     ("× f measured on the residual", "residual",
      "multiply every standard error by the inflation measured on the fit "
-     "residual over 10 lags; the residual also holds any misfit, so this is "
-     "an upper estimate"),
+     "residual, its autocorrelation summed to the first zero; the residual "
+     "also holds any misfit, which the factor includes"),
 )
 
 
@@ -75,7 +75,8 @@ class NoiseDialog(QDialog):
         self.lblResidual.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.lblResidual.setToolTip(
             "lag-1 autocorrelation of the residual on the fitted points; "
-            "N_eff = N / f² with f = √(1 + 2 Σ ρₖ) over 10 lags")
+            "N_eff = N / f² with f = √(1 + 2 Σ ρₖ) summed to the first lag "
+            "where ρ is no longer positive")
         bl.addWidget(self.lblResidual)
         self.lblProcessing = QLabel("")
         self.lblProcessing.setWordWrap(True)

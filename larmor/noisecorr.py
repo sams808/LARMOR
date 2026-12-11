@@ -27,8 +27,9 @@ a measured scatter/width of 2.45-2.76 over 500 synthetic fits; fitting every
 This module:
 
 * ``residual_correlation`` -- the lag-1 autocorrelation of a fit residual
-  and f over ``DEFAULT_MAX_LAG`` lags (the residual also holds model misfit,
-  so it reads more correlated than the noise; it is a diagnostic);
+  and f summed to the first lag where its autocorrelation is no longer
+  positive (the residual also holds model misfit, so it reads more
+  correlated than the noise; it is a diagnostic);
 * ``predict_for_recipe`` / ``predict_for_expno`` / ``ProcessingNoise`` --
   ρ(k), f and the suggested fit step k = round(SI / n) from acqus + procs,
   with no fit and no baseline region;
@@ -45,12 +46,23 @@ from pathlib import Path
 
 import numpy as np
 
-#: lags summed for the residual-based inflation f = √(1 + 2 Σ_{k=1..K} ρ_k).
-#: K = 10 is the coverage study's choice (paper measurements, coverage N4/N6):
-#: there f(K=10) of the processing prediction was 2.48 for the ²⁷Al example
-#: against 2.47-2.58 from the exact sandwich; the residual ACF is too noisy to
-#: sum much further.
+#: lags summed when a caller fixes the count (``residual_correlation(...,
+#: max_lag=K)``) and shown for a record without one. Up to 0.16 every
+#: residual factor used K = 10, which caps f at √21 = 4.58 and reads low as
+#: soon as the noise ACF is wider than a few points: 0.45-0.91 of the exact f
+#: on noise made by the processing model, EM 20-300 Hz (audit20 08#4;
+#: paper/measurements/audit20/fix/m1e/m1e_proto.log).
 DEFAULT_MAX_LAG = 10
+
+#: Without a fixed count, the residual ACF is summed over lags 1..K-1 with K
+#: its first lag at or below 0 (the "initial positive" part of the lobe), up
+#: to RESIDUAL_MAX_LAG_FRACTION of the longest run of fitted points. On noise
+#: made by the processing model (no misfit) the median of f is 0.87-1.07 of
+#: the exact f, 10th-90th percentile 0.73-1.19, white noise to EM 100 Hz at
+#: 3 Hz per point, where 10 lags gave 0.45 (m1e_proto.log). Beyond a quarter
+#: of the run the sample ACF is mostly noise and the mean removed per run
+#: biases it down; a sum that reaches the limit is flagged (``cut``).
+RESIDUAL_MAX_LAG_FRACTION = 0.25
 # The suggested fit step (ProcessingNoise.suggested_step): the largest step whose
 # predicted precision cost stays at or below STEP_COST_LIMIT (1 % more error)
 # and whose fitted points are not anti-correlated (f >= STEP_MIN_F). Chosen,
@@ -133,8 +145,9 @@ class ResidualCorrelation:
     n: int                       # fitted points
     lag1: float                  # ρ(1)
     f: float | None              # √(1 + 2 Σ_{k=1..max_lag} ρ_k)
-    max_lag: int
+    max_lag: int                 # lags summed
     rho: np.ndarray = field(default_factory=lambda: np.empty(0))
+    cut: bool = False            # the sum reached its limit still positive
 
     @property
     def n_eff(self) -> float | None:
@@ -155,22 +168,42 @@ class ResidualCorrelation:
         return {"n": int(self.n), "lag1": float(self.lag1),
                 "f": None if self.f is None else float(self.f),
                 "n_eff": None if self.n_eff is None else float(self.n_eff),
-                "max_lag": int(self.max_lag)}
+                "max_lag": int(self.max_lag), "cut": bool(self.cut)}
 
 
 def residual_correlation(residual, segments: list | None = None,
-                         max_lag: int = DEFAULT_MAX_LAG) -> ResidualCorrelation | None:
+                         max_lag: int | None = None) -> ResidualCorrelation | None:
     """The residual's ρ(1) and f. ``residual`` in axis order; ``segments``
     (lists of positions into it, see ``segments_of``) when it is made of
-    separate runs. None for fewer than 3 points."""
+    separate runs. None for fewer than 3 points.
+
+    ``max_lag`` None (the default): f sums ρ over the lags before the first
+    one at or below 0, at most ``RESIDUAL_MAX_LAG_FRACTION`` of the longest
+    run (``cut`` when the limit is reached first); ``rho`` keeps those lags
+    only. An integer sums exactly that many lags."""
     r = np.asarray(residual, float)
     if r.size < 3:
         return None
     segs = [r[s] for s in segments] if segments else [r]
-    rho = acf(segs, max_lag)
-    return ResidualCorrelation(n=int(r.size), lag1=float(rho[1]),
-                               f=inflation(rho, max_lag), max_lag=int(max_lag),
-                               rho=rho)
+    cut = False
+    if max_lag is None:
+        longest = max((len(s) for s in segs), default=r.size)
+        cap = max(1, int(longest * RESIDUAL_MAX_LAG_FRACTION))
+        rho = acf(segs, cap)
+        nonpos = np.flatnonzero(rho[1:] <= 0.0)
+        if nonpos.size:
+            k = int(nonpos[0])
+        else:
+            k, cut = cap, True
+        lag1 = float(rho[1])
+        rho = rho[:k + 1]
+    else:
+        k = int(max_lag)
+        rho = acf(segs, k)
+        lag1 = float(rho[1])
+    return ResidualCorrelation(n=int(r.size), lag1=lag1,
+                               f=inflation(rho, k), max_lag=int(k),
+                               rho=rho, cut=cut)
 
 
 # ------------------------------------------------- prediction from processing

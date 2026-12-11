@@ -60,6 +60,40 @@ def test_white_noise_reads_uncorrelated():
     assert "not independent" not in rc.text()
 
 
+def test_residual_factor_follows_a_wide_noise_correlation():
+    """EM 100 Hz at 3.05 Hz per point (4096 complex points zero-filled to
+    16384): the noise ACF spans tens of points and the exact f is
+    sqrt(SI w0^2 / (2 sum w^2)) = 10.1 (the audit's exact sandwich: 9.7-9.8
+    for a broad line). Summed to its first zero, the residual f of 2000-point
+    stretches of noise made by the processing model has a median within
+    0.8-1.1 of it; over 10 lags it read 0.45 (capped at sqrt(21) = 4.58;
+    audit20 08#4)."""
+    n, si, sw, lb = 4096, 16384, 50000.0, 100.0
+    rng = np.random.default_rng(11)
+    w = np.exp(-np.pi * lb * np.arange(n) / sw)
+    f_exact = np.sqrt(si * w[0] ** 2 / (2 * np.sum(w * w)))
+    fs = []
+    for _ in range(20):
+        y = _processed_noise(rng, n, si, w)
+        s0 = int(rng.integers(0, si - 2000))
+        rc = nc.residual_correlation(y[s0:s0 + 2000])
+        assert not rc.cut
+        fs.append(rc.f)
+    assert 0.8 < np.median(fs) / f_exact < 1.1
+
+
+def test_a_residual_still_correlated_at_the_limit_is_flagged():
+    """A residual that is all slow misfit (a ramp) stays positively
+    correlated past a quarter of its points: the sum stops there and says
+    so, and an explicit lag count still sums exactly that many lags."""
+    x = np.linspace(-1.0, 1.0, 400) ** 3
+    rc = nc.residual_correlation(x)
+    assert rc.cut and rc.max_lag == 100
+    assert rc.to_dict()["cut"] is True
+    rc10 = nc.residual_correlation(x, max_lag=10)
+    assert rc10.max_lag == 10 and not rc10.cut
+
+
 def test_segments_pool_without_crossing_a_gap():
     """Two runs of AR(1) noise joined end to end: the pooled ACF of the two
     runs equals that of one long run; the joint across the gap is skipped."""
