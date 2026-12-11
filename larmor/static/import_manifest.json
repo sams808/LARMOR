@@ -403,6 +403,7 @@
   "base64": [
    "larmor.app",
    "larmor.desktop.mdrender",
+   "larmor.io.export",
    "larmor.io.fxmla"
   ],
   "collections": [
@@ -555,6 +556,7 @@
   ],
   "functools": [
    "larmor.acquisition",
+   "larmor.fithealth",
    "larmor.models._singlesite",
    "larmor.nuclei",
    "larmor.provenance",
@@ -619,6 +621,7 @@
    "larmor.distcheck.manifest",
    "larmor.figures",
    "larmor.io.bundle",
+   "larmor.io.export",
    "larmor.io.fxmla",
    "larmor.masrate",
    "larmor.project",
@@ -1489,6 +1492,7 @@
    "larmor.autofit",
    "larmor.batch",
    "larmor.batchfit",
+   "larmor.chi2map",
    "larmor.cli",
    "larmor.desktop.mw_fitting",
    "larmor.desktop.workers",
@@ -1775,7 +1779,8 @@
    "larmor.autofit",
    "larmor.cli",
    "larmor.desktop.noise_dialog",
-   "larmor.fit"
+   "larmor.fit",
+   "larmor.fithealth"
   ],
   "larmor.nuclei": [
    "larmor.acquisition",
@@ -1903,7 +1908,8 @@
    "larmor.desktop.mw_fitting",
    "larmor.desktop.mw_processing",
    "larmor.distcheck.engine_records",
-   "larmor.fithealth"
+   "larmor.fithealth",
+   "larmor.io.fxmla"
   ],
   "larmor.recipe": [
    "larmor",
@@ -1987,7 +1993,8 @@
    "larmor.masrate",
    "larmor.noisecorr",
    "larmor.pulseprog",
-   "larmor.qcpmg_fields"
+   "larmor.qcpmg_fields",
+   "larmor.simpson"
   ],
   "larmor.refranges": [
    "larmor.desktop.mw_editing",
@@ -2193,6 +2200,9 @@
    "larmor.distcheck.engine_specialty",
    "larmor.engine",
    "larmor.twod"
+  ],
+  "mrsimulator.spin_system": [
+   "larmor.referencing"
   ],
   "mrsimulator.spin_system.isotope": [
    "larmor.desktop.dialogs",
@@ -2586,6 +2596,7 @@
   ],
   "scipy.optimize": [
    "larmor.herzfeld_berger",
+   "larmor.models.analytic",
    "larmor.processing",
    "larmor.qcpmg",
    "larmor.qcpmg_fields",
@@ -2743,6 +2754,7 @@
    "mrsimulator.method",
    "mrsimulator.method.lib",
    "mrsimulator.models",
+   "mrsimulator.spin_system",
    "mrsimulator.spin_system.isotope",
    "mrsimulator.spin_system.tensors",
    "mrsimulator.utils.collection",

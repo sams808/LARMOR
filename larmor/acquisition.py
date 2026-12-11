@@ -320,7 +320,7 @@ def _read_block(path, procno) -> dict:
         magnet = _f(m.group(1))
     if magnet is None and bf1 and nucleus:
         try:
-            magnet = bf1 / xi_ratio(nucleus)
+            magnet = bf1 / xi_ratio(nucleus, approximate=True)
         except Exception:                                # noqa: BLE001
             magnet = None
     from larmor.nuclei import GAMMA_1H

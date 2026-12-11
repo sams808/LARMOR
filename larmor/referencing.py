@@ -8,8 +8,11 @@ referencing (TopSpin ``xiref``, the IUPAC unified scale) sets
 
 where SF_1H is the spectrometer frequency of the 1H spectrum once its
 adamantane line has been put at ADAMANTANE_1H_PPM, and Xi is the IUPAC
-reference-frequency ratio of the nucleus (mrsimulator's isotope table
-carries every Xi through ``Isotope.B0_to_ref_freq``). A session where xiref
+reference-frequency ratio of the nucleus: mrsimulator's reference table
+(``Isotope.B0_to_ref_freq``) where it agrees with IUPAC 2001, the cited
+``XI_IUPAC_2001`` values where it has no entry or a different one, and a
+refusal (ValueError) for a nucleus with no measured reference frequency
+(mrsimulator would return a bare gyromagnetic ratio). A session where xiref
 was forgotten keeps SF = BF1 (SR = 0) or a value carried over from another
 day; both are hundreds of Hz off, far above the magnet's drift within a
 session, so the check is unambiguous.
@@ -62,7 +65,8 @@ _REF_TITLE_RE = re.compile(r"referenc|adamant|\bada\b|\bkbr\b", re.IGNORECASE)
 
 __all__ = [
     "ADAMANTANE_1H_PPM", "DEFAULT_TOL_PPM", "Acquisition", "AuditRow",
-    "ReferenceCheck", "xi_ratio", "expected_sf_MHz", "expected_sr_hz",
+    "ReferenceCheck", "XI_IUPAC_2001", "xi_ratio", "has_xi",
+    "expected_sf_MHz", "expected_sr_hz",
     "axis_shift_ppm", "session_root", "read_acquisition", "scan_session",
     "find_references", "pick_reference", "check_reference", "sf_from_peak",
     "audit", "consistency_notes", "summary", "topspin_list", "to_csv",
@@ -73,12 +77,58 @@ __all__ = [
 
 
 # ---------------------------------------------------------------- physics
+#: Xi (%) from R. K. Harris et al., "NMR nomenclature. Nuclear spin
+#: properties and conventions for chemical shifts (IUPAC Recommendations
+#: 2001)", Pure Appl. Chem. 73, 1795 (2001), Tables 1-3, for the nuclei where
+#: mrsimulator's reference table has no entry (101Ru, 103Rh, 171Yb, 195Pt,
+#: 235U: it falls back to a gyromagnetic ratio, 1.5 % off for 195Pt and
+#: negative for 101Ru and 235U) or a value that differs from the table (3H
+#: 105.663974, 3He 76.178976, 115Sn 32.718749 with the reference number
+#: appended, 127I 20.007860). Every other Xi of Tables 1-2 agrees with
+#: mrsimulator to the 6th decimal (audit20 03#5 / 05#4;
+#: paper/measurements/audit20/fix/m4/M4_DATA.md).
+XI_IUPAC_2001 = {
+    "3H": 106.663974, "3He": 76.179437, "101Ru": 5.161369, "103Rh": 3.186447,
+    "115Sn": 32.71874, "127I": 20.007486, "171Yb": 17.499306,
+    "195Pt": 21.496784, "235U": 1.841400,
+}
+
+
+def _mrsim_reference(nucleus: str):
+    """mrsimulator's reference entry for ``nucleus`` or None (no entry)."""
+    from mrsimulator.spin_system import isotope as _iso
+
+    return getattr(_iso, "REFERENCE_DATA", {}).get(nucleus)
+
+
+def has_xi(nucleus: str) -> bool:
+    """True when ``nucleus`` has a measured IUPAC reference frequency."""
+    return nucleus in XI_IUPAC_2001 or _mrsim_reference(nucleus) is not None
+
+
 @lru_cache(maxsize=None)
-def xi_ratio(nucleus: str) -> float:
+def xi_ratio(nucleus: str, approximate: bool = False) -> float:
     """Xi_X / Xi_1H: the reference frequency of ``nucleus`` divided by that
-    of 1H (TMS) at the same field -- field independent."""
+    of 1H (TMS) at the same field -- field independent.
+
+    A nucleus with no measured reference frequency (IUPAC 2001 gives only
+    gamma-derived values in parentheses for 177Hf, 179Hf, 191Ir, 193Ir, 197Au
+    and most lanthanides) raises ValueError: a gyromagnetic ratio differs
+    from Xi by the shielding of the reference compound, far more than a
+    referencing tolerance. ``approximate=True`` returns |gamma_X / gamma_1H|
+    there instead, good enough to tell two magnets apart (BF1 to 1H
+    frequency), never to reference a spectrum."""
+    if nucleus in XI_IUPAC_2001:
+        return XI_IUPAC_2001[nucleus] / 100.0
     from mrsimulator.spin_system.isotope import Isotope
 
+    if _mrsim_reference(nucleus) is None:
+        if not approximate:
+            raise ValueError(
+                f"no IUPAC reference frequency (Xi) is known for {nucleus}; "
+                "reference this nucleus by a compound of its own")
+        return abs(float(Isotope(symbol=nucleus).gyromagnetic_ratio
+                         / Isotope(symbol="1H").gyromagnetic_ratio))
     b0 = 9.4
     return float(Isotope(symbol=nucleus).B0_to_ref_freq(b0)
                  / Isotope(symbol="1H").B0_to_ref_freq(b0))
@@ -146,7 +196,8 @@ class Acquisition:
     def magnet_1h_MHz(self) -> float:
         """The 1H basic frequency this acquisition's BF1 implies -- the
         magnet's signature, so two spectrometers never share a reference."""
-        return self.bf1_MHz / xi_ratio(self.nucleus) if self.nucleus else 0.0
+        return (self.bf1_MHz / xi_ratio(self.nucleus, approximate=True)
+                if self.nucleus else 0.0)
 
 
 def _jcamp(path: Path) -> dict | None:
@@ -350,6 +401,10 @@ def audit(acqs: list[Acquisition], *, tol_ppm: float = DEFAULT_TOL_PPM,
                                  "no referenced 1H spectrum on this magnet in the session"))
             continue
         sf_h = (ref_sf or {}).get(ref.path, ref.sf_MHz)
+        if not has_xi(a.nucleus):
+            rows.append(AuditRow(a, ref, None, None, None, None, "no reference",
+                                 f"no IUPAC reference frequency (Xi) for {a.nucleus}"))
+            continue
         exp_sf = expected_sf_MHz(sf_h, a.nucleus)
         exp_sr = (exp_sf - a.bf1_MHz) * 1e6
         if a.sf_MHz is None:

@@ -239,11 +239,36 @@ def _render_exchange2(v: dict, ctx: SimContext) -> np.ndarray:
     # d_A - d_B = split with A the higher-ppm site
     d_a = pos + (1.0 - pa) * split
     d_b = pos - pa * split
-    y = two_site_exchange(ctx.x_ppm * lar, d_a * lar, d_b * lar, pa,
-                          float(v.get("k_ex_hz", 100.0)),
-                          float(v.get("lorentz_fwhm_ppm", 1.0)) * lar)
-    peak = float(y.max())
+    k_ex = float(v.get("k_ex_hz", 100.0))
+    w_hz = float(v.get("lorentz_fwhm_ppm", 1.0)) * lar
+    y = two_site_exchange(ctx.x_ppm * lar, d_a * lar, d_b * lar, pa, k_ex, w_hz)
+    peak = exchange_peak(d_a * lar, d_b * lar, pa, k_ex, w_hz)
     return v["amplitude"] * y / peak if peak > 0 else y
+
+
+def exchange_peak(nu_a_hz: float, nu_b_hz: float, p_a: float, k_ex: float,
+                  fwhm_hz: float) -> float:
+    """The maximum of two_site_exchange over all frequencies, independent of
+    any data axis. The largest sample of the rendered axis was used until
+    0.17, so the amplitude 'peak height' moved with the grid phase: up to
+    x 1.0625 at 4 points per FWHM (audit20 15#4). The maximum lies between
+    the two sites (or at the merged line): a 2001-point grid over
+    [nu_B - 2w, nu_A + 2w] with the two site frequencies and the weighted
+    mean added, then a bounded Brent refinement around the best point."""
+    from scipy.optimize import minimize_scalar
+
+    lo, hi = min(nu_a_hz, nu_b_hz), max(nu_a_hz, nu_b_hz)
+    w = max(float(fwhm_hz), 1e-9)
+    grid = np.concatenate([np.linspace(lo - 2.0 * w, hi + 2.0 * w, 2001),
+                           [nu_a_hz, nu_b_hz, p_a * nu_a_hz + (1.0 - p_a) * nu_b_hz]])
+    vals = two_site_exchange(grid, nu_a_hz, nu_b_hz, p_a, k_ex, w)
+    i = int(np.argmax(vals))
+    step = (hi - lo + 4.0 * w) / 2000.0
+    a, b = grid[i] - step, grid[i] + step
+    res = minimize_scalar(
+        lambda f: -float(two_site_exchange(np.array([f]), nu_a_hz, nu_b_hz, p_a, k_ex, w)[0]),
+        bounds=(a, b), method="bounded", options={"xatol": step * 1e-6})
+    return max(float(vals[i]), -float(res.fun))
 
 
 register(Model(

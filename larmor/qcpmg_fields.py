@@ -163,7 +163,10 @@ class FieldPoint:
             from larmor.referencing import UNREFERENCED_HZ
             self.referenced = abs(self.sr_hz) > UNREFERENCED_HZ
         if ref_sf_h_MHz and self.sf_MHz and nucleus:
-            self.ref_dev_ppm = reference_deviation_ppm(self.sf_MHz, nucleus, ref_sf_h_MHz)
+            try:
+                self.ref_dev_ppm = reference_deviation_ppm(self.sf_MHz, nucleus, ref_sf_h_MHz)
+            except ValueError:                  # no IUPAC Xi for this nucleus
+                self.ref_dev_ppm = None
 
     def provenance(self) -> str:
         """One line: 'window -206.8 … -35.4 ppm (minima) · magnitude · LB 75 Hz

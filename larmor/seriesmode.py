@@ -452,7 +452,7 @@ def carry_into(dst_recipe, src_recipe, carry, dst_amp_max: float,
       amplitude) on the lines that pair (:func:`larmor.components.pair_sites`:
       by label, by index only where a label cannot identify its line),
       clipped to the destination's own bounds; linked parameters follow
-      their master. A destination line without a counterpart -- a component
+      their master and held ones (vary False) keep the destination's value. A destination line without a counterpart -- a component
       the source does not have -- is left exactly as it is, and the note
       names it.
     """
@@ -507,6 +507,8 @@ def carry_into(dst_recipe, src_recipe, carry, dst_amp_max: float,
         for pn, p in (site.get("params") or {}).items():
             if not isinstance(p, dict) or p.get("expr"):
                 continue                               # linked: follows its master
+            if p.get("vary", True) is False:
+                continue                               # held: this spectrum's own value
             if pn not in names:
                 continue
             sp = sparams.get(pn)

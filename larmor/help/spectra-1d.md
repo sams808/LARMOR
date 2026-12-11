@@ -220,9 +220,13 @@ the ¹H spectra that carry a reference (adamantane at 1.82 ppm by default;
 the tallest line of each is checked against that value), then compares every
 other acquisition's stored SR with the value indirect referencing gives,
 SF_X = SF_¹H · Ξ_X / Ξ_¹H (IUPAC unified scale, the same rule as TopSpin's
-`xiref`). Verdicts: **ok**, **off** (a stale SR carried over from another day),
-**unreferenced** (SR = 0, `xiref` was never applied), **no reference** (no
-referenced ¹H on that magnet in the session). References are never borrowed
+`xiref`). Ξ is the IUPAC 2001 value (Harris et al., Pure Appl. Chem. 73,
+1795); a nucleus for which IUPAC lists no measured Ξ (¹⁷⁷Hf, ¹⁷⁹Hf, ¹⁹¹Ir,
+¹⁹³Ir, ¹⁹⁷Au, most lanthanides) gets no expected SR, rather than one derived
+from its gyromagnetic ratio. Verdicts: **ok**, **off** (a stale SR carried
+over from another day), **unreferenced** (SR = 0, `xiref` was never applied),
+**no reference** (no referenced ¹H on that magnet in the session, or no Ξ for
+the nucleus). References are never borrowed
 from another month. The window exports a CSV plus a TopSpin-ready list of `sr`
 values per EXPNO, appends every old and new value to a permanent log
 (`%LOCALAPPDATA%\LARMOR\referencing_log.jsonl`, never truncated) so a

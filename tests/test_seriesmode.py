@@ -360,3 +360,21 @@ def test_entries_round_trip_through_run_sequential(tmp_path):
         entries_for_sweep(members)
     with pytest.raises(ValueError):
         apply_sweep_result(members[:2], res)
+
+
+def test_carry_into_leaves_a_held_parameter_at_this_spectrum_value():
+    """A held parameter (vary False) is the destination's own value: a seed
+    carries the free ones and leaves it (audit20 17#6: a position held at
+    -96 ppm became the source's -90, still held)."""
+    from larmor.seriesmode import carry_into
+
+    src = _recipe([_site(13.0, fwhm=6.0, label="A")])
+    src["sites"][0]["params"]["gl"]["value"] = 1.0
+    dst = _recipe([_site(20.0, fwhm=9.0, label="A")])
+    dst["sites"][0]["params"]["shift_fwhm_ppm"]["vary"] = False
+    dst["sites"][0]["params"]["gl"]["value"] = 0.4            # held, its own
+    new, _ = carry_into(dst, src, None, 100.0, 100.0)
+    p = new["sites"][0]["params"]
+    assert p["isotropic_chemical_shift_ppm"]["value"] == 13.0   # free: carried
+    assert p["shift_fwhm_ppm"]["value"] == 9.0                  # held: kept
+    assert p["gl"]["value"] == 0.4                              # held: kept

@@ -149,3 +149,35 @@ def test_smooth_trajectories_pairs_by_label_and_skips_absent_members():
     c = [r.sites[1].params["isotropic_chemical_shift_ppm"].value for r in recs[1:4]]
     assert c == pytest.approx([32.0, 32.0, 32.0], abs=1e-9)      # smoothed over its 3 members
     assert len(recs[0].sites) == 1 and len(recs[4].sites) == 1   # nothing invented
+
+
+def test_a_held_parameter_keeps_this_spectrum_value_through_a_sweep():
+    """A parameter held at a per-member value (a width known for each
+    spectrum) is that member's own: seeding from a neighbour and the sweep
+    must leave it (audit20 17#6: every member ended at the first member's
+    width, and the amplitudes took up the difference). Truth: six spectra
+    with widths 4.0 ... 6.5 held at their true values; each fitted amplitude
+    must come back to its true value, which only holds with the right width."""
+    x = np.linspace(-20, 60, 900)
+    widths = [4.0, 4.5, 5.0, 5.5, 6.0, 6.5]
+    entries = []
+    for k, w in enumerate(widths):
+        tr = Recipe(nucleus="11B", larmor_frequency_MHz=160.0, spin_rate_Hz=0.0,
+                    sites=[SiteModel(model="gauss_lor", label="A", params={
+                        "isotropic_chemical_shift_ppm": Param(15.0),
+                        "shift_fwhm_ppm": Param(w), "amplitude": Param(100.0),
+                        "gl": Param(1.0, vary=False)})])
+        _, y, _ = engine.simulate(tr, exp_ppm=x)
+        start = _start(f"w{k}")
+        start.sites[0].params["shift_fwhm_ppm"] = Param(w, vary=False)
+        entries.append((start, x, y, (-10.0, 40.0)))
+    a, b = _start("a"), _start("b")
+    a.sites[0].params["shift_fwhm_ppm"] = Param(4.0, vary=False)
+    b.sites[0].params["shift_fwhm_ppm"].value = 6.5
+    seqfit.seed_from(a, b, None)
+    assert a.sites[0].params["shift_fwhm_ppm"].value == 4.0
+    res = seqfit.run_sequential(entries, passes=3, smooth=3)
+    got_w = [r.sites[0].params["shift_fwhm_ppm"].value for r in res.recipes]
+    got_a = [r.sites[0].params["amplitude"].value for r in res.recipes]
+    assert got_w == widths
+    assert got_a == pytest.approx([100.0] * 6, rel=1e-3)

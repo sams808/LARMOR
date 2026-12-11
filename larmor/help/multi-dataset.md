@@ -673,8 +673,11 @@ previous / next one** (or *Seed it from…* in a member's right-click menu)
 copies the **carried parameters** — the ticked list; positions, widths and
 shapes by default, amplitudes are always re-fitted — onto the lines of this
 spectrum that have the **same label** as a line of the source, clipped to this
-spectrum's own bounds. A linked parameter follows its master; a line with no
-namesake on the other side keeps its values, and the status line names it.
+spectrum's own bounds. A linked parameter follows its master; a **held**
+parameter (pin ☑) keeps this spectrum's own value, so a width or C_Q fixed per
+spectrum survives a seed and an Auto sweep (before 0.17 it took the
+neighbour's value and stayed held there); a line with no namesake on the other
+side keeps its values, and the status line names it.
 Every seed is one undo step.
 
 **Components are paired by their label**, never by their position in the list.

@@ -34,7 +34,10 @@ def seed_from(dst: Recipe, src: Recipe, params=None) -> list:
     """Copy fitted parameter **values** from ``src`` into ``dst`` on the lines
     that pair (:func:`larmor.components.pair_sites`: by label, by index only
     when a label cannot identify its line), clipped into ``dst``'s own bounds.
-    ``dst`` keeps its bounds, vary flags, links and its own nucleus/Larmor.
+    ``dst`` keeps its bounds, vary flags, links and its own nucleus/Larmor,
+    and the value of every parameter it holds (vary False): a held value is
+    that spectrum's own (a width or C_Q known per member), and copying the
+    neighbour's replaced it (audit20 17#6).
     ``params=None`` → every parameter; ``()`` → nothing. Returns the pairing
     (per ``dst`` line the ``src`` index or None)."""
     pairs = pair_sites(dst.sites, src.sites)
@@ -45,6 +48,8 @@ def seed_from(dst: Recipe, src: Recipe, params=None) -> list:
         src_site = src.sites[j]
         for pn, p in site.params.items():
             if p.expr:                          # linked — follows its master
+                continue
+            if not p.vary:                      # held — this spectrum's own value
                 continue
             if params is not None and pn not in params:
                 continue
@@ -113,7 +118,7 @@ def smooth_trajectories(recipes, params, order, window: int) -> None:
             sm = _smooth(np.array(vals, float), window)
             for (j, k), v in zip(where, sm):
                 p = recipes[k].sites[c["index"][j]].params.get(pn)
-                if p is not None and not p.expr:
+                if p is not None and not p.expr and p.vary:   # held: its own value
                     p.value = float(v)
 
 

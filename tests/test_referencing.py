@@ -68,6 +68,42 @@ def test_xi_arithmetic_reproduces_topspins_xiref():
     assert R.expected_sr_hz(SF_H, "31P", BF1_P) == pytest.approx(-210.86, abs=0.2)
 
 
+# Xi from R. K. Harris et al., Pure Appl. Chem. 73, 1795 (2001), Tables 1-3,
+# typed from the paper: nuclei mrsimulator has no reference entry for, or a
+# different one (audit20 03#5 / 05#4)
+IUPAC_2001_XI_PCT = {"195Pt": 21.496784, "171Yb": 17.499306, "101Ru": 5.161369,
+                     "235U": 1.841400, "127I": 20.007486, "3H": 106.663974,
+                     "27Al": 26.056859, "209Bi": 16.069288, "119Sn": 37.290632}
+
+
+@pytest.mark.parametrize("nuc", sorted(IUPAC_2001_XI_PCT))
+def test_xi_ratio_is_the_iupac_2001_value(nuc):
+    """Before 0.17, 195Pt came out 1.5 % high (a gyromagnetic ratio), 101Ru and
+    235U negative, 127I 18.7 ppm and 3H 9375 ppm off."""
+    assert R.xi_ratio(nuc) == pytest.approx(IUPAC_2001_XI_PCT[nuc] / 100, abs=1e-9)
+
+
+def test_a_nucleus_without_a_measured_xi_is_refused_not_guessed(tmp_path):
+    """IUPAC 2001 gives 197Au only a gamma-derived Xi in parentheses: no
+    expected SR, a 'no reference' row that says why, and the magnet is still
+    identified from BF1 (the gamma ratio is close enough for that)."""
+    with pytest.raises(ValueError, match="197Au"):
+        R.xi_ratio("197Au")
+    assert not R.has_xi("197Au") and R.has_xi("195Pt") and R.has_xi("27Al")
+    root = tmp_path / "2026-05"
+    t0 = 1_777_400_000
+    _expno(root, "ref", 1, "1H", BF1_H, SF_H, t0, "1H spectrum for later referencing")
+    # the gamma-derived ratios of 197Au disagree by ~2 % (IUPAC's own (1.729) %,
+    # mrsimulator 1.7396 %), which is why no SR is derived from them; the
+    # acquisition is put on the 1H magnet with the ratio the audit matches by
+    bf1_au = BF1_H * R.xi_ratio("197Au", approximate=True)
+    _expno(root, "gold", 2, "197Au", bf1_au, bf1_au, t0 + 60, "197Au")
+    rows = {r.acq.nucleus: r for r in R.audit(R.scan_session(root))}
+    au = rows["197Au"]
+    assert au.verdict == "no reference" and "Xi" in au.note
+    assert au.expected_sr_hz is None and au.ref is not None
+
+
 def test_axis_shift_follows_topspin_direction():
     """SR from 0 to -135.31 Hz at 156.28 MHz moves the axis by +0.866 ppm (a
     forgotten xiref leaves peaks too LOW in ppm by that amount)."""

@@ -232,3 +232,32 @@ def test_add_exchange_and_correlated_sites_in_app_and_undo(qapp, win):
     w = getattr(win, "_sim_worker", None)
     if w is not None and w.isRunning():
         w.wait()
+
+
+@pytest.mark.parametrize("phase", [0.0, 0.25, 0.5])
+def test_amplitude_is_the_peak_height_whatever_the_grid(phase):
+    """amplitude is the line's peak height, not the largest sample of the
+    data axis (audit20 15#4: x 1.0625 at 4 points per FWHM when the centre
+    fell between two points). Fast limit: one Lorentzian of FWHM w at pos,
+    so the line at pos must be exactly the amplitude, on a coarse axis of any
+    phase; intermediate exchange: the scale applied to the closed form must
+    be the same on two axes sampled differently."""
+    m = models.get("exchange2")
+    lar, step = 100.0, 0.25                     # 4 points per 1 ppm FWHM
+    x = np.arange(-20.0, 20.0, step) + phase * step
+    fast = {"isotropic_chemical_shift_ppm": 0.0, "split_ppm": 0.01, "pop_a": 0.5,
+            "k_ex_hz": 1e8, "lorentz_fwhm_ppm": 1.0, "amplitude": 1.0}
+    y = m.render(dict(fast), SimContext("31P", lar, 0.0, x))
+    # the closed-form Lorentzian with the same unit peak, at every point
+    ref = 1.0 / (1.0 + ((x - 0.0) / 0.5) ** 2)
+    assert y == pytest.approx(ref, rel=1e-6, abs=1e-9)
+
+    mid = {"isotropic_chemical_shift_ppm": 1.0, "split_ppm": 3.0, "pop_a": 0.3,
+           "k_ex_hz": 500.0, "lorentz_fwhm_ppm": 0.5, "amplitude": 1.0}
+    d_a, d_b = 1.0 + 0.7 * 3.0, 1.0 - 0.3 * 3.0
+    scales = []
+    for xx in (x, x + 0.37 * step):
+        yy = m.render(dict(mid), SimContext("31P", lar, 0.0, xx))
+        raw = two_site_exchange(xx * lar, d_a * lar, d_b * lar, 0.3, 500.0, 0.5 * lar)
+        scales.append(float(np.median(yy[raw > 1e-3 * raw.max()] / raw[raw > 1e-3 * raw.max()])))
+    assert scales[0] == pytest.approx(scales[1], rel=1e-9)
