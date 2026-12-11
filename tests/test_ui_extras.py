@@ -837,6 +837,43 @@ def test_czjzek_display_convention_rescales_cell_and_header(qapp):
         table.set_czjzek_display(prev)                   # never leak the mode
 
 
+def test_the_pq_display_uses_the_line_own_d(qapp):
+    """P_Q of a d-component Czjzek line is a chi variable with d degrees of
+    freedom and scale σ_Cz = 2σ: its rms, sampled here from that definition,
+    is 2√d·σ, not the d = 5 factor 2√5·σ. The P_Q cell of a czjzek_d line
+    shows the sampled value and converts a typed value back with it."""
+    import numpy as np
+    from larmor.desktop import table
+    from larmor.desktop.table import LinesTable
+
+    sigma, d = 1.0, 3.0
+    z = np.random.default_rng(0).normal(0.0, 2.0 * sigma, size=(400_000, int(d)))
+    rms = float(np.sqrt(np.mean(np.sum(z * z, axis=1))))   # ±0.1 % (MC)
+
+    rec = {"nucleus": "27Al", "larmor_frequency_MHz": 156.28,
+           "spin_rate_Hz": 35714.0, "sites": [
+               {"model": "czjzek_d", "label": "Al", "params": {
+                   "isotropic_chemical_shift_ppm": {"value": 64.5},
+                   "sigma_Cq_MHz": {"value": sigma},
+                   "czjzek_d": {"value": d},
+                   "shift_fwhm_ppm": {"value": 9.6},
+                   "amplitude": {"value": 100.0}}}]}
+    prev = table.czjzek_display_mode()
+    table.set_czjzek_display("pq")
+    t = LinesTable()
+    try:
+        t.rebuild(rec, set())
+        col = 2 + t._used_keys.index("sigma_Cq_MHz")
+        cell = t.table.cellWidget(0, col)
+        assert float(cell.edit.text()) == pytest.approx(rms, rel=5e-3)
+        assert abs(float(cell.edit.text()) - 2 * 5 ** 0.5 * sigma) > 0.5
+        cell.edit.setText(f"{rms * 2:.6f}")
+        cell._on_edit()
+        assert rec["sites"][0]["params"]["sigma_Cq_MHz"]["value"] == \
+            pytest.approx(2.0 * sigma, rel=5e-3)
+    finally:
+        table.set_czjzek_display(prev)
+
 def test_pin_rename_persists_and_updates_label(qapp, tmp_path):
     """Right-click > Rename pin: the display name sticks to the pin, survives a
     restart (fresh panel), resets on empty input, and is dropped on unpin."""

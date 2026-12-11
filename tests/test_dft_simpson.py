@@ -544,3 +544,35 @@ def test_a_negative_cq_seeds_its_magnitude(tmp_path):
                                 "spin_rate_Hz": 20000.0,
                                 "sites": [{k: v for k, v in sd.items() if k != "notes"}]})
         assert not [w for w in sanity.check_recipe(rec) if w["param"] == "Cq_MHz"], s.label
+
+
+def test_the_exported_anisotropy_is_the_one_of_the_rendered_pattern():
+    """SIMPSON's shift line takes delta_aniso = delta_zz - delta_iso on the
+    shift scale (Bak, Rasmussen & Nielsen 2000). Read it off LARMOR's own
+    static pattern: for an axial tensor the horn sits at
+    delta_perp = delta_iso - delta_aniso / 2 (audit20 18#16: the export wrote
+    zeta_ppm unchanged, the mirror image)."""
+    from larmor import engine
+    rec = Recipe(nucleus="13C", larmor_frequency_MHz=100.6, spin_rate_Hz=0.0,
+                 sites=[SiteModel(model="csa_mas", label="C", params={
+                     "isotropic_chemical_shift_ppm": Param(10.0), "zeta_ppm": Param(80.0),
+                     "eta": Param(0.0), "shift_fwhm_ppm": Param(0.5),
+                     "amplitude": Param(1.0)})])
+    x = np.linspace(-150.0, 150.0, 3001)
+    _, y, _ = engine.simulate(rec, exp_ppm=x)
+    horn = float(x[int(np.argmax(y))])
+    aniso_rendered = -2.0 * (horn - 10.0)
+    shift = [ln.split() for ln in simpson.spinsys_block(rec).splitlines()
+             if ln.strip().startswith("shift")][0]
+    aniso_exported = float(shift[3].rstrip("p"))
+    assert aniso_rendered == pytest.approx(-80.0, abs=3.0)
+    assert aniso_exported == pytest.approx(aniso_rendered, abs=3.0)
+
+
+def test_redor_input_takes_the_proton_frequency_from_the_recipe():
+    """13C at 100.6 MHz: 1H at 100.6 / 0.25145020 MHz (IUPAC Xi(13C) =
+    25.145020 %, Harris et al., Pure Appl. Chem. 73, 1795 (2001)), not a
+    fixed 400 MHz."""
+    text = simpson.redor_input(_recipe(), "15N", -900.0, spin_rate_hz=10000.0)
+    line = [ln for ln in text.splitlines() if "proton_frequency" in ln][0]
+    assert float(line.split()[1]) == pytest.approx(100.6e6 / 0.25145020, rel=1e-5)

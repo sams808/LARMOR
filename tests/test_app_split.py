@@ -349,7 +349,7 @@ GOLDEN_MENU = (
     (('&View', 'Czjzek &width display'), 'σ(Cq)  —  the fitted Czjzek distribution width (mrsimulator σ)', '', True, False),
     (('&View', 'Czjzek &width display'), "Cq ≈ 2σ  —  dmfit's sCZ_CQ = the Czjzek-paper σ_Cz (2σ)", '', True, False),
     (('&View', 'Czjzek &width display'), "CQ (dmfit) = 4σ  —  what dmfit's CQ box displays (2×sCZ_CQ); ≈ the mode of the |Cq| distribution (3.7σ)", '', True, False),
-    (('&View', 'Czjzek &width display'), 'P_Q = 2√5·σ  —  rms quadrupolar product √⟨P_Q²⟩ = √5·σ_Cz — field-independent invariant (Edén 2023 Eq. 45)', '', True, False),
+    (('&View', 'Czjzek &width display'), 'P_Q = 2√d·σ  —  rms quadrupolar product √⟨P_Q²⟩ = √d·σ_Cz (d = 5 unless the line fits d) — field-independent invariant (Edén 2023 Eq. 45)', '', True, False),
     (('&View',), '&Panels', '', False, True),
     (('&View', '&Panels'), 'Explorer', '', True, False),
     (('&View', '&Panels'), 'Datasets', '', True, False),

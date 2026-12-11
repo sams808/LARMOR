@@ -57,12 +57,12 @@ Czjzek σ ↔ dmfit sCZ relation) are collected in the **Conventions** appendix.
 **What it is.** A pseudo-Voigt: a linear blend of a Gaussian and a Lorentzian of
 the *same* width and position, mixed by a single fraction `G/L` ($m$):
 
-$$f(x) = (1-m)\,G(x) + m\,L(x)$$
+$$f(x) = m\,G(x) + (1-m)\,L(x)$$
 
 $$G(x) = \exp\!\left[-4\ln 2\,\frac{(x-x_0)^2}{\Delta^2}\right] \qquad L(x) = \frac{1}{1 + 4(x-x_0)^2/\Delta^2}$$
 
-both of FWHM $\Delta$ centred at $x_0$. $m = 0$ is pure Gaussian, $m = 1$ pure
-Lorentzian. The two registered variants
+both of FWHM $\Delta$ centred at $x_0$. $m = 1$ is pure Gaussian, $m = 0$ pure
+Lorentzian (the parameter `gl`, dmfit's convention). The two registered variants
 differ only in normalisation: **`gauss_lor`** scales to peak height (dmfit's *GL*),
 **`gl_norm`** scales to unit area (dmfit's *GL Norm*), so its amplitude is directly
 proportional to the number of spins — the correct choice for quantification.
@@ -362,6 +362,13 @@ fitted parameter σ; none adds information:
 | **CQ (dmfit)** | 4σ | **what dmfit's `CQ` box displays** (mechanically 2 × sCZ_CQ) — and therefore what many dmfit-based papers report as "C_Q"; ≈ the mode of the \|C_Q\| marginal, and exactly the mode of P_Q | 4.73 MHz |
 | **P_Q = 2√5·σ** | 2√5·σ = √5·σ_Cz ≈ 4.47σ | the rms quadrupolar product √⟨P_Q²⟩ ≡ C̄_Qη — the field-independent invariant Edén's 2023 review compiles in its tables (his Eq. 45) | 5.28 MHz |
 
+The table assumes the plain Czjzek model (d = 5). For a generalised
+`czjzek_d` line, √⟨P_Q²⟩ = 2√d·σ with that line's own d: the fit table's
+P_Q column (headed **P_Q = 2√d·σ**) applies each line's d, and the
+generated Methods text names d whenever it is not 5. Before 0.17 both used
+2√5·σ for every line. `ext_czjzek` and `csa_czjzek` carry no width σ and get
+no width sentence.
+
 > **Read-outs before the convention fix.** LARMOR releases up to 0.12.1
 > displayed and exported P_Q = √5·σ and marked the mode at 2σ — the invariants
 > of a distribution half as wide as the one the fit actually used (the fit,
@@ -519,6 +526,17 @@ d for √⟨P_Q²⟩ and the marginal.
 `czjzek_d` (d pinned), d = 5 or no `<d>` stays `czjzek`; export writes the site's
 d. 1D only in this release (the 2D MQMAS engine uses the d = 5 kernel).
 
+dmfit's CzSimple `amp` is not a peak height: the area of the line dmfit draws is
+0.03851 · amp · f(I) · (C_Q/ν₀)² · 10⁶ (ppm × intensity; C_Q = dmfit's `CQ` = 4σ,
+C_Q and ν₀ in MHz, f(I) = [I(I+1) − 3/4] / [I²(2I−1)²]), whatever dCS. LARMOR
+sets an imported line's peak height so that its area is dmfit's, and inverts the
+law on export. On dmfit's fit of the 27Al example the imported populations are
+dmfit's to 0.04 percentage points; before 0.17 one ratio (amp / 3.92) was used,
+which gave 21 / 75 / 4 % for dmfit's 70 / 18 / 13 %. The law is measured at
+d = 5, on lines whose second-order breadth f(I) C_Q²/ν₀ exceeds about 100 Hz;
+below that dmfit's own line carries less area. Both constants come from dmfit
+20230120's own per-line output.
+
 **Literature.** Czjzek et al., *Phys. Rev. B* **23**, 2513 (1981) — the
 d-parameter family; **G. Le Caër & R. A. Brand, *J. Phys.: Condens. Matter* **10**,
 10715 (1998)** — the Gaussian Isotropic Model and its extension; d'Espinose de
@@ -642,15 +660,18 @@ is a *complement* to 1D lineshape fitting, **not** part of this 1D model. The
 second-order shift/lineshape follow Samoson, Kundla & Lippmaa, *J. Magn. Reson.*
 **49**, 350 (1982).
 
-**dmfit interop.** dmfit's Amorphous `amp` scales the **integrated area** (not the
-peak, unlike its Gaus/Lor), and its `lb` may be **negative** (resolution
-enhancement). On `.fxml` import LARMOR maps every shape parameter exactly and
-**converts the area amplitude to a peak amplitude** (rendering each line once to get
-its area) so the imported fit **overlays at the correct relative heights
-immediately** — validated to ~2 % of the measured BO₃:BO₄ ratio on real data. Only
-the *absolute* scale (a single global factor) and any negative `lb` then need a
-refit. LARMOR's own populations integrate the actual lineshape, so none of this
-affects quantification.
+**dmfit interop.** dmfit's Amorphous `amp` is neither a peak height nor an area:
+the area of the line dmfit draws is 0.04314 · amp · f(I) · (C_Q/ν₀)² · 10⁶
+(ppm × intensity, C_Q and ν₀ in MHz, f(I) = [I(I+1) − 3/4] / [I²(2I−1)²]),
+whatever η, the distribution widths, dCS and `lb`. Its `lb` may be **negative**
+(resolution enhancement). On `.fxml` import LARMOR maps every shape parameter
+and sets each line's peak height so that its area is dmfit's. On six dmfit 11B
+fits the imported populations are dmfit's own to 0.09 percentage points
+(BO₃:BO₄ included); before 0.17 a single factor 3.55 was used, right only near
+C_Q = 2.5 MHz at 160 MHz (25 % off on the 11B example). A negative `lb` is
+imported as 0, so that line's peak is lower than dmfit's at the same area; refit
+it if the peak matters. Export writes the line as dmfit's Amorphous with the
+inverse law; `lb` is not written (dmfit derives it from `em_au`).
 
 **Limitations.** The C_Q grid is finite (default 0.05–6 MHz); raise it in *Computing
 parameters* for very large C_Q. The independent-Gaussian statistics assume the C_Q
@@ -664,8 +685,10 @@ random glass (use Czjzek there).
 ### CSA powder (MAS/static) — `csa_mas`
 
 **What it is.** The spin-½ **chemical-shift-anisotropy** powder pattern from the
-shielding tensor, in the **Haeberlen** convention: isotropic shift δ_iso, anisotropy
-ζ (or δ_aniso) and asymmetry η_CS. Under MAS the static pattern breaks into a
+shielding tensor, in the **Haeberlen** convention: isotropic shift δ_iso, shielding
+anisotropy ζ and asymmetry η_CS. ζ has the shielding sign: a positive ζ puts the
+unique component at δ_zz = δ_iso − ζ (in the chemical-shift sign δ_aniso = −ζ;
+see Conventions below). Under MAS the static pattern breaks into a
 centreband + spinning sidebands whose envelope traces the tensor; a spin rate of 0
 gives the static powder pattern. Generated physically by mrsimulator (this replaces
 hand-placed *ss band* lines).
@@ -831,8 +854,10 @@ function model owns).
 `pos` is the population-weighted mean shift; Δδ = δ_A − δ_B ≥ 0; equal populations
 coalesce at k_ex = √2·π·Δν.
 
-**Shielding (Haeberlen).** δ_iso = (δ_xx+δ_yy+δ_zz)/3; anisotropy ζ = δ_zz − δ_iso;
-asymmetry η_CS = (δ_yy − δ_xx)/ζ, with |δ_zz−δ_iso| ≥ |δ_xx−δ_iso| ≥ |δ_yy−δ_iso|.
+**Shielding (Haeberlen).** δ_iso = (δ_xx+δ_yy+δ_zz)/3; ζ is the shielding
+anisotropy, ζ = −(δ_zz − δ_iso), so a positive ζ puts δ_zz at δ_iso − ζ; asymmetry
+η_CS = (δ_yy − δ_xx)/(δ_zz − δ_iso), with |δ_zz−δ_iso| ≥ |δ_xx−δ_iso| ≥ |δ_yy−δ_iso|.
+A tensor quoted in the chemical-shift sign (δ_aniso = δ_zz − δ_iso) enters as ζ = −δ_aniso.
 
 **Widths.** LARMOR accepts a line width in **ppm or Hz** in the parameter table
 (e.g. `300Hz`, `1.5kHz`, `2ppm`); it converts to the native unit using the Larmor

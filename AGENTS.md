@@ -294,8 +294,8 @@ baseline.
   errors. On the ¹¹B example (Tutorial 6 §7), with three widths held at
   their bounds: BO₄ position 0.0030 ppm from the covariance, 0.0019 below
   and 0.0018 ppm above from the profile, 0.0032 ppm from Monte Carlo;
-  for the first BO₃ line, Monte-Carlo errors 1.56 to 1.71 times the
-  covariance ones, and 0.76 to 1.04 times them once the six held
+  for the first BO₃ line, Monte-Carlo errors 1.58 to 1.73 times the
+  covariance ones, and 0.77 to 1.05 times them once the six held
   parameters are fixed in the recipe. Quote the larger, and name what
   was held.
 - **The lowest residual is not the physical answer by itself.** The ¹¹B

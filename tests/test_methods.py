@@ -193,6 +193,27 @@ def test_methods_sentence_states_the_czjzek_width_convention():
     assert "P_Q" not in methods.methods_sentence(plain)
 
 
+def test_the_czjzek_sentence_follows_the_lines_that_carry_a_width():
+    """P_Q is chi-distributed with d degrees of freedom, so its rms is
+    2√d·σ: a czjzek_d line away from d = 5 must not be reported with the
+    d = 5 factor, and models without a width σ (ext_czjzek: Cq and eps;
+    csa_czjzek: a ζ distribution) get no width sentence at all."""
+    def rec(*sites):
+        return {"nucleus": "27Al", "larmor_frequency_MHz": 156.28,
+                "sites": [dict(model=m, label=f"L{i}", params=p)
+                          for i, (m, p) in enumerate(sites)]}
+
+    s = methods.methods_sentence(rec(("czjzek_d", {"czjzek_d": {"value": 3.0}})))
+    assert "d = 3" in s and "2√5" not in s
+
+    # czjzek_d at its default d = 5 reads exactly like the plain model
+    s5 = methods.methods_sentence(rec(("czjzek_d", {"czjzek_d": {"value": 5.0}})))
+    assert "2√5·σ" in s5
+
+    for m in ("ext_czjzek", "csa_czjzek"):
+        assert "P_Q" not in methods.methods_sentence(rec((m, {}))), m
+
+
 def test_methods_paragraph_includes_acquisition_and_software():
     """The Experimental paragraph: acquisition sentences from the block (the
     recipe's confirmed MAS rate, the TopSpin and LARMOR processing), then

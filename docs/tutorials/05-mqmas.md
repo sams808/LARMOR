@@ -154,7 +154,9 @@ twod.read_bruker_2d(examples/pCABS2-4/3620).region(f2_range=(-80, 150)); recipe 
 larmor.io.fxmla.to_recipe of dmfit's 2022 fit of this map (2rr.fxml, not shipped; three CzSimple
 lines) with line_fwhm_ppm = 4 fixed (dmfit's wid); twod.fit_2d: 62.685 / 30.051 / −0.184,
 RMSD 0.016826, F1 ref 0.073. Second start: every δiso + 2 ppm, every shift_fwhm_ppm x 1.2:
-62.685 / 30.051 / −0.182, RMSD 0.016826 (F1 ref 0.074). The RMSD is the mean over the map's
+62.685 / 30.051 / −0.184, RMSD 0.016826 (F1 ref 0.073; re-measured 2026-12-11 with the dmfit
+import's line-area amplitudes, audit20 M3, paper/measurements/audit20/fix/m3/remeasure_t05_m3.log;
+before, −0.182 and 0.074). The RMSD is the mean over the map's
 measured points (2026-12-08, on the kernel grid restricted to measured points: 62.672 / 30.042 /
 −0.193, RMSD 0.016884; before, over the whole padded kernel grid, 0.014653). dmfit 20230120 (commit 6eff40f,
 2026-12-05): Optimize from the same 2rr.fxml, stopped by itself, Sdev 1105.95 -> 1105.83. -->

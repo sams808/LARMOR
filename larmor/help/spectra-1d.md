@@ -281,8 +281,9 @@ command line: `larmor srcheck <session folder> --csv audit.csv`.
    **standard error** from the covariance matrix. Read **RMSD** and **S/N** next
    to the buttons.
 4. **Report** (F6) gives the **quantification**: each site's integrated area as a
-   population **% ± error**. Use the area-normalised `gl_norm` model (or a Czjzek
-   site) so an amplitude *is* a population.
+   population **% ± error**. Only the area-normalised `gl_norm` model has an
+   amplitude that *is* a population; a Czjzek or other peak-normalised line's
+   amplitude is its peak height, so read populations from the Report.
    Lines that belong to one structural species can be tagged in the **family**
    column of the Fit-Parameters table (the last column; right-click a row ▸
    **Family** for the presets of the nucleus — BO3/BO4, Al(IV)/Al(V)/Al(VI),
@@ -339,9 +340,9 @@ called unphysical.
 
 | Chip | What it measures | A click opens |
 |---|---|---|
-| `residual N.N× noise[, structured]` / `residual: structure left` | residual RMS in the signal region ÷ the noise of the spectrum edges, at or above 1.5×, and/or a Wald–Wolfowitz runs test with $\vert z\vert > 3$ or a lag-1 autocorrelation above 0.4. The tooltip names the usual causes — spinning sidebands not modelled, a phasing or baseline error, one component too few | the residual trace (View ▸ Residual) |
+| `residual N.N× noise[, structured]` / `residual: structure left` | residual RMS in the signal region ÷ the noise of the spectrum edges, at or above 1.5×, and/or a Wald–Wolfowitz runs test with $\vert z\vert > 3$ or a lag-1 autocorrelation above 0.4. For a TopSpin `1r` whose processing is known, both are made against the noise correlation of that processing, on every k-th point (k as for `--fit-every auto`): the lag-1 test on the part the noise does not explain, (ρ₁ − ρ₁,noise)/(1 − ρ₁,noise) above 0.4. Otherwise they assume white noise, and a zero fill of three times or more, or any window, raises the chip by itself. The tooltip names the usual causes — spinning sidebands not modelled, a phasing or baseline error, one component too few | the residual trace (View ▸ Residual) |
 | `unphysical ×n` (red) | η or the Gauss/Lorentz mix outside [0, 1], a width ≤ 0, a negative amplitude or C_Q, a C_Q above 120 MHz | the offending cell of the Fit-Parameters table |
-| `stopped before a minimum` | the fit ended on a slope: the solver stopped on one of its own tests (step size, χ² change) while one more Gauss–Newton step still predicted a χ² decrease of 1 % or more, or the error pass found a lower point after the fit had used its restarts. The fit first goes on by itself (with the step test off, then through the error pass, then fitted again from its end point moved by 0.3 % of each free value, once each way, keeping only a lower χ²); the chip stays only when none of that finished it. A fit that stops with a predicted decrease between 0.1 and 1 % is moved the same way once, without a chip, and keeps the moved end only if it is more than 0.1 % lower. A predicted decrease that the moved fits do not bear out (they gain less than 2 % of it) is not reported: the prediction, not the fit, was wrong. The values and errors describe a point on a slope | the Report; **F5** fits again from there |
+| `stopped before a minimum` | the fit ended on a slope: the solver stopped on one of its own tests (step size, χ² change) while one more Gauss–Newton step still predicted a χ² decrease of 1 % or more, or the error pass found a lower point after the fit had used its restarts. The fit first goes on by itself (with the step test off, then through the error pass, then fitted again from its end point moved by 0.3 % of each free value, once each way, keeping only a lower χ²); the chip stays only when none of that finished it. A fit that stops with a predicted decrease between 0.1 and 1 % is moved the same way once, without a chip, and keeps the moved end only if it is more than 0.1 % lower. A parameter on a bound counts in the prediction when χ² falls by moving it back into its range. A predicted decrease that the moved fits do not bear out (they gain less than 2 % of it) is not reported: the prediction, not the fit, was wrong. The values and errors describe a point on a slope | the Report; **F5** fits again from there |
 | `δiso outside the fit window: …` | a line whose centre the fit cannot see — widen the window or move the line | its δiso cell |
 | `degenerate pair: a↔b (r)` / `degenerate ×n: …` | a parameter pair with $\vert r\vert \geq 0.95$ in the covariance: the values are fine to read, their error bars are not | Parameter correlations |
 | `at a bound: A lb at its lower bound 0` | a free parameter that finished at its min/max bound, named as the table names it (letter + column). A parameter pinned since the fit, or held at its model default (the Czjzek lb), is never listed | its cell; the value is marked ‡ in every export |
@@ -515,8 +516,14 @@ spinning-sideband detection on load** turns the automatic offer off.
 - **File ▸ Export ▸ Copy plot to clipboard** (with all fitted lines) / **Export ▸ Save plot image** (PNG/SVG)
   for slides and papers.
 - **File ▸ Save fit as** — `txt` / `csv` / `json` / **dmfit `.fxmla`**; writes the
-  data, model, residual and every component (the dmfit export round-trips the
-  Czjzek σ ↔ `sCZ_CQ = 2σ` relation). The `csv` parameter table lists, per
+  data, model, residual and every component. The dmfit file follows the layout
+  dmfit 20230120 writes (flat parameters, spin rate in Hz, the spectrum as CSDM
+  JSON); Czjzek lines go out as CzSimple (`sCZ_CQ = 2σ`), `amorphous` as
+  Amorphous, both with dmfit's amplitude law (**Lineshapes** manual), `gl_norm` as
+  Gaus/Lor with its area turned into a height. A line dmfit cannot draw (other
+  models, a Czjzek or Amorphous line broadening) is named in the status bar after
+  saving and marked in the file; it goes out as a Gaus/Lor envelope or without
+  that broadening. The `csv` parameter table lists, per
   parameter, `min`, `max`, `link`, `vary` and `at_bound` (`min` / `max` when a
   free value sits at its bound, blank otherwise), so a held or pinned value
   is never mistaken for a fitted one.

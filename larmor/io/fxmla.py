@@ -105,6 +105,19 @@ def read(path: str | Path) -> DmfitFile:
     fitparams = root.find("FitParameters")
     version, fit_mode, dimensions = _parse_fitparameters(fitparams)
 
+    data_txt = (root.findtext("ExpData/Data") or "").strip()
+    if data_txt.startswith("{"):
+        # dmfit 20230120 writes the spectrum as CSDM JSON; a file without raw
+        # Bruker text in it is well-formed XML and arrives here (audit20 15#6)
+        import json as _json
+        try:
+            spectrum, comment = _spectrum_from_csdm(_json.loads(data_txt))
+        except Exception:
+            spectrum, comment = None, ""
+        return DmfitFile(
+            path=str(path), version=version, fit_mode=fit_mode,
+            dimensions=dimensions, spectrum=spectrum, comment=str(comment),
+        )
     spectrum = _parse_simp_block(root)
     comment = spectrum.header.pop("_comment", "") if spectrum else ""
 
@@ -264,6 +277,8 @@ def _parse_simp_block(root: ET.Element) -> DmfitSpectrum | None:
                 rows.append((float(parts[0]), float(parts[1])))
             except ValueError:
                 continue
+    if not rows:
+        return None
     arr = np.array(rows)
     return DmfitSpectrum(header=header, amplitude=arr[:, 0], imaginary=arr[:, 1])
 
@@ -274,60 +289,95 @@ def _parse_simp_block(root: ET.Element) -> DmfitSpectrum | None:
 #: The Phase 0 empirical convention: mrsimulator sigma = dmfit sCZ_CQ / 2.
 SCZ_TO_SIGMA = 0.5
 
-#: dmfit CzSimple <amp> / LARMOR czjzek peak amplitude. One constant, used in
-#: BOTH directions (import divides, export multiplies), so a LARMOR->dmfit->
-#: LARMOR round trip is the identity. Calibrated on CaAlGlass.fxmla's
-#: dominant line (dmfit amp 6492.7 <-> LARMOR peak 1656.7). Measured before
-#: the import side existed: replaying the raw import against the file's own
-#: spectrum needed a best-fit global rescale of 0.241 ~= 1/3.92 -- imported
-#: Czjzek overlays were ~4x too tall, silently absorbed by every refit's
-#: amplitude pre-scale and only visible on a replay-without-fit.
-DMFIT_CZSIMPLE_AMP_RATIO = 3.92
-
-#: dmfit's "Amorphous" amp scales the integrated AREA (its Gaus/Lor amp is the
-#: peak). To make an imported Amorphous line overlay at the correct height
-#: relative to the Gaus/Lor lines, convert the area amp to a peak amp:
-#:     peak_amp = dmfit_amp * _DMFIT_AMORPHOUS_AMP_FACTOR / (unit-peak area, ppm)
-#: The factor is dmfit's area<->peak convention constant, calibrated on the
-#: Piepel0 11B BO3 fit (recovers the measured BO3:BO4 height ratio to ~2 %); like
-#: the Czjzek export factor it is a dmfit-interop calibration, not a LARMOR
-#: physical quantity, so verify it if you rely on absolute imported amplitudes.
-_DMFIT_AMORPHOUS_AMP_FACTOR = 3.55
+#: dmfit 20230120's CzSimple and Amorphous <amp> are not peak heights. The
+#: integral of the line dmfit draws is
+#:     C * amp * f(I) * (CQ / nu0)^2 * 1e6     (ppm x intensity)
+#: with CQ = dmfit's <CQ> and nu0 in MHz and f(I) = [I(I+1) - 3/4] /
+#: [I^2 (2I-1)^2], whatever dCS, lb, gl and, for Amorphous, etaQ and the
+#: two distribution widths. Measured on dmfit's own per-line Ascii export
+#: and saved parameters, read without LARMOR code
+#: (paper/measurements/audit20/fix/m3/m3_amp_law.py/.log): CzSimple
+#: 0.03851 over 42 whole lines of 27Al at 130.3 MHz and 11B at 160.5 MHz
+#: (0.03848-0.03852), Amorphous 0.04314 over 12 lines of six 11B fits
+#: (spread 5e-5). Below a second-order breadth f(I) CQ^2/nu0 of about
+#: 100 Hz dmfit's own CzSimple line carries less area (0.0362 at 21 Hz),
+#: which no constant follows. Until 0.17 the import used one height ratio
+#: (CzSimple amp / 3.92) and one area factor (Amorphous 3.55 x amp), right
+#: only near one CQ (audit20 15#1, 15#2).
+DMFIT_AREA_C = {"CzSimple": 0.03851, "Amorphous": 0.04314}
 
 
-def _rescale_amorphous_amplitudes(recipe: Recipe, warnings: list[str]) -> None:
-    """Convert dmfit Amorphous *area* amplitudes to LARMOR *peak* amplitudes so an
-    imported fit overlays with the right relative heights (see the factor above).
+def _second_order_factor(nucleus: str) -> float | None:
+    """f(I) = [I(I+1) - 3/4] / [I^2 (2I-1)^2] of a half-integer quadrupolar
+    nucleus; None otherwise."""
+    from larmor.quantitativity import spin_of
 
-    Renders each Amorphous site once at unit peak to measure its area in ppm; if
-    the render is unavailable (no mrsimulator) the amplitudes are left as dmfit's
-    area values and a warning is added."""
-    sites = [s for s in recipe.sites if s.model == "amorphous"]
-    if not sites:
-        return
-    try:
-        import numpy as np
+    spin = spin_of(nucleus)
+    if not spin or spin < 1.0 or abs(2 * spin - round(2 * spin)) > 1e-9 \
+            or int(round(2 * spin)) % 2 == 0:
+        return None
+    return (spin * (spin + 1) - 0.75) / (spin * spin * (2 * spin - 1) ** 2)
 
-        from larmor import engine
 
-        pos = [s.params["isotropic_chemical_shift_ppm"].value for s in sites]
-        x = np.linspace(min(pos) - 150.0, max(pos) + 150.0, 4000)
-        for s in sites:
-            probe = SiteModel(
-                model="amorphous", label="_probe",
-                params={k: Param(p.value) for k, p in s.params.items()})
-            probe.params["amplitude"] = Param(1.0)          # unit peak
-            r = Recipe(nucleus=recipe.nucleus,
-                       larmor_frequency_MHz=recipe.larmor_frequency_MHz,
-                       spin_rate_Hz=recipe.spin_rate_Hz, sites=[probe])
-            _, _, per = engine.simulate(r, exp_ppm=x)
-            area = float(np.trapezoid(np.clip(per[0], 0.0, None), x))
-            if area > 0:
-                s.params["amplitude"].value *= _DMFIT_AMORPHOUS_AMP_FACTOR / area
-    except Exception as exc:  # noqa: BLE001 - import must not fail on render issues
-        warnings.append(
-            f"Amorphous area->peak amplitude conversion skipped ({exc}); imported "
-            "amplitudes are dmfit's area values -- refit to your data")
+def dmfit_line_area(model_name: str, amp: float, cq_khz: float, nucleus: str,
+                    nu0_MHz: float) -> float | None:
+    """Integral (ppm x intensity) of a dmfit CzSimple / Amorphous line of
+    amplitude ``amp`` (see DMFIT_AREA_C); None when it cannot be formed."""
+    f = _second_order_factor(nucleus)
+    c = DMFIT_AREA_C.get(model_name)
+    if f is None or c is None or not nu0_MHz or not cq_khz:
+        return None
+    return c * amp * f * (cq_khz / 1000.0 / nu0_MHz) ** 2 * 1e6
+
+
+def unit_peak_area(recipe: Recipe, site: SiteModel) -> float:
+    """Area (ppm x intensity) of ``site`` rendered at unit amplitude in
+    ``recipe``'s nucleus, field and spin rate, on an axis wide enough for the
+    whole line: 150 ppm plus 8 second-order breadths each side (a Czjzek
+    line's |C_Q| runs to 10 sigma = 2.5 dmfit CQ), steps of a tenth of the
+    narrowest width. The area of the 27Al example's widest line changes by
+    6e-5 between 1000 and 3000 ppm half-widths."""
+    import numpy as np
+
+    from larmor import engine
+
+    p = {k: v.value for k, v in site.params.items()}
+    nu0 = recipe.larmor_frequency_MHz or 1.0
+    cq = max(4.0 * float(p.get("sigma_Cq_MHz", 0.0)),
+             float(p.get("Cq_MHz", 0.0)) + float(p.get("Cq_fwhm_MHz", 0.0)))
+    f = _second_order_factor(recipe.nucleus) or 0.0
+    breadth = f * cq ** 2 / nu0 / nu0 * 1e6                 # ppm
+    pos = float(p.get("isotropic_chemical_shift_ppm", 0.0))
+    half = 150.0 + 8.0 * breadth + 5.0 * float(p.get("shift_fwhm_ppm", 0.0))
+    widths = [float(p.get(k, 0.0)) for k in ("shift_fwhm_ppm", "line_fwhm_ppm")]
+    narrow = min([w for w in widths if w > 0.0] or [1.0])
+    n = int(min(max(2.0 * half / (narrow / 10.0), 4000), 40000))
+    x = np.linspace(pos - half, pos + half, n)
+    probe = SiteModel(model=site.model, label="_probe",
+                      params={k: Param(v.value) for k, v in site.params.items()})
+    probe.params["amplitude"] = Param(1.0)
+    r = Recipe(nucleus=recipe.nucleus,
+               larmor_frequency_MHz=recipe.larmor_frequency_MHz,
+               spin_rate_Hz=recipe.spin_rate_Hz, sites=[probe])
+    _, _, per = engine.simulate(r, exp_ppm=x)
+    return float(np.trapezoid(per[0], x))
+
+
+def _areas_to_peaks(recipe: Recipe, areas: dict[int, float],
+                    warnings: list[str]) -> None:
+    """Set the amplitude of each site in ``areas`` (site index -> dmfit line
+    area) to the peak height whose LARMOR line has that area."""
+    for i, area in areas.items():
+        s = recipe.sites[i]
+        try:
+            unit = unit_peak_area(recipe, s)
+        except Exception as exc:  # noqa: BLE001 - import must not fail on a render
+            warnings.append(
+                f"line {s.label}: amplitude not converted from dmfit's ({exc}); "
+                "refit the amplitudes")
+            continue
+        if unit > 0:
+            s.params["amplitude"].value = area / unit
 
 
 def to_recipe(dm: DmfitFile, dimension: int = 0) -> tuple[Recipe, list[str]]:
@@ -354,20 +404,33 @@ def to_recipe(dm: DmfitFile, dimension: int = 0) -> tuple[Recipe, list[str]]:
             "2D methods (MQMAS, ...) are a Phase 2 feature"
         )
 
+    areas: dict[int, float] = {}          # site index -> dmfit line area
+
+    def _get(par: dict, key: str, default: float = 0.0) -> float:
+        # dmfit 20230120 leaves out a parameter whose value is 0 (audit20 15#6)
+        return float(par[key].value) if key in par else default
+
+    def _amp(line, i):
+        a = _get(line.params, "amp", 0.0)
+        if a < 0:
+            warnings.append(
+                f"line {line.name or i} ({line.model_name}): dmfit amplitude "
+                f"{a:g} is negative; LARMOR lines are positive, imported as {-a:g}")
+        return abs(a)
+
     for i, line in enumerate(dim.lines):
         if line.model_name == "CzSimple":
-            scz_khz = line.params["sCZ_CQ"].value
+            scz_khz = (_get(line.params, "sCZ_CQ") or _get(line.params, "CQ") / 2.0)
             params = {
-                "isotropic_chemical_shift_ppm": Param(line.params["pos"].value),
+                "isotropic_chemical_shift_ppm": Param(_get(line.params, "pos")),
                 "sigma_Cq_MHz": Param(scz_khz * SCZ_TO_SIGMA / 1000.0, min=0.05),
                 "shift_fwhm_ppm": Param(
                     abs(line.params["dCS"].value) if "dCS" in line.params else 10.0,
                     min=0.1,
                 ),
-                # dmfit amp -> LARMOR peak (see DMFIT_CZSIMPLE_AMP_RATIO)
-                "amplitude": Param(
-                    line.params["amp"].value / DMFIT_CZSIMPLE_AMP_RATIO,
-                    min=0.0),
+                # dmfit's amp is converted to a peak height through its
+                # line area once the site exists (DMFIT_AREA_C)
+                "amplitude": Param(_amp(line, i), min=0.0),
             }
             model = "czjzek"
             # dmfit's <d> is Czjzek's dimensionality: d = 5 (the default) is
@@ -382,15 +445,24 @@ def to_recipe(dm: DmfitFile, dimension: int = 0) -> tuple[Recipe, list[str]]:
                     "imported as czjzek_d (general-d Czjzek)")
             site = SiteModel(model=model, label=line.name or f"CzSimple-{i}",
                              params=params)
+            area = dmfit_line_area("CzSimple", params["amplitude"].value,
+                                   2.0 * scz_khz, dim.nucleus, dim.frequency_MHz)
+            if area is not None:
+                areas[len(recipe.sites)] = area
+                if model == "czjzek_d":
+                    warnings.append(
+                        f"CzSimple line {line.name or i}: the amplitude law is "
+                        "measured at d = 5 only; refit the amplitude")
             recipe.sites.append(site)
         elif line.model_name == "Gaus/Lor":
             site = SiteModel(
                 model="gauss_lor",
                 label=line.name or f"GausLor-{i}",
                 params={
-                    "isotropic_chemical_shift_ppm": Param(line.params["pos"].value),
-                    "shift_fwhm_ppm": Param(abs(line.params["wid"].value), min=0.1),
-                    "amplitude": Param(abs(line.params["amp"].value), min=0.0),
+                    "isotropic_chemical_shift_ppm": Param(_get(line.params, "pos")),
+                    "shift_fwhm_ppm": Param(max(abs(_get(line.params, "wid", 0.1)), 0.1),
+                                            min=0.1),
+                    "amplitude": Param(_amp(line, i), min=0.0),
                     "gl": Param(line.params.get("gl", DmfitParam(1.0)).value,
                                 vary=False, min=0.0, max=1.0),
                 },
@@ -399,37 +471,50 @@ def to_recipe(dm: DmfitFile, dimension: int = 0) -> tuple[Recipe, list[str]]:
         elif line.model_name == "Amorphous":
             p = line.params
             lb = p.get("lb", DmfitParam(0.0))
+            cq_khz = _get(p, "CQ")
+            fwhm_khz = _get(p, "FWHM_CQ")
+            if cq_khz / 1000.0 > AMORPH_CQ_MAX or fwhm_khz / 1000.0 > 3.0:
+                warnings.append(
+                    f"line {line.name or i} 'Amorphous': dmfit CQ {cq_khz:g} kHz / "
+                    f"FWHM_CQ {fwhm_khz:g} kHz clamped to LARMOR's "
+                    f"{AMORPH_CQ_MAX:g} / 3 MHz; refit")
             site = SiteModel(
                 model="amorphous",
                 label=line.name or f"Amorphous-{i}",
                 params={
-                    "isotropic_chemical_shift_ppm": Param(p["pos"].value),
+                    "isotropic_chemical_shift_ppm": Param(_get(p, "pos")),
                     # dmfit stores CQ and FWHM_CQ in kHz; LARMOR uses MHz
                     # bound shared with the model itself (was a bare 6.0
                     # here: raising the model's ceiling would have silently
                     # truncated imported dmfit Amorphous lines)
-                    "Cq_MHz": Param(min(p["CQ"].value / 1000.0,
+                    "Cq_MHz": Param(min(max(cq_khz / 1000.0, 0.05),
                                         AMORPH_CQ_MAX),
                                     min=0.05, max=AMORPH_CQ_MAX),
-                    "eta": Param(p.get("etaQ", DmfitParam(0.0)).value,
+                    "eta": Param(min(max(_get(p, "etaQ"), 0.0), 1.0),
                                  min=0.0, max=1.0),
-                    "Cq_fwhm_MHz": Param(
-                        p.get("FWHM_CQ", DmfitParam(0.0)).value / 1000.0,
-                        min=0.0, max=3.0),
+                    "Cq_fwhm_MHz": Param(min(fwhm_khz / 1000.0, 3.0),
+                                         min=0.0, max=3.0),
                     "eta_fwhm": Param(p.get("FWHM_etaQ", DmfitParam(0.0)).value,
                                       min=0.0, max=1.0),
                     "shift_fwhm_ppm": Param(
                         abs(p.get("dCS", DmfitParam(0.0)).value), min=0.0),
-                    "line_fwhm_ppm": Param(abs(lb.value), min=0.0),
+                    # a negative dmfit lb narrows the line; LARMOR has no
+                    # negative broadening, so it is 0 as the warning says
+                    # (abs() turned it into a broadening)
+                    "line_fwhm_ppm": Param(max(float(lb.value), 0.0), min=0.0),
                     "gl": Param(p.get("gl", DmfitParam(0.0)).value,
                                 vary=False, min=0.0, max=1.0),
-                    "amplitude": Param(abs(p["amp"].value), min=0.0),
+                    "amplitude": Param(_amp(line, i), min=0.0),
                 },
             )
+            area = dmfit_line_area("Amorphous", site.params["amplitude"].value,
+                                   cq_khz, dim.nucleus, dim.frequency_MHz)
+            if area is not None:
+                areas[len(recipe.sites)] = area
             recipe.sites.append(site)
             if lb.value < 0:
                 warnings.append(
-                    f"line {i} 'Amorphous' at {p['pos'].value:.1f} ppm: dmfit lb "
+                    f"line {i} 'Amorphous' at {_get(p, 'pos'):.1f} ppm: dmfit lb "
                     "was negative (resolution enhancement); imported as 0 -- refit "
                     "the line broadening if needed."
                 )
@@ -441,15 +526,15 @@ def to_recipe(dm: DmfitFile, dimension: int = 0) -> tuple[Recipe, list[str]]:
         else:
             warnings.append(f"line {i} (model {line.model_name!r}) not yet supported, skipped")
 
-    # dmfit's Amorphous amp is an AREA; convert to a peak amp (rendering each line
-    # once) so the imported fit overlays with the right relative heights.
-    n_amorph = sum(1 for s in recipe.sites if s.model == "amorphous")
-    if n_amorph:
-        _rescale_amorphous_amplitudes(recipe, warnings)
+    # dmfit's CzSimple / Amorphous amp sets the line's AREA (DMFIT_AREA_C);
+    # render each such line once at unit peak and set the peak that gives
+    # the same area, so populations match dmfit's own report
+    if areas:
+        _areas_to_peaks(recipe, areas, warnings)
         recipe.notes.append(
-            f"{n_amorph} Amorphous line(s): dmfit area amplitudes converted to "
-            f"peak amplitudes (x{_DMFIT_AMORPHOUS_AMP_FACTOR}/area) for correct "
-            "relative heights; absolute scale still needs a fit."
+            f"{len(areas)} CzSimple/Amorphous line(s): dmfit amplitudes converted "
+            "to peak heights through dmfit's line area "
+            "(C x amp x f(I) x (CQ/nu0)^2 x 1e6)."
         )
 
     recipe.notes.append(

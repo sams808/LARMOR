@@ -41,7 +41,15 @@ Copy the recipe, then edit site 1 (the AlO₅ site) in the copy:
 ```
 
 (Only the `expr` field matters; `value` becomes the starting point and is then
-derived.) Re-run:
+derived.) The `amplitude` of a Czjzek line is its peak height, not its area, so
+this link fixes the ratio of the two heights. The two lines have different
+widths, and the populations of the constrained fit (the Report's integrals)
+come out at 0.165, not 0.19. To hold a population ratio, read the Report's
+populations after the fit and adjust the factor; only `gl_norm` amplitudes are
+areas.
+<!-- measured 0.17 development (ci-0.17-dev at 418344c), 2026-12-11: the fit of this section, quantify.site_integrals over 150 … -80 ppm: AlO5/AlO4 heights 0.1900, populations 0.1649; with 0.5 * s0.amplitude (§4) heights 0.5000, populations 0.8766; free fit heights 0.2891, populations 0.2735 (paper/measurements/smallcq/m2_t02_population_ratio.py, log paper/measurements/audit20/fix/m2_t02_population_ratio.log) -->
+
+Re-run:
 
 ```
 larmor fit my_constrained.recipe.json --window 150 -80 --plot fit_constrained.png
@@ -116,7 +124,7 @@ the data set and which you did. The status is read from the recipe itself,
 so a refit that no longer pins clears both the note and the marker.
 
 The opposite failure is quieter. Refit with a deliberately wrong ratio,
-`0.5 * s0.amplitude`: nothing finishes at a bound, no pair is flagged
+`0.5 * s0.amplitude` (heights 0.5, populations 0.88): nothing finishes at a bound, no pair is flagged
 degenerate, and every error bar is small (AlO₅ at 42.0 ± 0.2 ppm, AlO₄ at
 59.5 ± 0.1 ppm) — the other lines simply absorb the error by shifting their
 own positions and widths. The one sign is the RMSD: 0.0086, 38 % above the
@@ -135,10 +143,10 @@ AlO₄ 59.452 ± 0.081 ppm (2026-12-07, after 4f62ec8: RMSD 0.008670, AlO₅
 
 | Goal | expr on which parameter | expression |
 |---|---|---|
-| Population ratio from MQMAS/chemistry | site j `amplitude` | `0.19 * s0.amplitude` |
+| Peak-height ratio (a population ratio only for `gl_norm` lines, whose amplitude is an area) | site j `amplitude` | `0.19 * s0.amplitude` |
 | Shared Gaussian width across sites of one phase | site j `shift_fwhm_ppm` | `s0.shift_fwhm_ppm` |
 | Fixed shift difference (e.g. crystallographic pair) | site j `isotropic_chemical_shift_ppm` | `s0.isotropic_chemical_shift_ppm - 12.5` |
-| Two sites, equal populations | site j `amplitude` | `s0.amplitude` |
+| Two sites, equal heights (equal populations for `gl_norm` lines) | site j `amplitude` | `s0.amplitude` |
 | Keep Cq width physical | site j `sigma_Cq_MHz` | set `min`/`max` instead of expr |
 
 Anything lmfit accepts is valid — `sin`, `exp`, ratios of other parameters —

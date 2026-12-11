@@ -16,7 +16,7 @@
 | **Covariance** (every fit) | the standard error from the curvature of $\chi^2$ at the minimum, $s^2 (J^\mathsf{T}J)^{-1}$ | a locally quadratic $\chi^2$, independent points |
 | **χ² profile** (Fit ▸ Errors ▸ χ² profile…) | steps one parameter, refits all the others at every point, reads the interval where $\chi^2$ crosses $\chi^2_\min (1 + 1/\nu)$ (1σ) and $\chi^2_\min (1 + 3.84/\nu)$ (2σ) | independent points (the levels scale with $\nu$, the number of points minus free parameters) |
 | **Monte Carlo** (Fit ▸ Errors ▸ Monte-Carlo errors…) | adds noise at the level of the residual over the fitted points (the zones, or the fit window) to the best-fit model and refits $N$ times; the error is the spread | the model is right; white noise unless **correlated** is chosen |
-| **Parameter correlations**, **χ² map** | which pairs the data cannot separate | — |
+| **Parameter correlations**, **χ² map** | which pairs the data cannot separate; the map holds the other free parameters at their fitted values, moves a parameter linked to a scanned one with it, and sums over the fitted points (the zones, or the fit window, every k-th point with a fit step) | — |
 
 Use more than one when a number matters. In a degenerate valley (two lines
 that trade intensity, a parameter that drifts along a ridge) no estimator
@@ -105,8 +105,12 @@ exponential window), which comes from the first FID point and is the same
 offset at every spectral point. For an exponential window and every point
 this is $\sqrt{\mathrm{SI}\, w_0^2 / (2\sum_j w_j^2)}$.
 
-Correlated noise is a property of the processing, not a fault of the fit: it
-raises no flag in the fit-health strip.
+Correlated noise is a property of the processing, not a fault of the fit.
+When the prediction is available, the fit-health check of the residual
+(`residual: structure left`) is made against it, on every k-th point, and
+the noise alone raises no flag. Without it the check assumes white noise:
+a zero fill of three times or more, or any window, then raises that chip
+on a fit whose model is right.
 
 ### On the shipped ²⁷Al example (`examples/pCABS2-4/3616`)
 
@@ -155,6 +159,17 @@ $f$:
   point, which is 1 when those points are independent);
 - **× f measured on the residual** (`"residual"`): $f$ of the residual's
   autocorrelation summed to its first zero; it includes misfit.
+
+One factor serves every parameter. It is exact for lines much broader than
+the noise correlation. For a line about as narrow as the broadening the window
+adds (the matched filter of a crystalline line, EM of the order of the natural
+width), the line's information sits at late FID times where the window is
+small, and the true inflation is lower: 0.40 to 0.62 of the predicted $f$ for
+lines of 120 to 400 Hz processed with EM 100 to 300 Hz, against 0.93 to 0.98
+for a 2000 Hz line (exact sandwich with the line's own derivatives). The
+corrected errors of such a line are then up to about 2.5 times too large; the
+recipe note says so. The correlated Monte Carlo below draws the actual noise
+and refits, and holds for any line width.
 
 A recipe note states the factor ("standard errors multiplied by …"); a refit
 without the option removes it. When no prediction exists, the errors are

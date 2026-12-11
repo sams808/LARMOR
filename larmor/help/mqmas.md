@@ -38,12 +38,26 @@ gives $\delta_\text{iso}$.
 Raw MQMAS data lie on a sheared grid: the ridge from an anisotropic site runs at
 a spin-dependent slope, not along the diagonal. A **shearing transformation**
 (Massiot *et al.* 1996) rotates the isotropic axis to be horizontal/pure. The
-scaling of a pure-shift site in the unsheared representation is
+scaling of a pure-shift site in the sheared representation is
 $\delta_\text{F1} = c\,\delta_\text{iso}$ with
 
-$$c = -\frac{p-R}{1+R},\qquad R = \left|\frac{C_4(I,\,p/2)}{C_4(I,\,1/2)}\right|,\qquad C_4(I,m) = m\left[18\,I(I+1) - 34m^2 - 5\right].$$
+$$c = \frac{k - s\,p}{1+k},\qquad r = \frac{C_4(I,\,p/2)}{C_4(I,\,1/2)},\quad k = |r|,\quad s = \operatorname{sign}(r),\qquad C_4(I,m) = m\left[18\,I(I+1) - 34m^2 - 5\right].$$
 
-For $I=\frac{5}{2}$ triple-quantum, $R = \frac{19}{12}$ and $c = -\frac{17}{31}$.
+$r$ is negative when the $p$-quantum coherence is the spin's highest (triple
+quantum of $I = \frac{3}{2}$, five-quantum of $I = \frac{5}{2}$): the echo then
+forms on the same-sign pathway and $c$ is positive.
+
+| $I$ | $p$ | $r$ | $c$ |
+|---|---|---|---|
+| 3/2 (¹¹B, ²³Na, ⁸⁷Rb) | 3 | −7/9 | 17/8 |
+| 5/2 (²⁷Al, ¹⁷O) | 3 | 19/12 | −17/31 |
+| 5/2 | 5 | −25/12 | 85/37 |
+| 7/2 (⁵⁹Co) | 3 | 101/45 | −17/73 |
+| 9/2 (⁹³Nb) | 3 | 91/36 | −17/127 |
+
+These are the values `twod.f1_cs_scale` measures on mrsimulator's methods
+(within 1 part in 10⁵); before 0.17 this page gave $c = -(p-R)/(1+R)$ with
+$R = |r|$, which holds only for $r > 0$ (−5/4 instead of 17/8 for $I = \frac{3}{2}$).
 **mrsimulator's `ThreeQ_VAS` returns F1 in exactly this sheared convention.**
 LARMOR divides the simulated F1 axis by $c$ so that its internal
 convention is the **δ₁-isotropic** one (a pure-CS site sits on the diagonal),

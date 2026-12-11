@@ -64,7 +64,8 @@ fitted values and RMSDs re-measured 2026-12-10 with the 0.17 2D fit (every site 
 pattern read at the map's own points, audit20 H13; m8_mqmas_timing.py --reps 1 and m8_cross.py,
 machine state not checked, TIMINGS NOT RE-MEASURED: the single run took 34.9 s from dmfit's start
 and 25.4 s from the second, the 7.5 s above is the 2026-12-07 render): 62.685 / 30.051 / −0.184,
-RMSD 0.016826, F1 ref +0.073 ppm; second start 62.685 / 30.051 / −0.182, RMSD 0.016826 (F1 ref
+RMSD 0.016826, F1 ref +0.073 ppm; second start 62.685 / 30.051 / −0.184, RMSD 0.016826 (F1 ref
++0.073; 2026-12-11 with the dmfit import's line-area amplitudes, audit20 M3; before −0.182 and
 +0.074); dmfit's shapes 0.016945 (+0.71 %). 2026-12-08 (residual restricted to measured points
 by twod.data_weight on the kernel grid): 62.672 / 30.042 / −0.193, RMSD 0.016884, F1 ref +0.096;
 dmfit's shapes 0.017047 (+0.97 %). The 2026-12-07 values were:
@@ -579,7 +580,7 @@ provenance only.
 | Quantification error = amplitude error only | `quantify.py` | first-order, stated in output; use *Errors Analysis* for the full χ² profile |
 | `sidebands` intensities empirical | `sidebands` model | use `csa_mas` for CSA extraction |
 | Integration window truncates broad tails | populations | measured per site (`tail_outside_pct`); the strip flags a line above 2 %; one click widens the window to 99.5 % coverage |
-| fxmla Czjzek amplitude ×3.92 to dmfit | export only | calibrated to one $^{27}$Al @ 195 MHz glass; verify for other nuclei/fields. *Does not affect LARMOR's own fit or reported numbers.* |
+| dmfit amplitude law (CzSimple 0.03851, Amorphous 0.04314) | `.fxmla` import and export | measured on dmfit 20230120's own line output for $^{27}$Al at 130 MHz and $^{11}$B at 160 MHz, d = 5; imported populations of seven dmfit fits within 0.09 points of dmfit's report. Lines with a second-order breadth below ~100 Hz differ (dmfit's own line loses area). *Does not affect LARMOR's own fit or reported numbers.* |
 | CSA ζ uses mrsimulator's *shielding* sign | `csa_mas` | confirm the sign against your convention if you quote ζ |
 | DFT shielding → shift needs a calibration line | `dft.py` / `shiftcal.py` | a 2-point line has no residual degrees of freedom and its ± reflects the reference-shift errors only; use ≥ 3 references computed with the same code/functional/cutoffs/pseudopotential; the seeded ζ is scaled by −a |
 
@@ -667,8 +668,8 @@ chemical-shift anisotropy."*
 5. **CSA** — extract CSA with `csa_mas`, never `sidebands`; confirm the ζ
    sign convention.
 6. **dmfit interop** — LARMOR's own fits and reported numbers are independent
-   of the fxmla export factor; verify the ×3.92 Czjzek amplitude only if you
-   rely on the *exported* file's absolute amplitudes inside dmfit.
+   of the dmfit amplitude law; it matters only for an imported fit read without
+   a refit, or an exported file's amplitudes inside dmfit.
 7. **Reproducibility** — record the mrsimulator/LARMOR versions (§2) and, if
    demanding, the kernel grid settings used.
 

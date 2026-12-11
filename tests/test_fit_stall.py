@@ -92,6 +92,33 @@ def test_predicted_decrease_leaves_out_the_parameters_it_is_told_to():
         (chi0 - chi_held) / chi0, rel=1e-10)
 
 
+@pytest.mark.parametrize("side", ["min", "max"])
+def test_a_bound_that_does_not_hold_its_parameter_is_not_skipped(side):
+    """p2 sits at 0 with chi2 falling toward positive p2 (orthonormal
+    columns: the gradient is -A2.y, about -0.5). A lower bound at 0 does not
+    hold it, so the prediction is the unconstrained decrease; an upper bound
+    at 0 does, so it is the decrease with p2 held (both by lstsq here)."""
+    import lmfit
+
+    rng = np.random.default_rng(2)
+    A = np.linalg.qr(rng.normal(size=(50, 3)))[0]
+    y = A @ np.array([1.0, -2.0, 0.5]) + rng.normal(0, 0.01, 50)
+    x0 = np.array([0.0, 0.0, 0.0])
+    chi0 = float(y @ y)
+    full = np.linalg.lstsq(A, y, rcond=None)[0]
+    chi_full = float(np.sum((A @ full - y) ** 2))
+    held = np.linalg.lstsq(A[:, :2], y, rcond=None)[0]
+    chi_held = float(np.sum((A[:, :2] @ held - y) ** 2))
+    ps = lmfit.Parameters()
+    ps.add("p0", 0.0)
+    ps.add("p1", 0.0)
+    ps.add("p2", 0.0, min=0.0 if side == "min" else -np.inf,
+           max=np.inf if side == "min" else 0.0)
+    res = SimpleNamespace(jac=A, fun=A @ x0 - y, var_names=["p0", "p1", "p2"], params=ps)
+    want = (chi0 - (chi_full if side == "min" else chi_held)) / chi0
+    assert fitmod._predicted_decrease(res, skip=["p2"]) == pytest.approx(want, rel=1e-10)
+
+
 def test_predicted_decrease_is_none_without_a_jacobian():
     assert fitmod._predicted_decrease(SimpleNamespace(var_names=["a"])) is None
     bad = SimpleNamespace(jac=np.ones((3, 2)), fun=np.ones(3), var_names=["a"])

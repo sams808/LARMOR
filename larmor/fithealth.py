@@ -28,6 +28,7 @@ quantify.py / quantitativity.py); no new judgement is introduced.
 """
 from __future__ import annotations
 
+import functools
 import math
 import re
 from dataclasses import dataclass, field, replace
@@ -542,6 +543,33 @@ def _aligned(y_exp, y_fit, ppm, x_fit):
     return y, f
 
 
+@functools.lru_cache(maxsize=16)
+def _noise_at_step(td, si, sw_hz, wdw, lb_hz, gb, ssb, tdeff, fcor):
+    from larmor import noisecorr
+    pn = noisecorr.predict(td, si, sw_hz, wdw, lb_hz, gb, ssb, tdeff, fcor)
+    k = int(pn.suggested_step)
+    f = pn.inflation(k)
+    if f is None:
+        return None
+    return {"step": k, "rho1": float(pn.lag1(k)), "f": float(f)}
+
+
+def _predicted_noise(rec) -> dict | None:
+    """The noise correlation the last fit's processing record predicts
+    (``recipe.fit_noise["processing"]``, a TopSpin 1r), at the step where
+    its points are nearly independent; None without a record."""
+    pr = (getattr(rec, "fit_noise", None) or {}).get("processing")
+    if not isinstance(pr, dict) or "td" not in pr:
+        return None
+    try:
+        return _noise_at_step(int(pr["td"]), int(pr["si"]), float(pr["sw_hz"]),
+                              str(pr.get("wdw", "none")), float(pr.get("lb_hz", 0.0)),
+                              float(pr.get("gb", 0.0)), float(pr.get("ssb", 0.0)),
+                              int(pr.get("tdeff", 0)), float(pr.get("fcor", 1.0)))
+    except Exception:                                   # noqa: BLE001
+        return None
+
+
 def _unsupported_populations(rows) -> list:
     out = []
     for r in rows or []:
@@ -722,7 +750,8 @@ def assess(recipe, y_exp, y_fit, *, lmfit_result=None, at_bounds=(), frozen=(),
     y, f = _aligned(y_exp, y_fit, ppm, x_fit)
     if y is not None:
         noise_ratio = residual_noise_ratio(y, f)
-        struct = diagnostics.residual_structure(y - f)
+        struct = diagnostics.residual_structure(
+            y - f, noise=_predicted_noise(rec) if fitted else None)
         runs_z, lag1 = float(struct["runs_z"]), float(struct["lag1"])
 
     # physical values (sanity): the impossible ones are the red flag, a δiso

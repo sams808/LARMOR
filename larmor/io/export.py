@@ -170,140 +170,184 @@ def _num(v) -> str:
 # --------------------------------------------------------------------------
 def export_fxmla(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
                  path: str | Path) -> str:
-    """Write a dmfit-compatible .fxmla.
+    """Write a .fxmla in the layout dmfit 20230120 writes itself: parameters
+    flat under each <line>, no units on the quadrupolar values, the spin rate
+    in Hz, and the spectrum as a CSDM JSON object (base64 float32) whose
+    coordinates_offset is the first point's frequency. The earlier layout
+    (values nested in <GaussLor>/<QUAD> with Unit="KHz", a SIMP spectrum,
+    the spin rate in kHz) was read by dmfit 20230120 with CQ x 1.0583, the
+    spectrum 41 ppm away and a spin rate of 26 Hz (audit20 15#3).
 
-    Czjzek → CzSimple (sCZ_CQ = 2σ, CQ = 2·sCZ_CQ), Gauss/Lorentz → Gaus/Lor.
-    Other models are written as Gauss/Lorentz envelopes with a note so the
-    file still opens. The experimental spectrum is embedded as a dmfit SIMP
-    block on an ascending-Hz grid.
-    """
+    czjzek / czjzek_d -> CzSimple, amorphous -> Amorphous, gauss_lor ->
+    Gaus/Lor, gl_norm -> Gaus/Lor with its area and area fraction turned into
+    a height and a height fraction. Amplitudes of CzSimple and Amorphous lines
+    go through dmfit's line-area law (larmor.io.fxmla.DMFIT_AREA_C), so the
+    import gives back the same peak. What has no dmfit equivalent is listed
+    by fxmla_losses() and marked in the file."""
     freq = recipe.larmor_frequency_MHz or 1.0
-    # Amplitude convention. dmfit's CzSimple <amp> is the *seed* (pre-Czjzek-
-    # broadening) Gauss/Lor amplitude, whereas LARMOR peak-normalises the fully
-    # broadened component (rendered peak = amplitude). Writing LARMOR's peak
-    # amplitude straight out therefore makes dmfit render Czjzek lines far too
-    # short, by a width-dependent factor. Convert peak -> seed amplitude via the
-    # area-preserving Czjzek relation: seed_amp = area / (Gauss-Lor area/peak at
-    # dCS). Gauss/Lorentz lines need no conversion (no quadrupolar broadening).
-    amp_scale = _czjzek_amp_scales(recipe, exp_ppm)
-    lines_xml = []
-    for i, site in enumerate(recipe.sites):
-        lines_xml.append(_line_xml(site, i, freq, amp_scale.get(i, 1.0)))
-    n_lines = len(lines_xml)
-
+    lines_xml = [_line_xml(recipe, site, i) for i, site in enumerate(recipe.sites)]
     header = (
         '<?xml version="1.0" encoding="utf-8" ?>\n'
         "<NMRFit>\n"
         "<FitParameters>\n"
         "\t<DMFitVersion>LARMOR-export</DMFitVersion>\n"
-        "\t<FitMode>1</FitMode>\n"
+        "\t<FitMode>0</FitMode>\n"
         "\t<FitModeAsc>Fit 1D</FitModeAsc>\n"
         "\t<ComputeParam>\n"
         "\t\t<ShapeSize>32768</ShapeSize>\n"
         "\t\t<npasab>64</npasab>\n"
         "\t</ComputeParam>\n"
-        f"\t<Dimension>F2\n"
+        "\t<Dimension>F2\n"
         f"\t\t<nucleus>{recipe.nucleus}</nucleus>\n"
-        f"\t\t<frequency>{freq:.6f}</frequency>\n"
-        f"\t\t<nb_lines>{n_lines}</nb_lines>\n"
-        f"\t\t<spinrate>{(recipe.spin_rate_Hz or 0.0) / 1000.0:.4f}</spinrate>\n"
+        f"\t\t<frequency>{freq:.10g}</frequency>\n"
+        f"\t\t<spinrate>{(recipe.spin_rate_Hz or 0.0):.10g}</spinrate>\n"
     )
     body = "".join(lines_xml)
     footer = "\t</Dimension>\n</FitParameters>\n"
-    expdata = _simp_block(recipe, exp_ppm, exp_amp, freq)
+    expdata = _csdm_block(recipe, exp_ppm, exp_amp, freq)
     text = header + body + footer + expdata + "</NMRFit>\n"
     Path(path).write_text(text, encoding="utf-8")
     return text
 
 
-#: LARMOR peak-amp → dmfit CzSimple <amp>: the SAME constant the importer
-#: divides by (larmor.io.fxmla.DMFIT_CZSIMPLE_AMP_RATIO), so the round trip
-#: is the identity — the two sides used to carry independently-calibrated
-#: numbers (3.92 out, nothing in). Gauss/Lorentz lines need no conversion
-#: (ratio ≈ 1). NOTE: calibrated on one ²⁷Al glass at 195 MHz — verify if a
-#: different system exports mis-scaled.
-from larmor.io.fxmla import DMFIT_CZSIMPLE_AMP_RATIO as _DMFIT_CZJZEK_AMP_FACTOR  # noqa: E402,E501
+#: dmfit sCZ_CQ = 2 sigma (mrsimulator); dmfit's CQ box = 2 sCZ_CQ = 4 sigma
+_EXACT = ("gauss_lor", "gl_norm", "czjzek", "czjzek_d", "amorphous")
 
 
-def _czjzek_amp_scales(recipe, exp_ppm) -> dict:
-    """Per-site Czjzek amplitude multiplier for dmfit export (see the factor
-    above). exp_ppm is unused now (kept for signature stability)."""
-    return {i: _DMFIT_CZJZEK_AMP_FACTOR
-            for i, s in enumerate(recipe.sites)
-            if s.model in ("czjzek", "czjzek_d", "ext_czjzek")}
+def fxmla_losses(recipe: Recipe) -> list[str]:
+    """What an .fxmla export of ``recipe`` does not carry: one entry per line
+    whose model has no dmfit equivalent (written as a Gaus/Lor envelope) or
+    whose line broadening has no dmfit parameter LARMOR can write."""
+    out = []
+    for i, s in enumerate(recipe.sites):
+        name = s.label or f"line{i}"
+        if s.model not in _EXACT:
+            out.append(f"{name}: {s.model} exported as Gaus/Lor (an envelope)")
+        elif s.model in ("czjzek", "czjzek_d", "amorphous") and \
+                float(getattr(s.params.get("line_fwhm_ppm"), "value", 0.0) or 0.0) > 0.0:
+            out.append(f"{name}: line broadening (line_fwhm_ppm) not written")
+    return out
 
 
-def _line_xml(site, i: int, freq_MHz: float, amp_scale: float = 1.0) -> str:
+def _dmfit_amp(recipe: Recipe, site, model_name: str, cq_khz: float) -> float:
+    """dmfit <amp> of a CzSimple / Amorphous line: the amp whose dmfit line
+    area equals the area of the LARMOR line (fxmla.dmfit_line_area)."""
+    from larmor.io.fxmla import dmfit_line_area, unit_peak_area
+
+    a = float(site.params["amplitude"].value)
+    per_amp = dmfit_line_area(model_name, 1.0, cq_khz, recipe.nucleus,
+                              recipe.larmor_frequency_MHz)
+    if not per_amp:
+        return a
+    return a * unit_peak_area(recipe, site) / per_amp
+
+
+def _line_xml(recipe: Recipe, site, i: int) -> str:
     p = {k: v.value for k, v in site.params.items()}
     pos = p.get("isotropic_chemical_shift_ppm", 0.0)
-    amp = p.get("amplitude", 1.0) * amp_scale
     name = site.label or f"line{i}"
+    t3, t4 = "\t\t\t", "\t\t"
+    lost = [x for x in fxmla_losses(Recipe(sites=[site])) if x]
+    note = "" if not lost else \
+        "  <!-- LARMOR " + "; ".join(x.split(": ", 1)[1] for x in lost) + " -->"
     if site.model in ("czjzek", "czjzek_d"):
         sigma = p.get("sigma_Cq_MHz", 1.0)
         scz_khz = sigma * SCZ_FROM_SIGMA * 1000.0
         cq_khz = 2.0 * scz_khz
-        dcs = p.get("shift_fwhm_ppm", 10.0)
         d = float(p.get("czjzek_d", 5.0))        # dmfit's <d>; 5 for czjzek
+        amp = _dmfit_amp(recipe, site, "CzSimple", cq_khz)
         return (
-            "\t\t<line>\n"
-            "\t\t\t<ModelName>CzSimple</ModelName>\n"
-            "\t\t\t<ModelNb>46</ModelNb>\n"
-            f"\t\t\t<Name>{name}</Name>\n"
-            "\t\t\t<GaussLor>\n"
-            f"\t\t\t\t<amp>{amp:.6f}</amp>\n"
-            f'\t\t\t\t<pos Unit="ppm">{pos:.6f}</pos>\n'
-            f'\t\t\t\t<wid Unit="ppm">{dcs:.6f}</wid>\n'
-            "\t\t\t\t<gl>0.5</gl>\n"
-            f'\t\t\t\t<dCS Unit="ppm">{dcs:.6f}</dCS>\n'
-            "\t\t\t</GaussLor>\n"
-            "\t\t\t<QUAD>\n"
-            f'\t\t\t\t<CQ Unit="KHz">{cq_khz:.6f}</CQ>\n'
-            f"\t\t\t\t<d>{d:g}</d>\n"
-            f'\t\t\t\t<sCZ_CQ Unit="KHz">{scz_khz:.6f}</sCZ_CQ>\n'
-            f'\t\t\t\t<CQ_max Unit="KHz">{cq_khz:.6f}</CQ_max>\n'
-            "\t\t\t</QUAD>\n"
-            "\t\t</line>\n"
+            f"{t4}<line>{note}\n"
+            f"{t3}<ModelName>CzSimple</ModelName>\n"
+            f"{t3}<Name>{name}</Name>\n"
+            f"{t3}<amp>{amp:.10g}</amp>\n"
+            f'{t3}<pos Unit="ppm">{pos:.10g}</pos>\n'
+            f"{t3}<gl>0.5</gl>\n"
+            f'{t3}<dCS Unit="ppm">{p.get("shift_fwhm_ppm", 10.0):.10g}</dCS>\n'
+            f"{t3}<CQ>{cq_khz:.10g}</CQ>\n"
+            f"{t3}<d>{d:g}</d>\n"
+            f"{t3}<sCZ_CQ>{scz_khz:.10g}</sCZ_CQ>\n"
+            f"{t3}<CQ_max>{cq_khz:.10g}</CQ_max>\n"
+            f"{t4}</line>\n"
         )
-    # everything else -> a Gauss/Lorentz envelope (opens in dmfit)
+    if site.model == "amorphous":
+        cq_khz = p.get("Cq_MHz", 0.0) * 1000.0
+        amp = _dmfit_amp(recipe, site, "Amorphous", cq_khz)
+        return (
+            f"{t4}<line>{note}\n"
+            f"{t3}<ModelName>Amorphous</ModelName>\n"
+            f"{t3}<Name>{name}</Name>\n"
+            f"{t3}<amp>{amp:.10g}</amp>\n"
+            f'{t3}<pos Unit="ppm">{pos:.10g}</pos>\n'
+            f"{t3}<gl>{p.get('gl', 0.0):.10g}</gl>\n"
+            f'{t3}<dCS Unit="ppm">{p.get("shift_fwhm_ppm", 0.0):.10g}</dCS>\n'
+            f"{t3}<CQ>{cq_khz:.10g}</CQ>\n"
+            f"{t3}<etaQ>{p.get('eta', 0.0):.10g}</etaQ>\n"
+            f"{t3}<FWHM_CQ>{p.get('Cq_fwhm_MHz', 0.0) * 1000.0:.10g}</FWHM_CQ>\n"
+            f"{t3}<FWHM_etaQ>{p.get('eta_fwhm', 0.0):.10g}</FWHM_etaQ>\n"
+            f"{t4}</line>\n"
+        )
+    amp = p.get("amplitude", 1.0)
     wid = p.get("shift_fwhm_ppm", 10.0)
     gl = p.get("gl", 0.5)
-    note = "" if site.model == "gauss_lor" else \
-        f"  <!-- LARMOR {site.model} exported as Gaus/Lor -->"
+    if site.model == "gl_norm":
+        # area A and area fraction g -> height and height fraction: unit-area
+        # Gaussian and Lorentzian of FWHM w peak at 2 sqrt(ln2/pi)/w and
+        # 2/(pi w) (analytic.gl_unit_area)
+        g_pk = 2.0 * np.sqrt(np.log(2.0) / np.pi) / wid
+        l_pk = 2.0 / (np.pi * wid)
+        height = amp * (gl * g_pk + (1.0 - gl) * l_pk)
+        gl = amp * gl * g_pk / height if height else gl
+        amp = height
     return (
-        "\t\t<line>" + note + "\n"
-        "\t\t\t<ModelName>Gaus/Lor</ModelName>\n"
-        "\t\t\t<ModelNb>1</ModelNb>\n"
-        f"\t\t\t<Name>{name}</Name>\n"
-        "\t\t\t<GaussLor>\n"
-        f"\t\t\t\t<amp>{amp:.6f}</amp>\n"
-        f'\t\t\t\t<pos Unit="ppm">{pos:.6f}</pos>\n'
-        f'\t\t\t\t<wid Unit="ppm">{wid:.6f}</wid>\n'
-        f"\t\t\t\t<gl>{gl:.4f}</gl>\n"
-        "\t\t\t</GaussLor>\n"
-        "\t\t</line>\n"
+        f"{t4}<line>{note}\n"
+        f"{t3}<ModelName>Gaus/Lor</ModelName>\n"
+        f"{t3}<Name>{name}</Name>\n"
+        f"{t3}<amp>{amp:.10g}</amp>\n"
+        f'{t3}<pos Unit="ppm">{pos:.10g}</pos>\n'
+        f'{t3}<wid Unit="ppm">{wid:.10g}</wid>\n'
+        f"{t3}<gl>{gl:.10g}</gl>\n"
+        f"{t4}</line>\n"
     )
 
 
-def _simp_block(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
+def _csdm_block(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
                 freq_MHz: float) -> str:
+    """The spectrum as dmfit 20230120 writes it: a CSDM 1.0 object, one linear
+    frequency dimension (coordinates_offset = first point in Hz, increment in
+    Hz, origin_offset = the Larmor frequency), base64 float32 intensities."""
+    import base64
+    import json
+
     ppm = np.asarray(exp_ppm, float)
     amp = np.asarray(exp_amp, float)
-    order = np.argsort(ppm)[::-1]         # dmfit SIMP: descending ppm
+    order = np.argsort(ppm)[::-1]         # dmfit: descending ppm
     ppm, amp = ppm[order], amp[order]
     n = ppm.size
-    hz = ppm * freq_MHz                   # ppm -> Hz on the transmitter ref
-    x0 = float(hz[0])
-    dx = float((hz[-1] - hz[0]) / (n - 1)) if n > 1 else 1.0
-    sw = abs(dx) * n
-    rows = "\n".join(f"{a:.6g}\t0" for a in amp)
+    hz = ppm * freq_MHz                   # ppm -> Hz from the Larmor frequency
+    x0 = float(hz[0]) if n else 0.0
+    dx = float((hz[-1] - hz[0]) / (n - 1)) if n > 1 else -1.0
     sample = recipe.sample or "exported from LARMOR"
-    return (
-        "<ExpData>\n<Data>\nSIMP\n"
-        f"Comment={sample}\n"
-        f"NP={n}\nX0={x0:.6g}\ndX={dx:.6g}\nSW={sw:.6g}\n"
-        f"Sf={freq_MHz:.6f}\nSr=0\nTYPE=SPE\nDATA\n"
-        f"{rows}\n</Data>\n</ExpData>\n"
-    )
+    payload = {"csdm": {
+        "version": "1.0",
+        "read_only": False,
+        "description": sample,
+        "dimensions": [{
+            "type": "linear", "count": int(n), "quantity_name": "Frequency",
+            "increment": f"{dx:.12g} Hz",
+            "coordinates_offset": f"{x0:.12g} Hz",
+            "origin_offset": f"{freq_MHz:.12g} MHz",
+            "label": f"{recipe.nucleus} - Frequency"}],
+        "dependent_variables": [{
+            "type": "internal", "name": "NMR Spectrum", "encoding": "base64",
+            "numeric_type": "float32", "quantity_type": "scalar",
+            "components": [base64.b64encode(
+                amp.astype("<f4").tobytes()).decode("ascii")]}]}}
+    text = json.dumps(payload, indent="\t")
+    # a JSON string may hold '<' or '&' (a sample name); escape them so the
+    # file stays well-formed XML
+    text = text.replace("&", "\\u0026").replace("<", "\\u003c")
+    return f"<ExpData>\n<Data>\n{text}\n</Data>\n</ExpData>\n"
 
 
 # --------------------------------------------------------------------------

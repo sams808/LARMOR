@@ -42,9 +42,17 @@ def spinsys_block(recipe: Recipe, site_index: int = 0,
     channels = [iso] + ([partner["isotope"]] if partner else [])
     lines.append("  channels " + " ".join(dict.fromkeys(channels)))
     lines.append("  nuclei " + " ".join(channels))
-    # shift in ppm -> SIMPSON wants p (ppm) for shift
+    # shift in ppm -> SIMPSON wants p (ppm) for shift. SIMPSON's anisotropy
+    # is delta_zz - delta_iso on the shift scale (Bak, Rasmussen & Nielsen,
+    # J. Magn. Reson. 147, 296 (2000); https://ccp-nc.github.io/soprano/
+    # simpson-conventions.html); LARMOR's zeta_ppm is the SHIELDING
+    # anisotropy, delta_zz = delta_iso - zeta (help/lineshapes.md,
+    # Conventions), so the line carries -zeta. Written unchanged until 0.17,
+    # it mirrored the pattern (audit20 18#16).
+    aniso = -float(p.get("zeta_ppm", 0.0)) if "zeta_ppm" in p else 0.0
+    eta_cs = p.get("eta_cs", p.get("eta", 0.0)) if "zeta_ppm" in p else 0.0
     lines.append(f"  shift 1 {p.get('isotropic_chemical_shift_ppm', 0.0)}p "
-                 f"{p.get('zeta_ppm', 0.0)}p {p.get('eta_cs', p.get('eta', 0.0)) if 'zeta_ppm' in p else 0.0} 0 0 0")
+                 f"{aniso + 0.0}p {eta_cs} 0 0 0")
     cq = p.get("Cq_MHz")
     if cq:
         eta_q = p.get("eta_q", p.get("eta", 0.0))
@@ -93,15 +101,27 @@ proc main {{}} {{
 
 def redor_input(recipe: Recipe, partner_isotope: str, dipolar_hz: float,
                 spin_rate_hz: float, n_points: int = 16,
-                proton_freq_hz: float = 400e6,
+                proton_freq_hz: float | None = None,
                 crystal: str = "rep168", gamma_angles: int = 16) -> str:
     """A REDOR SIMPSON input for the current spin system.
+
+    ``proton_freq_hz`` (SIMPSON's field, as the 1H frequency) defaults to the
+    recipe's Larmor frequency divided by the IUPAC frequency ratio of its
+    nucleus (``referencing.xi_ratio``); a fixed 400 MHz was written whatever
+    the recipe's field until 0.17 (audit20 18#16). A recipe without a
+    Larmor frequency needs it given.
 
     The pulse sequence body is intentionally a template stub: recoupling
     schemes differ per lab (xy-8, xy-16, ...), and silently guessing one
     would produce authoritative-looking but wrong curves. Fill it in, or use
     the analytic `larmor.redor` module which needs no simulation at all.
     """
+    if proton_freq_hz is None:
+        sf = getattr(recipe, "larmor_frequency_MHz", None)
+        if not sf:
+            raise ValueError("the recipe has no Larmor frequency: give proton_freq_hz")
+        from larmor.referencing import xi_ratio
+        proton_freq_hz = float(sf) / xi_ratio(recipe.nucleus) * 1e6
     ss = spinsys_block(recipe, 0,
                        {"isotope": partner_isotope, "dipolar_hz": dipolar_hz})
     tr = 1.0 / spin_rate_hz

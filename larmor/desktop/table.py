@@ -107,9 +107,13 @@ CZJZEK_DISPLAYS = {
     "dmfit":  ("CQ (dmfit) = 4σ", 4.0,
                "what dmfit's CQ box displays (2×sCZ_CQ); ≈ the mode of the "
                "|Cq| distribution (3.7σ)"),
-    "pq":     ("P_Q = 2√5·σ", 2.0 * 5.0 ** 0.5,
-               "rms quadrupolar product √⟨P_Q²⟩ = √5·σ_Cz — field-independent "
-               "invariant (Edén 2023 Eq. 45)"),
+    # P_Q is chi-distributed with d degrees of freedom and scale σ_Cz = 2σ,
+    # so its rms is 2√d·σ (czjzek_dist.rms_pq); d = 5 for the plain Czjzek
+    # line, the fitted d for czjzek_d -- the factor below is the d = 5 one
+    # and each cell uses its own line's d (_czjzek_factor)
+    "pq":     ("P_Q = 2√d·σ", 2.0 * 5.0 ** 0.5,
+               "rms quadrupolar product √⟨P_Q²⟩ = √d·σ_Cz (d = 5 unless the "
+               "line fits d) — field-independent invariant (Edén 2023 Eq. 45)"),
 }
 _CZJZEK_MODE = "sigma"
 
@@ -200,9 +204,15 @@ class _Cell(QWidget):
             lambda pos: self.menu_requested.emit(self.mapToGlobal(pos)))
 
     def _czjzek_factor(self) -> float:
-        """k such that this cell SHOWS k·σ — 1.0 for every non-Czjzek cell."""
-        return (czjzek_display_factor()
-                if self.ctx["param_name"] == "sigma_Cq_MHz" else 1.0)
+        """k such that this cell SHOWS k·σ — 1.0 for every non-Czjzek cell.
+        P_Q's factor 2√d depends on the line's own d (czjzek_d fits it)."""
+        if self.ctx["param_name"] != "sigma_Cq_MHz":
+            return 1.0
+        if czjzek_display_mode() == "pq":
+            from larmor.czjzek_dist import rms_pq
+            d = float((self.site_params.get("czjzek_d") or {}).get("value", 5.0))
+            return rms_pq(1.0, d)
+        return czjzek_display_factor()
 
     def _update_derived(self):
         """Show the first-order νQ next to a fitted Cq (or Czjzek σ), read-only."""

@@ -822,17 +822,22 @@ class _FilesMixin:
         if not self._guard_write(target):
             return
         recipe = Recipe.from_dict(self.recipe)
+        lost = []
         try:
             if ext in ("txt",):
                 fn(recipe, self.exp_ppm, self.exp_amp, target)
             elif ext == "fxmla":
                 fn(recipe, self.exp_ppm, self.exp_amp, target)
+                # what dmfit cannot draw is said here, not only in the file
+                lost = export.fxmla_losses(recipe)
             else:                        # csv, json take (recipe, path)
                 fn(recipe, target)
         except Exception as exc:
             QMessageBox.warning(self, "Export failed", str(exc))
             return
-        self.statusBar().showMessage(f"fit exported: {target}")
+        self.statusBar().showMessage(
+            f"fit exported: {target}"
+            + (" — not exact in dmfit: " + "; ".join(lost) if lost else ""))
 
     def open_figure_dialog(self):
         """The Figure studio (JSON editor). A spec that changed from what the

@@ -362,6 +362,16 @@ def _predicted_decrease(res, skip=(), floor: float = 0.0) -> float | None:
     bound, whose step would leave it). ~0 at a minimum, 0 when |f|^2 <= ``floor``; None when the result
     carries no Jacobian (another method, an aborted pass).
 
+    A parameter of ``skip`` stays in when chi2 falls by moving it into its
+    range (J^T f < 0 at its lower bound, > 0 at its upper one, read from
+    ``res.params``): the bound does not hold it, and leaving it out hides
+    the slope. Measured on the hosted macOS runner (CI 48792348695): the
+    11B example started at eta 0.1 ended 'converged' at chi2 5.7908e11
+    with s0.eta_fwhm at 0.99929 (bound 1) and the slope inward; skipped,
+    the prediction was 2.4e-4 (no kick); kept, 3.4e-2, a stall, and both
+    kicks of a replay from that exact point reached 5.38e11 and 5.44e11
+    (paper/measurements/audit20/fix/ci_macos_579_pred.log, _kick.log).
+
     scipy's trf stops when a trial step, rejected or not, is shorter than
     xtol * |x| on the RAW parameter vector, and |x| is the amplitudes
     (1e6-1e7 counts on real data): once a few rejected steps on a
@@ -378,7 +388,21 @@ def _predicted_decrease(res, skip=(), floor: float = 0.0) -> float | None:
         return None
     if J.ndim != 2 or J.shape != (f.size, len(names)):
         return None
-    keep = [k for k, n in enumerate(names) if n not in set(skip)]
+    skip = set(skip)
+    ps = getattr(res, "params", None)
+    if skip and ps is not None and np.all(np.isfinite(J)) and np.all(np.isfinite(f)):
+        g = J.T @ f                      # half the gradient of chi2
+        held = set()
+        for n in skip:
+            if n not in names or n not in ps:
+                held.add(n)
+                continue
+            q, gk = ps[n], g[names.index(n)]
+            at_min = abs(q.value - q.min) <= abs(q.value - q.max)
+            if (gk >= 0.0) if at_min else (gk <= 0.0):
+                held.add(n)
+        skip = held
+    keep = [k for k, n in enumerate(names) if n not in skip]
     ff = float(f @ f)
     if not keep or ff <= max(floor, 0.0):
         return 0.0
@@ -606,9 +630,16 @@ def _noise_record(recipe: Recipe, exp_ppm, sel, resid_w, xw, step: int,
     if correction == "processing":
         factor = pn.inflation(step) if pn is not None else None
         if factor is not None:
+            # one factor for every parameter: exact for lines much broader
+            # than the noise correlation; for a line about as narrow as the
+            # window's broadening the true inflation is 0.40-0.62 of it
+            # (audit20 08#6, exact sandwich in 08-uncertainties/verify/
+            # v04_noise_sandwich.log), so the note says so
             note = (f"{STDERR_NOTE_PREFIX} {factor:.2f} for noise correlation "
                     f"predicted from the processing (fit step {step}); the "
-                    "covariance errors are this divided by the factor")
+                    "covariance errors are this divided by the factor; for a "
+                    "line not much broader than the window's line broadening "
+                    "the factor overstates its errors (up to about 2.5 times)")
         else:
             note = ("correlation-corrected errors (processing) not available: "
                     + (why or "no prediction") + "; the errors are the covariance ones")

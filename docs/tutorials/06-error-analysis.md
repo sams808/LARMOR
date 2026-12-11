@@ -317,7 +317,7 @@ image. Two maps of the fit above:
   ±0.10 MHz): along σ(C_Q) at the fitted δiso, χ² changes by 24 % over the
   whole range; along δiso at the fitted σ(C_Q) it climbs to 24× — yet the
   profile of §4 was flat over the upper half of the same ±6 ppm. The two
-  agree: the map holds every other parameter fixed while the profile lets
+  agree: the map holds every other free parameter fixed while the profile lets
   them follow, and the valley of §3 runs through the width and amplitude of
   the line as well as through this plane.
 - `s0.isotropic_chemical_shift_ppm` against `s0.sigma_Cq_MHz`: a closed
@@ -494,15 +494,15 @@ held at their bounds, and follows χ² as it is.
 
 The Monte-Carlo run of §5 measures the same freedom, with one number per
 parameter. With all 19 parameters of the recipe free, 200 trials give
-`-0.327317 ± 0.003223` for the BO₄ position, 1.06 times the covariance
+`-0.327308 ± 0.003231` for the BO₄ position, 1.06 times the covariance
 error. The η width of the first BO₃ line leaves its bound in 199 of the
-200 trials, and that line's position, C_Q, η and shift width come out 1.56
-to 1.71 times the covariance ones (position 0.036 against 0.022 ppm, C_Q
-0.011 against 0.0066 MHz, η 0.044 against 0.028). Fix the six held
+200 trials, and that line's position, C_Q, η and shift width come out 1.58
+to 1.73 times the covariance ones (position 0.036 against 0.022 ppm, C_Q
+0.011 against 0.0066 MHz, η 0.045 against 0.028). Fix the six held
 parameters in the recipe and run it again. The same 200 synthetic spectra
-then give errors between 0.76 and 1.04 times the covariance ones, for all
+then give errors between 0.77 and 1.05 times the covariance ones, for all
 13 parameters.
-<!-- measured 0.17 development (ci-0.17-dev at 25521e1), 2026-12-11: autofit.monte_carlo_errors(recipe, ppm, amp, window_ppm=(30, -30), n_trials=200, seed=0), first on the fitted recipe as is (paper/measurements/scripts/m2_b11_control.py; first line 0.03583, 0.01123, 0.04397, 0.08708 against 0.02221, 0.006565, 0.02826, 0.05383), then with vary = false on the six parameters the fit listed (m2h_b11_mc_held.py: BO4 0.002883 against its fit's 0.00304, s0.eta 0.76, s1.shift_fwhm 0.84, the rest 0.86 to 1.04); a trial counts as not moved within 1e-6 of its start; not moved, first run: the three no-effect parameters in 174 of 200, s0.line_fwhm_ppm in 62, s1.line_fwhm_ppm in 22, s0.eta_fwhm and s2.shift_fwhm_ppm in 1, every other parameter in none (m2i_b11_mc_unmoved.py). At 90fd391 (first grey kick): first line 1.56 to 1.70, BO4 0.003212. At 94b2794 (before the grey kick, which now also kicks trials that stop with a width on a bound): BO4 0.003137, 1.03 times; first line 1.1 to 1.35 times; no-effect parameters not moved in 197. 2026-12-09 (before d95d3a2): BO4 0.003291, 1.14 times; first line 1.2 to 1.45 times; held 0.95 to 1.15 -->
+<!-- measured 0.17 development (ci-0.17-dev at 418344c with the at-bound rule of the stall prediction, development-notes 38), 2026-12-11: autofit.monte_carlo_errors(recipe, ppm, amp, window_ppm=(30, -30), n_trials=200, seed=0), first on the fitted recipe as is (paper/measurements/scripts/m2_b11_control.py; first line 0.036, 0.01134, 0.04468, 0.08709 against 0.02221, 0.006565, 0.02826, 0.05383), then with vary = false on the six parameters the fit listed (m2h_b11_mc_held.py: BO4 0.002896 against its fit's 0.003044, s0.eta 0.77, s1.shift_fwhm 0.85, the rest 0.86 to 1.05); a trial counts as not moved within 1e-6 of its start; not moved, first run: the three no-effect parameters in 172 of 200, s0.line_fwhm_ppm in 61, s1.line_fwhm_ppm in 21, s0.eta_fwhm and s2.shift_fwhm_ppm in 1, every other parameter in none (m2i_b11_mc_unmoved.py; logs paper/measurements/audit20/fix/remeasure_*_kkt.log). At 25521e1 (before the at-bound rule): BO4 -0.327317 +- 0.003223, first line 1.56 to 1.71, held 0.76 to 1.04. At 90fd391 (first grey kick): first line 1.56 to 1.70, BO4 0.003212. At 94b2794 (before the grey kick, which now also kicks trials that stop with a width on a bound): BO4 0.003137, 1.03 times; first line 1.1 to 1.35 times; no-effect parameters not moved in 197. 2026-12-09 (before d95d3a2): BO4 0.003291, 1.14 times; first line 1.2 to 1.45 times; held 0.95 to 1.15 -->
 
 The covariance error is therefore the error *with those six parameters
 where they are*. The η of the first BO₃ line reads 0.790 ± 0.028 there: a

@@ -249,15 +249,30 @@ def methods_sentence(recipe: dict, error_method: str = "covariance",
     # P_Q = 2√5·σ) — a paper that names its convention costs one sentence and
     # saves every reader a factor-of-4 ambiguity, so the generated Methods
     # text always does
+    # Only lines that carry the width σ get the sentence: ext_czjzek (Cq,
+    # eps) and csa_czjzek (a ζ distribution) have no σ. P_Q's rms is 2√d·σ
+    # (czjzek_dist.rms_pq), so a czjzek_d line away from d = 5 names its d.
     czjzek_txt = ""
-    if any(s.get("model") in ("czjzek", "czjzek_d", "czjzek_corr",
-                              "ext_czjzek", "csa_czjzek")
-           for s in sites):
+    width_sites = [s for s in sites
+                   if s.get("model") in ("czjzek", "czjzek_d", "czjzek_corr")]
+    if width_sites:
+        def _d(s):
+            if s.get("model") != "czjzek_d":
+                return 5.0
+            p = (s.get("params") or {}).get("czjzek_d", 5.0)
+            return float(p.get("value", 5.0) if isinstance(p, dict) else p)
+        ds = sorted({_d(s) for s in width_sites})
+        if ds == [5.0]:
+            pq_txt = "P_Q = 2√5·σ (= √5·σ_Cz)"
+        else:
+            pq_txt = ("P_Q = 2√d·σ (= √d·σ_Cz, with d the number of "
+                      "independent EFG components: "
+                      + ", ".join(f"d = {d:g}" for d in ds) + ")")
         czjzek_txt = (
             " Czjzek widths are reported as the distribution parameter σ "
             "(mrsimulator convention; the Czjzek-paper width is σ_Cz = 2σ) "
-            "together with the rms quadrupolar product P_Q = 2√5·σ "
-            "(= √5·σ_Cz); for comparison, dmfit's displayed CQ for the same "
+            f"together with the rms quadrupolar product {pq_txt}; for "
+            "comparison, dmfit's displayed CQ for the same "
             "fit corresponds to 4σ (2 × sCZ_CQ)."
         )
     larmor_txt = "LARMOR (an open dmfit-successor built on mrsimulator and lmfit)"
