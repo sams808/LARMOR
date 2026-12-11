@@ -420,11 +420,15 @@ def processing_stage(say, ctx):
     # autophase angles and the recorded-chain resolution
     s = _dephased()
     copy = lambda s_: dataclasses.replace(s_, y=np.array(s_.y, copy=True), x_ppm=np.array(s_.x_ppm, copy=True))  # noqa: E731
+    # 'scan' fixes the zero order only (0.17, finding 16#0); 'peaks' fixes both from the two lines
     p0, p1 = processing.autophase_angles(copy(s))
-    _check(abs(p0 - 37.0) < 3.0 and abs(p1 - 20.0) < 8.0, f"autophase_angles found ({p0:.1f}, {p1:.1f}), expected (37, 20)")
+    _check(abs(p0 - 37.0) < 3.0 and p1 == 0.0, f"autophase_angles scan found ({p0:.1f}, {p1:.1f}), expected (37, 0)")
+    p0k, p1k = processing.autophase_angles(copy(s), method="peaks")
+    _check(abs(p0k - 37.0) < 3.0 and abs(p1k - 20.0) < 8.0,
+           f"autophase_angles peaks found ({p0k:.1f}, {p1k:.1f}), expected (37, 20)")
     try:
         p0a, p1a = processing.autophase_angles(copy(s), method="acme")
-        say(f"autophase: scan ({p0:.1f}, {p1:.1f}) deg, acme ({p0a:.1f}, {p1a:.1f}) deg")
+        say(f"autophase: scan ({p0:.1f}, {p1:.1f}) deg, peaks ({p0k:.1f}, {p1k:.1f}) deg, acme ({p0a:.1f}, {p1a:.1f}) deg")
     except ImportError as exc:
         say(f"autophase: scan ({p0:.1f}, {p1:.1f}) deg; acme unavailable: {exc}")
     ops, folds = processing.resolve_autophase(copy(s), [{"op": "phase", "p0": 10.0, "p1": 4.0, "pivot_frac": 0.3},

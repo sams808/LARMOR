@@ -291,7 +291,6 @@ def autophase_angles(s: Spectrum1D, method: str = "scan") -> tuple[float, float]
     if s.domain != "freq":
         raise ValueError("autophase needs frequency-domain data")
     y = np.asarray(s.y, complex)
-    n = y.size
     if method == "acme":
         import nmrglue as ng
 

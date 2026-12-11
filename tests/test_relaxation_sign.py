@@ -6,8 +6,6 @@ The slices are analytic: one Gaussian line whose amplitude follows the
 textbook recovery or decay at the given delays. The reader and the slice
 processing are replaced by these arrays, so only the analysis is tested.
 """
-from pathlib import Path
-
 import numpy as np
 import pytest
 

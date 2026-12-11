@@ -5,8 +5,6 @@ bars with one noise level per dataset (findings 17#1, 09#10, 17#11, 01#3,
 The data are analytic Gaussians plus white noise of known size; the error
 bars are checked against the scatter of the fitted values over noise draws.
 """
-import copy
-
 import numpy as np
 import pytest
 

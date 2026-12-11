@@ -78,6 +78,7 @@ def _racq_truth(e: Path) -> dict:
          "bf1": float(acq["BF1"]), "bf2": float(acq["BF2"]), "sfo1": float(acq["SFO1"]),
          "sw": float(acq["SW_h"]), "td": int(acq["TD"]), "ns": int(acq["NS"]), "ds": int(acq["DS"]),
          "rg": float(acq["RG"]), "date": int(acq["DATE"]), "masr": float(acq["MASR"]),
+         "grpdly": float(acq.get("GRPDLY", 0) or 0),
          "pulprog": acq["PULPROG"].strip("<>"), "probe": acq["PROBHD"].strip("<>"),
          "te": float(acq["TE"]) if "TE" in acq else None,
          "d": arr("D"), "p": arr("P"), "plw": arr("PLW"), "spw": arr("SPW"),
@@ -377,16 +378,24 @@ def _racq_comparability(say, E, T, out):
     _check(same.level == "ok" and not same.flagged() and not any(r.differs for r in same.reports)
            and summ.startswith("✓ 2 spectra") and f"D1 {t['d'][1]:g} s" in summ and f"NS {t['ns']}" in summ,
            f"compare(3616, 3616): level {same.level}, flagged {[r.key for r in same.flagged()]}: {summ}")
-    # TopSpin's procs as LARMOR ops: TDeff counts real points (complex fid -> TDeff // 2), the stored
-    # phase replays as phase(PHC0, PHC1) pivoted at 1.0 (TopSpin's sense since 0.17), the carrier sits at (SFO1 - SF) / SF
+    # TopSpin's procs as LARMOR ops: TDeff counts real points of the RAW fid, its floor(GRPDLY)
+    # digital-filter precursor points included (complex fid -> TDeff // 2 - floor(GRPDLY) after their
+    # removal), the stored phase replays as phase(PHC0 + 180 GRPDLY, PHC1) pivoted at 1.0 (TopSpin pivots
+    # its group-delay ramp at the spectrum edge, LARMOR at the carrier; 0.17, finding 16#4/16#5), the
+    # carrier sits at (SFO1 - SF) / SF
     ops = {o["op"]: o for o in C.ops_for(pb)}
-    want_ops = {"em": {"op": "em", "lb_hz": t["lb"]}, "zf": {"op": "zf", "si": t["si"]},
-                "phase": {"op": "phase", "p0": t["phc0"], "p1": t["phc1"], "pivot_frac": 1.0}}
+    want_p0 = (t["phc0"] + 180.0 * t["grpdly"] + 180.0) % 360.0 - 180.0
+    want_ops = {"em": {"op": "em", "lb_hz": t["lb"]}, "zf": {"op": "zf", "si": t["si"]}}
     if 0 < t["tdeff"] < t["td"]:
-        want_ops["tdeff"] = {"op": "tdeff", "points": t["tdeff"] // 2}
+        want_ops["tdeff"] = {"op": "tdeff", "points": max(t["tdeff"] // 2 - int(np.floor(t["grpdly"])), 1)}
+    ph = ops.get("phase", {})
+    ph_ok = (abs(ph.get("p0", np.nan) - want_p0) < 1e-9 and ph.get("p1") == t["phc1"]
+             and ph.get("pivot_frac") == 1.0)
     carrier = (t["sfo1"] - t["sf"]) / t["sf"] * 1e6
-    _check(all(ops.get(k) == v for k, v in want_ops.items()) and abs(ops["ft"]["offset_ppm"] - carrier) < 1e-4,
-           f"ops_for(3616): {list(ops.values())} vs {list(want_ops.values())}, carrier {carrier:.4f} ppm")
+    _check(all(ops.get(k) == v for k, v in want_ops.items()) and ph_ok
+           and abs(ops["ft"]["offset_ppm"] - carrier) < 1e-4,
+           f"ops_for(3616): {list(ops.values())} vs {list(want_ops.values())} + phase p0 {want_p0:.6f} "
+           f"p1 {t['phc1']}, carrier {carrier:.4f} ppm")
     say(f"comparability: 1118 vs 3616 level {cmp.level}, differing {sorted(got)} = the files' differences "
         f"(flagged {len(cmp.flagged())}); 3616 vs itself '{summ[:60]}...'; ops_for -> "
         f"{[o['op'] for o in C.ops_for(pb)]}, carrier {ops['ft']['offset_ppm']:.4f} ppm = (SFO1 - SF)/SF")
