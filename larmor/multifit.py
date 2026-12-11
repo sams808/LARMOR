@@ -66,6 +66,12 @@ class MultiFitResult:
     #: residual points per dataset: a 1D's window points; for a 2D map the kernel points
     #: on the measured map at the final F1 reference (sum of twod.data_weight, a float)
     points: list[float] | None = None
+    #: free parameters the model does not respond to, held for the fit and
+    #: the error pass (fit._inert_parameters); they carry no error
+    held_inert: tuple[str, ...] = ()
+    #: residual standard deviation of each dataset at the solution, in the
+    #: scaled units the fit minimised (the error bars use one per dataset)
+    sigma: list[float] | None = None
 
     @property
     def report(self) -> str:
@@ -95,6 +101,10 @@ def fit_multi(entries: list[tuple[Recipe, np.ndarray, np.ndarray]],
 
 def _prepare_1d(rec: Recipe, ppm, amp, window):
     ctx = make_context(rec, exp_ppm=ppm)
+    # no window given: the recipe's own, as fit.fit does. Until 0.17 the CLI
+    # and both desktop co-fits passed none, and a 1D was co-fitted over the
+    # whole spectrum, baseline and sidebands included (finding 17#1)
+    window = window or getattr(rec, "fit_window_ppm", None)
     zones = [z for z in (rec.fit_zones or []) if z and len(z) == 2]
     if zones:
         sel = np.zeros(ppm.shape, bool)
@@ -205,13 +215,19 @@ def fit_cofit(entries: list[tuple], share: tuple[str, ...] | None = None,
         return w, sc
 
     # ---------------- parameters
+    # bounds: the recipe's, else the model's physical ones from the registry,
+    # exactly as fit._make_params (until 0.17 a null bound was unbounded here:
+    # amplitudes went negative, eta below 0; findings 09#10, 17#11)
+    from larmor.paramstatus import effective_bounds
+
     params = lmfit.Parameters()
     for k, e in enumerate(prep):
         for i, site in enumerate(e["r"].sites):
             for pname, p in site.params.items():
+                lo, hi = effective_bounds(site.model, pname, p)
                 params.add(_pname(k, i, site, pname), value=p.value, vary=p.vary,
-                           min=p.min if p.min is not None else -np.inf,
-                           max=p.max if p.max is not None else np.inf)
+                           min=lo if lo is not None else -np.inf,
+                           max=hi if hi is not None else np.inf)
     # each 2D (MQMAS) dataset gets its own isotropic-axis (F1) reference offset β
     # (the kernel is δ1-isotropic; a Bruker F1 axis differs only by β). Coarse
     # search for the β that best overlaps model and experiment at the start.
@@ -307,7 +323,7 @@ def fit_cofit(entries: list[tuple], share: tuple[str, ...] | None = None,
             if nm in params and params[nm].vary and not params[nm].expr:
                 params[nm].value = float(params[nm].value) * sc
 
-    from larmor.fit import _scale_kws, _tol_kws, diff_step_for
+    from larmor.fit import _inert_parameters, _scale_kws, _tol_kws, diff_step_for
     # The same solver settings as the single fit (larmor.fit.fit), for the
     # same reasons: a finite-difference step the kernel grid can resolve for
     # every simulated lineshape, and a trust region scaled by the Jacobian.
@@ -328,15 +344,37 @@ def fit_cofit(entries: list[tuple], share: tuple[str, ...] | None = None,
         warnings.filterwarnings("ignore",
                                 message="invalid value encountered in scalar divide",
                                 category=RuntimeWarning)
+        # a free parameter without effect (a width below the kernel step, the
+        # position of a site switched off) has a zero Jacobian column: no
+        # parameter of any dataset got an error (finding 01#3). Held, as in
+        # fit.fit, and released again if it matters at the solution.
+        inert = _inert_parameters(residual, params, _ds)
+        for n in inert:
+            params[n].vary = False
         result = lmfit.minimize(residual, params, method="least_squares",
                                 iter_cb=iter_cb, **_step_kws, **_tol_kws(tol),
                                 **_scale_kws())
+        if inert:
+            released = result.params.copy()
+            for n in inert:
+                released[n].vary = True
+            still = _inert_parameters(residual, released, _ds)
+            if len(still) < len(inert):
+                for n in still:
+                    released[n].vary = False
+                result = lmfit.minimize(residual, released, method="least_squares",
+                                        iter_cb=iter_cb, **_step_kws,
+                                        **_tol_kws(tol), **_scale_kws())
+            inert = list(still)
         if compute_errorbars and not result.errorbars:
             retry = lmfit.minimize(residual, result.params.copy(),
                                    method="leastsq", iter_cb=iter_cb,
                                    **_retry_kws, **_tol_kws(tol))
             if retry.errorbars:
                 result = retry
+    sigma = None
+    if compute_errorbars:
+        sigma = _per_dataset_errors(result, prep, resid_vec, apply_params, _ds)
     apply_params(result.params)
 
     rmsds, per_dataset, points = [], [], []
@@ -365,4 +403,92 @@ def fit_cofit(entries: list[tuple], share: tuple[str, ...] | None = None,
                                 "z_fit": total, "per_site": per})
     return MultiFitResult(recipes=recipes, lmfit_result=result, rmsd=rmsds,
                           per_dataset=per_dataset, share=share,
-                          weighting=weighting, points=points)
+                          weighting=weighting, points=points,
+                          held_inert=tuple(inert), sigma=sigma)
+
+
+def _per_dataset_errors(result, prep, resid_vec, apply_params, ds) -> list | None:
+    """Standard errors with one residual variance per dataset.
+
+    lmfit scales (J'J)^-1 by ONE reduced chi-square of the concatenated
+    residual; when the datasets' scaled residuals do not share a variance
+    (different S/N, a 1D window next to a 2D map) the errors of the quiet
+    dataset's parameters come out too large and those of the noisy one too
+    small (8.5x and 0.33x in the audit's Monte Carlo; findings 08#5, 17#4).
+    The covariance of the estimator actually used is the sandwich
+    A^-1 B A^-1, A = sum_k J_k'J_k, B = sum_k s_k^2 J_k'J_k, with s_k^2 the
+    residual variance of dataset k at the solution over its own points (a 2D
+    map's points are the sum of its data weight, not the whole kernel grid:
+    finding 17#12). The Jacobian is the solver's own forward difference.
+    Writes stderr (and correlations) into ``result.params``; returns the s_k,
+    or None when the matrix is singular (lmfit's errors are kept)."""
+    names = [n for n, p in result.params.items() if p.vary and not p.expr]
+    if not names:
+        return None
+    base = result.params.copy()
+    apply_params(base)
+    r0 = [np.asarray(resid_vec(e), float).copy() for e in prep]
+    npts = []
+    for e in prep:
+        if e["kind"] == "1d":
+            npts.append(float(e["sel"].sum()))
+        else:
+            npts.append(float(e["weight"](e["r"].mqmas_f1_ref_ppm).sum()))
+    jac = [np.zeros((r.size, len(names))) for r in r0]
+    steps = []
+    for j, n in enumerate(names):
+        probe = base.copy()
+        p = probe[n]
+        x0 = float(p.value)
+        if ds:
+            h = ds * abs(x0) or ds
+        else:
+            h = float(np.sqrt(np.finfo(float).eps)) * max(1.0, abs(x0))
+        x1 = x0 + h if x0 + h <= p.max else x0 - h
+        if x1 < p.min or x1 == x0:
+            apply_params(base)
+            return None
+        p.value = x1
+        probe.update_constraints()
+        apply_params(probe)
+        for k, e in enumerate(prep):
+            jac[k][:, j] = (np.asarray(resid_vec(e), float) - r0[k]) / (x1 - x0)
+        steps.append(x1 - x0)
+    apply_params(base)
+    n_all = float(sum(npts)) or 1.0
+    npar = len(names)
+    a = sum(jk.T @ jk for jk in jac)
+    b = np.zeros_like(a)
+    sig = []
+    for jk, rk, nk in zip(jac, r0, npts):
+        dof = max(nk - npar * nk / n_all, 1.0)
+        s2 = float((rk ** 2).sum()) / dof
+        sig.append(float(np.sqrt(s2)))
+        b += s2 * (jk.T @ jk)
+    try:
+        if not np.isfinite(a).all() or np.linalg.cond(a) > 1e14:
+            return None
+        ainv = np.linalg.inv(a)
+    except np.linalg.LinAlgError:
+        return None
+    cov = ainv @ b @ ainv
+    d = np.sqrt(np.clip(np.diag(cov), 0.0, None))
+    for j, n in enumerate(names):
+        result.params[n].stderr = float(d[j])
+        result.params[n].correl = {
+            m: float(cov[j, i] / (d[j] * d[i])) for i, m in enumerate(names)
+            if i != j and d[i] > 0 and d[j] > 0}
+    # constrained parameters (shared, or an expression): linear propagation
+    for n, p in result.params.items():
+        if not p.expr:
+            continue
+        g = np.zeros(npar)
+        for j, m in enumerate(names):
+            probe = base.copy()
+            probe[m].value = float(probe[m].value) + steps[j]
+            probe.update_constraints()
+            g[j] = (float(probe[n].value) - float(base[n].value)) / steps[j]
+        result.params[n].stderr = float(np.sqrt(max(g @ cov @ g, 0.0)))
+    result.covar = cov
+    result.errorbars = True
+    return sig
