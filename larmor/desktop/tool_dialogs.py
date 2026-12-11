@@ -41,6 +41,11 @@ class RedorDialog(QDialog):
         self.regime = QComboBox()
         self.regime.addItems(["auto", "short", "pair"])
         opts.addWidget(self.regime)
+        opts.addWidget(QLabel("peak"))
+        self.peak = QSpinBox()
+        self.peak.setRange(1, 99)
+        self.peak.setToolTip("TopSpin peak number in redor.txt")
+        opts.addWidget(self.peak)
         self.btnRun = QPushButton("Analyze")
         self.btnRun.setDefault(True)
         self.btnRun.clicked.connect(self._run)
@@ -74,7 +79,8 @@ class RedorDialog(QDialog):
         pair = (self.iso1.text().strip(), self.iso2.text().strip())
         try:
             res = redor.analyze_expno(self.expno, pair=pair,
-                                      regime=self.regime.currentText())
+                                      regime=self.regime.currentText(),
+                                      peak=self.peak.value())
         except Exception as exc:
             self.res.setText(f"failed: {exc}")
             return

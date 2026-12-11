@@ -152,7 +152,7 @@ def _sser_relaxation(say, out: Path) -> None:
     say("T1 zone A (truth 0.400 s): " + ", ".join(f"{k} {v:.4f}" for k, v in got.items())
         + f"; M0 {m0_fit / m0_true:.4f} x the analytic zone area, fit_t1 i0 {i0_fit:.4f}")
 
-    # per-site: NNLS on the fitted lineshapes separates B and C
+    # per-site: least squares on the fitted lineshapes separates B and C
     fwhm = {lab: (1.0 / (np.pi * t2) + lb) / sfo1 for lab, _f, t2, _m, _t in lines}
     rec = Recipe(nucleus="1H", larmor_frequency_MHz=sfo1, spin_rate_Hz=0.0, sample="distcheck", sites=[
         SiteModel(model="gauss_lor", label=lab, params={
@@ -298,12 +298,16 @@ def _sser_redor(say, out: Path) -> None:
     pdata = out / "redor" / "9" / "pdata" / "1"
     pdata.mkdir(parents=True, exist_ok=True)
     s0 = 2.0e10
-    rows = "\n".join(f"{n:10d} {s0:14.6e} {s0 * (1.0 - v):14.6e} {0:13d} {0:13d}" for n, v in zip(n_cyc, ds))
+    # TopSpin's layout: the row counter is the increment, two rotor periods
+    # each, and the time column says so (2 x number / speed)
+    rows = "\n".join(f"{n // 2:10d} {s0:14.6e} {s0 * (1.0 - v):14.6e} {0:13d} {0:13d}" for n, v in zip(n_cyc, ds))
+    times = "\n".join(f"{n / masr:12.6g} {v:14.6g} {0:14d}" for n, v in zip(n_cyc, ds))
     (pdata / "redor.txt").write_text(
         f"Dataset :\ndistcheck/9\n\nSpinning speed : {masr:.6f}\n\nPeak 1 (xy 172.1 ppm)\n\n"
-        "    number integral(S0) integral(S*) intensity(S0) intensity(S*)\n\n" + rows + "\n", encoding="ascii")
+        "    number integral(S0) integral(S*) intensity(S0) intensity(S*)\n\n" + rows + "\n\n"
+        "    time(mS) DS/S0(integral) DS/S0(intensity)\n\n" + times + "\n", encoding="ascii")
     n_b, ds_b, masr_b = redor.read_redor_txt(pdata / "redor.txt")
-    _check(masr_b == masr and np.array_equal(n_b, n_cyc) and np.allclose(ds_b, ds, atol=2e-6),
+    _check(masr_b == masr and np.array_equal(n_b, n_cyc // 2) and np.allclose(ds_b, ds, atol=2e-6),
            f"read_redor_txt: MAS {masr_b}, {n_b.size} rows, max |dS/S0 error| {np.max(np.abs(ds_b - ds)):.2g}")
     fe = redor.analyze_expno(out / "redor" / "9", pair=("13C", "15N"), regime="pair")
     _check(abs(fe.d_hz / d - 1.0) < 0.015 and abs(fe.distance_A - r0) < 0.01,

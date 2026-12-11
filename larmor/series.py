@@ -24,6 +24,36 @@ import numpy as np
 from larmor.satrec import process_slices, read_vdlist
 
 KINDS = ("satrec", "invrec", "cpmg", "t1rho", "decay")
+DECAY_KINDS = ("cpmg", "t1rho", "decay")
+
+
+def sign_reference(x: np.ndarray, kind: str) -> int:
+    """Index of the slice whose integral must come out positive: the longest
+    delay of a recovery (the most relaxed slice), the shortest delay of a
+    decay (the least decayed one). Until 0.17 the sign followed the largest
+    |integral| (the inverted first slice of an inversion recovery whose last
+    delay is short of full recovery, T1 then fitted to ~1e-5 s) or the last
+    slice (pure noise at the end of a T2 decay); findings 07#8, 17#13, 18#0,
+    18#3 of paper/measurements/audit20."""
+    x = np.asarray(x, float)
+    return int(np.argmin(x) if kind in DECAY_KINDS else np.argmax(x))
+
+
+def orient(x: np.ndarray, y: np.ndarray, kind: str) -> tuple[np.ndarray, bool]:
+    """``y`` with the sign that makes its reference slice positive
+    (:func:`sign_reference`), and whether it was flipped. A phase error of
+    pi on every slice is only this sign, so the series may be phased on any
+    slice with signal."""
+    y = np.asarray(y, float)
+    flip = bool(y[sign_reference(x, kind)] < 0)
+    return (-y if flip else y), flip
+
+
+def delay_unit(source: str) -> str:
+    """'s' for a vdlist, 'loops' for a vclist: a vclist holds loop counts,
+    and turning them into time needs the duration of one loop of the pulse
+    program, which LARMOR does not resolve."""
+    return "loops" if source == "vclist" else "s"
 
 
 def integrate_zones(x_ppm: np.ndarray, slices: np.ndarray,
@@ -171,6 +201,7 @@ class SeriesResult:
     curve: object
     label: str = ""
     notes: list[str] = field(default_factory=list)
+    unit: str = "s"                  # "loops" when x is a vclist
 
     @property
     def tau_name(self) -> str:
@@ -180,7 +211,7 @@ class SeriesResult:
     @property
     def summary(self) -> str:
         err = f" ± {self.tau_err:.3g}" if self.tau_err else ""
-        s = f"{self.tau_name} = {self.tau:.4g}{err} s"
+        s = f"{self.tau_name} = {self.tau:.4g}{err} {self.unit}"
         if self.beta != 1.0:
             b = f" ± {self.beta_err:.2f}" if self.beta_err else ""
             s += f", β = {self.beta:.2f}{b}"
@@ -200,6 +231,10 @@ def analyze(expno: str | Path, kind: str | None = None,
     x, slices = x[:n], slices[:n]
 
     notes = [f"delays from {src}", f"kind: {kind}"]
+    if src == "vclist":
+        notes.append("vclist values are loop counts, so the time constant is "
+                     "in loops: multiply by the duration of one loop for "
+                     "seconds")
     if window_ppm is None:
         ref = slices[np.argmax(np.abs(slices).max(axis=1))]
         i = int(np.argmax(np.abs(ref)))
@@ -212,9 +247,8 @@ def analyze(expno: str | Path, kind: str | None = None,
     hi, lo = max(window_ppm), min(window_ppm)
     sel = (ppm >= lo) & (ppm <= hi)
     y = slices[:, sel].sum(axis=1)
-    ref_i = int(np.argmax(np.abs(y)))
-    if y[ref_i] < 0:
-        y = -y
+    y, flipped = orient(x, y, kind)
+    if flipped:
         notes.append("integrals sign-flipped")
     y = y / (np.abs(y).max() or 1.0)
 
@@ -227,7 +261,7 @@ def analyze(expno: str | Path, kind: str | None = None,
         beta=float(p["beta"].value) if stretched else 1.0,
         beta_err=(float(p["beta"].stderr)
                   if stretched and p["beta"].stderr else None),
-        curve=curve, notes=notes)
+        curve=curve, notes=notes, unit=delay_unit(src))
 
 
 # --------------------------------------------------------------------------
@@ -237,11 +271,12 @@ def fit_slice_amplitudes(recipe, ppm: np.ndarray, slices: np.ndarray,
     """Amplitude of every site in every slice, lineshapes held fixed.
 
     The model is linear in the amplitudes, so each slice is an ordinary
-    non-negative least-squares problem on the fixed basis -- fast and free of
-    local minima.
+    linear least-squares problem on the fixed basis -- fast and free of local
+    minima. The amplitudes are SIGNED: an inversion-recovery slice is
+    negative before the zero crossing. Until 0.17 they were non-negative
+    least squares, which clipped every inverted slice to zero and made T1
+    1.7-2.7 times too long (findings 17#3 / 18#1, paper/measurements/audit20).
     """
-    from scipy.optimize import nnls
-
     from larmor.engine import make_context, simulate_site
 
     ctx = make_context(recipe, exp_ppm=ppm)
@@ -262,7 +297,7 @@ def fit_slice_amplitudes(recipe, ppm: np.ndarray, slices: np.ndarray,
 
     amps = np.empty((slices.shape[0], len(recipe.sites)))
     for k in range(slices.shape[0]):
-        coef, _ = nnls(A[sel], slices[k][sel])
+        coef, *_ = np.linalg.lstsq(A[sel], slices[k][sel], rcond=None)
         amps[k] = coef
     return amps
 
@@ -300,6 +335,6 @@ def analyze_per_site(expno: str | Path, recipe, kind: str | None = None,
             beta_err=(float(p["beta"].stderr)
                       if stretched and p["beta"].stderr else None),
             curve=curve, label=site.label or f"s{i}",
-            notes=["per-site decomposition (NNLS on fixed lineshapes)",
+            notes=["per-site decomposition (least squares on fixed lineshapes)",
                    f"delays from {src}"]))
     return results

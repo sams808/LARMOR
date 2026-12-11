@@ -405,7 +405,8 @@ def cmd_redor(args: argparse.Namespace) -> int:
     from larmor import redor
 
     pair = tuple(args.pair) if args.pair else None
-    res = redor.analyze_expno(args.expno, pair=pair, regime=args.regime)
+    res = redor.analyze_expno(args.expno, pair=pair, regime=args.regime,
+                              peak=args.peak)
     print(res.summary)
     print(f"M2 = {res.m2:.4g} rad^2 s^-2")
     for n in res.notes:
@@ -856,6 +857,8 @@ def main(argv: list[str] | None = None) -> int:
                       help="e.g. 13C 15N, to also report a distance")
     p_rd.add_argument("--regime", choices=["auto", "short", "pair"],
                       default="auto")
+    p_rd.add_argument("--peak", type=int, default=None,
+                      help="TopSpin peak number, when redor.txt holds several")
     p_rd.set_defaults(func=cmd_redor)
 
     p_mg = sub.add_parser("magres", help="import DFT tensors (CASTEP/QE "

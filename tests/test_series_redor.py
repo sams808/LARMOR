@@ -97,16 +97,23 @@ def test_per_site_separates_two_overlapping_t1():
     assert results[1] / results[0] == pytest.approx(16.0, rel=0.3)
 
 
-def test_fit_slice_amplitudes_is_nonnegative():
+def test_fit_slice_amplitudes_of_pure_noise_are_unbiased():
+    """Least squares on one fixed lineshape b: the amplitude of white noise
+    of standard deviation 1 has mean 0 and standard error 1/|b|. The
+    amplitudes are signed (an inverted slice is negative); non-negative least
+    squares, used until 0.17, piled every noise slice at >= 0."""
     ppm = np.linspace(-20, 20, 500)
     recipe = Recipe(nucleus="27Al", larmor_frequency_MHz=195.5, spin_rate_Hz=0,
                     sites=[SiteModel(model="gauss_lor", params={
                         "isotropic_chemical_shift_ppm": Param(0.0),
                         "shift_fwhm_ppm": Param(5.0), "amplitude": Param(1.0),
                         "gl": Param(1.0, vary=False)})])
-    slices = np.random.default_rng(2).normal(0, 1, (3, ppm.size))  # pure noise
-    amps = series.fit_slice_amplitudes(recipe, ppm, slices)
-    assert (amps >= 0).all()
+    slices = np.random.default_rng(2).normal(0, 1, (400, ppm.size))  # pure noise
+    amps = series.fit_slice_amplitudes(recipe, ppm, slices)[:, 0]
+    b = np.exp(-4 * np.log(2) * (ppm / 5.0) ** 2)
+    se = 1.0 / np.sqrt((b * b).sum())
+    assert abs(amps.mean()) < 4 * se / np.sqrt(amps.size)
+    assert amps.std() == pytest.approx(se, rel=0.15)
 
 
 # ---------------------------------------------------------------- REDOR

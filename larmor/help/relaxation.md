@@ -17,7 +17,15 @@
 | **CPMG / echo** | echo evolution time | $I(t)=I_0\,e^{-t/T_2}$ | transverse $T_2$ |
 | **T₁ρ** | spin-lock time | $I(t)=I_0\,e^{-t/T_{1\rho}}$ | rotating-frame $T_{1\rho}$ |
 
-The kind is **auto-detected from the pulse program**. $T_1$ (Vold *et al.* 1968)
+With the kind on *auto* it is read from the pulse program name (saturation
+recovery when the name does not say), and the result line shows the kind used.
+The sign of each curve is set by its most relaxed slice (the longest delay of a
+recovery) or its least decayed one (the shortest delay of a decay), so an
+inversion recovery stopped short of full recovery keeps its orientation. A
+`vclist` holds loop counts, not times: the time constant is then reported in
+loops, to be multiplied by the duration of one loop.
+
+$T_1$ (Vold *et al.* 1968)
 governs how long you must wait between scans; $T_2$ (from the CPMG train of Carr
 & Purcell 1954 / Meiboom & Gill 1958) governs linewidth and the usable echo
 length; $T_{1\rho}$ probes mid-kHz motion.
@@ -62,8 +70,8 @@ where a single $T_1$ is a fiction. The fitted formula is shown above the curve.
 ## 3 · Beyond a single series
 
 - **Per-site relaxation** (Tools ▸ Relaxation ▸ Per-site relaxation) — instead of integrating a
-  region, decompose *every slice* on the **current fit's lineshapes** (NNLS on the
-  fixed model) and follow each **site's** amplitude → a $T_1$/$T_2$ per resolved
+  region, decompose *every slice* on the **current fit's lineshapes** (signed least
+  squares on the fixed model: an inverted slice keeps its negative amplitude) and follow each **site's** amplitude → a $T_1$/$T_2$ per resolved
   site, even where the sites overlap.
 - **Recycle-delay chip** — after a TopSpin `t1/t2` analysis, the per-integral
   $T_1$ in `pdata/1/ct1t2.txt` is read by the fit-health strip of the sibling 1D

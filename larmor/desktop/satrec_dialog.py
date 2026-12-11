@@ -158,9 +158,20 @@ class SatrecDialog(QDialog):
             self.lbl.setText(p)
             self._process()
 
-    def _kind(self) -> str | None:
+    def _kind(self) -> str:
+        """The series kind: the combo's choice, or on 'auto' the kind read
+        from the pulse program (series.detect_kind), saturation recovery when
+        the pulse program does not say. Until 0.17 'auto' always meant
+        saturation recovery (finding 18#7)."""
         k = self.kind.currentText()
-        return None if k == "auto" else k
+        if k != "auto":
+            return k
+        from larmor import series
+        return (series.detect_kind(self.expno) if self.expno else None) or "satrec"
+
+    def _unit(self) -> str:
+        from larmor import series
+        return series.delay_unit(getattr(self, "_src", "vdlist"))
 
     def _process(self):
         if not self.expno:
@@ -283,8 +294,7 @@ class SatrecDialog(QDialog):
         summaries = []
         for zi, ig in enumerate(integrals):
             col = ZONE_COLORS[zi % len(ZONE_COLORS)]
-            if ig[-1] < 0:
-                ig = -ig
+            ig, _ = series.orient(self.delays, ig, self._kind())
             keep = self.keep.get(zi)
             if keep is None or len(keep) != len(ig):
                 keep = np.ones(len(ig), bool)
@@ -312,8 +322,10 @@ class SatrecDialog(QDialog):
             err = f" ± {r['tau_err']:.3g}" if r["tau_err"] else ""
             b = (f", β={r['beta']:.2f}" if r["beta"] != 1.0 else "")
             summaries.append(f"<span style='color:{col}'>zone {zi + 1}</span>: "
-                             f"{name} = {r['tau']:.4g}{err} s{b}")
-        head = FORMULAE.get(self._kind() or "satrec", "")
+                             f"{name} = {r['tau']:.4g}{err} {self._unit()}{b}")
+        head = FORMULAE.get(self._kind(), "")
+        if self.kind.currentText() == "auto":
+            head = f"auto: {self._kind()} · {head}"
         joined = "   ·   ".join(summaries)
         self.res.setText(f"<span style='color:#8a97a0'>{head}</span>&nbsp;&nbsp;"
                          f"&nbsp;&nbsp;{joined}" if head else joined)
@@ -361,15 +373,14 @@ class SatrecDialog(QDialog):
 
         integrals = series.integrate_zones(self.x_ppm, self.slices, zones)
         for zi, ig in enumerate(integrals):
-            if ig[-1] < 0:
-                ig = -ig
+            ig, _ = series.orient(self.delays, ig, self._kind())
             norm = np.abs(ig).max() or 1.0
             keep = self.keep.get(zi, np.ones(len(ig), bool))
             for k in range(len(self.delays)):
                 lines.append(f"{zi + 1},{self.delays[k]:g},"
                              f"{ig[k] / norm:.5f},{int(keep[k])}")
         for zi, r in self.results.items():
-            lines.append(f"# zone {zi + 1}: tau={r['tau']:g} s "
+            lines.append(f"# zone {zi + 1}: tau={r['tau']:g} {self._unit()} "
                          f"({'stretched ' if r['beta'] != 1 else ''}{r['kind']})")
         QApplication.clipboard().setText("\n".join(lines))
         self.res.setText(self.res.text() + "   ·   copied CSV")

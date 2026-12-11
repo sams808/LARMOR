@@ -207,7 +207,11 @@ def process_slices(expno: str | Path, lb_hz: float = 100.0,
     spec = np.fft.fftshift(np.fft.fft(ser * window, n=nfft, axis=1), axes=1)
     # ascending frequency axis (fftshift(fftfreq), matches the rest of LARMOR)
     freq = np.fft.fftshift(np.fft.fftfreq(nfft, d=1.0 / sw))
-    x_ppm = freq / sfo1
+    # referenced axis: the carrier sits at (SFO1 - SF) / SF, as on TopSpin's
+    # 1r (until 0.17 at 0 ppm, so a ppm window or a recipe taken from the
+    # referenced spectrum landed elsewhere; finding 17#2, audit20)
+    from larmor.qcpmg import carrier_ppm
+    x_ppm = freq / sfo1 + float(carrier_ppm(data.meta)[0])
     order = np.argsort(x_ppm)
     x_ppm, spec = x_ppm[order], spec[:, order]
 
@@ -228,20 +232,29 @@ def process_slices(expno: str | Path, lb_hz: float = 100.0,
 
 def fit_t1(delays: np.ndarray, integrals: np.ndarray,
            stretched: bool = False):
-    """Fit the saturation-recovery build-up. Returns an lmfit result and the
-    model callable."""
+    """Fit the saturation-recovery build-up I0 (1 - sat exp(-(t/T1)^beta)),
+    the form of series.fit_series: ``sat`` absorbs an imperfect saturation
+    (until 0.17 it was fixed at 1, which biased T1). Delays in any order.
+    Returns an lmfit result and the model callable."""
     import lmfit
 
-    y = integrals / np.abs(integrals).max()
+    delays = np.asarray(delays, float)
+    y = np.asarray(integrals, float) / (np.abs(integrals).max() or 1.0)
 
     def model(p, t):
         beta = p["beta"].value if stretched else 1.0
-        return p["i0"] * (1.0 - np.exp(-((t / p["t1"]) ** beta)))
+        return p["i0"] * (1.0 - p["sat"] * np.exp(-((t / p["t1"]) ** beta)))
 
     params = lmfit.Parameters()
-    params.add("i0", value=float(y.max()), min=0)
-    half = delays[np.searchsorted(y, 0.63 * y.max())] if y.max() > 0 else 1.0
-    params.add("t1", value=float(max(half, delays[delays > 0].min())), min=1e-6)
+    params.add("i0", value=float(max(y.max(), 1e-3)), min=0)
+    params.add("sat", value=1.0, min=0.1, max=2.0)
+    # starting T1: the delay whose integral is nearest 63 % of the maximum
+    # (searchsorted on unsorted integrals ran past the end of a vdlist
+    # written from long to short delays; finding 18#15)
+    i63 = int(np.argmin(np.abs(y - 0.63 * y.max()))) if y.max() > 0 else 0
+    pos = delays[delays > 0]
+    params.add("t1", value=float(max(delays[i63], pos.min() if pos.size else 1.0,
+                                     1e-6)), min=1e-6)
     if stretched:
         params.add("beta", value=0.8, min=0.2, max=2.0)
 
@@ -250,8 +263,9 @@ def fit_t1(delays: np.ndarray, integrals: np.ndarray,
                          method="leastsq")
     return out, (lambda tt, r=out: (
         r.params["i0"].value *
-        (1 - np.exp(-((tt / r.params["t1"].value) **
-                      (r.params["beta"].value if stretched else 1.0))))))
+        (1 - r.params["sat"].value * np.exp(
+            -((np.asarray(tt, float) / r.params["t1"].value) **
+              (r.params["beta"].value if stretched else 1.0))))))
 
 
 def analyze(expno: str | Path, window_ppm: tuple[float, float] | None = None,
@@ -282,7 +296,9 @@ def analyze(expno: str | Path, window_ppm: tuple[float, float] | None = None,
     hi, lo = max(window_ppm), min(window_ppm)
     sel = (x >= lo) & (x <= hi)
     integrals = slices[:, sel].sum(axis=1)
-    if integrals[-1] < 0:            # sign convention: relaxed slice positive
+    # sign convention: the longest delay (the most relaxed slice) positive;
+    # integrals[-1] was the SHORTEST delay of a descending vdlist
+    if integrals[int(np.argmax(delays))] < 0:
         integrals = -integrals
         notes.append("integrals sign-flipped (negative phasing)")
     norm = np.abs(integrals).max() or 1.0

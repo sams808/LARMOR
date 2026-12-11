@@ -143,24 +143,150 @@ class RedorResult:
         return s
 
 
-def read_redor_txt(path: str | Path) -> tuple[np.ndarray, np.ndarray, float]:
-    """Parse TopSpin's redor.txt: returns (n_rotor_cycles, ΔS/S0, masr_Hz)."""
-    text = Path(path).read_text().splitlines()
+#: rotor periods per row of a TopSpin redor.txt when the file has no time
+#: block to say so: in all 168 redor.txt files on the development machine
+#: TopSpin's own time column is exactly 2 x number / spinning speed (two
+#: rotor periods per increment of a symmetric REDOR; audit20 finding 18#6)
+TOPSPIN_PERIODS_PER_ROW = 2.0
+
+
+@dataclass
+class RedorPeak:
+    """One 'Peak n' block of a TopSpin redor.txt."""
+    index: int                       # TopSpin's peak number, from 1
+    ppm: float | None                # position in the block header
+    number: np.ndarray               # TopSpin's row counter
+    ds_s0: np.ndarray                # 1 - S*/S0 from the integrals
+    time: np.ndarray | None          # TopSpin's time column, as written
+
+
+def read_redor_peaks(path: str | Path) -> tuple[list[RedorPeak], float]:
+    """Every peak block of TopSpin's redor.txt, and the spinning speed of the
+    header (as written: Hz, or kHz when the operator typed kHz)."""
+    import re
+
     masr = None
-    rows = []
-    for ln in text:
-        parts = ln.split()
-        if ln.strip().startswith("Spinning speed"):
+    peaks: list[dict] = []
+    cur = None
+    block = None
+    for ln in Path(path).read_text().splitlines():
+        s = ln.strip()
+        parts = s.split()
+        if s.startswith("Spinning speed"):
             masr = float(parts[-1])
-        if len(parts) == 5 and parts[0].isdigit():
-            rows.append([float(v) for v in parts])
-    if not rows:
+            continue
+        m = re.match(r"Peak\s+(\d+)(?:\s*\(\w*\s*([-+0-9.eE]+)\s*ppm\))?", s)
+        if m:
+            cur = {"index": int(m.group(1)),
+                   "ppm": float(m.group(2)) if m.group(2) else None,
+                   "rows": [], "time": []}
+            peaks.append(cur)
+            block = None
+            continue
+        if parts and parts[0] == "number":
+            block = "rows"
+            continue
+        if parts and parts[0].lower().startswith("time"):
+            block = "time"
+            continue
+        if not parts:
+            continue
+        if cur is None:                  # rows before any 'Peak' header
+            cur = {"index": 1, "ppm": None, "rows": [], "time": []}
+            peaks.append(cur)
+            block = "rows"
+        try:
+            vals = [float(v) for v in parts]
+        except ValueError:
+            continue
+        if block == "rows" and len(vals) == 5:
+            cur["rows"].append(vals)
+        elif block == "time" and len(vals) >= 2:
+            cur["time"].append(vals[0])
+    out = []
+    for p in peaks:
+        if not p["rows"]:
+            continue
+        arr = np.array(p["rows"])
+        s0, s = arr[:, 1], arr[:, 2]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            ds = 1.0 - np.where(s0 != 0, s / s0, np.nan)
+        t = np.array(p["time"]) if len(p["time"]) == arr.shape[0] else None
+        out.append(RedorPeak(p["index"], p["ppm"], arr[:, 0], ds, t))
+    if not out:
         raise ValueError(f"no S0/S rows found in {path}")
-    arr = np.array(rows)
-    n, s0, s = arr[:, 0], arr[:, 1], arr[:, 2]
-    with np.errstate(divide="ignore", invalid="ignore"):
-        ds = 1.0 - np.where(s0 != 0, s / s0, np.nan)
-    return n, ds, (masr or 0.0)
+    return out, (masr or 0.0)
+
+
+def read_redor_txt(path: str | Path, peak: int | None = None,
+                   ) -> tuple[np.ndarray, np.ndarray, float]:
+    """One peak of TopSpin's redor.txt: (row counter, ΔS/S0, spinning speed
+    as written). ``peak`` is TopSpin's peak number; it may be left out when
+    the file holds a single peak. Until 0.17 every block was appended into
+    one curve (finding 18#5)."""
+    peaks, masr = read_redor_peaks(path)
+    p = _pick_peak(peaks, peak, path)
+    return p.number, p.ds_s0, masr
+
+
+def _pick_peak(peaks: list[RedorPeak], peak: int | None, path) -> RedorPeak:
+    if peak is None:
+        if len(peaks) > 1:
+            listed = ", ".join(
+                f"{p.index}" + (f" ({p.ppm:g} ppm)" if p.ppm is not None else "")
+                for p in peaks)
+            raise ValueError(f"{path} holds {len(peaks)} peaks ({listed}); "
+                             "choose one with peak=")
+        return peaks[0]
+    for p in peaks:
+        if p.index == int(peak):
+            return p
+    raise ValueError(f"no peak {peak} in {path} "
+                     f"(peaks {', '.join(str(p.index) for p in peaks)})")
+
+
+def table_time_s(p: RedorPeak, masr: float) -> tuple[np.ndarray, list[str]]:
+    """Recoupling time N Tr (s) of each row of one redor.txt peak.
+
+    TopSpin counts increments, not rotor periods: its own time column is
+    k x number / speed with k = 2 in every file seen. k is read from that
+    column when the block is there (whatever its unit label says), else
+    TOPSPIN_PERIODS_PER_ROW. A speed below 1000 cannot be a MAS rate in Hz
+    and is read as kHz. Until 0.17 the time was number / speed: half the
+    real recoupling time, D twice too large and the distance 21 % short
+    (finding 18#6)."""
+    notes = []
+    hz = float(masr)
+    if 0 < hz < 1000.0:
+        hz *= 1e3
+        notes.append(f"spinning speed {masr:g} read as kHz")
+    k = TOPSPIN_PERIODS_PER_ROW
+    if p.time is not None and masr:
+        ratio = np.asarray(p.time, float) * float(masr) / p.number
+        ratio = ratio[np.isfinite(ratio)]
+        if ratio.size and np.ptp(ratio) < 1e-3 * max(abs(ratio.mean()), 1e-12):
+            k = float(np.round(ratio.mean(), 6))
+            notes.append(f"{k:g} rotor periods per row (TopSpin's time column)")
+        else:
+            notes.append("TopSpin's time column is not proportional to the row "
+                         f"number; {k:g} rotor periods per row assumed")
+    else:
+        notes.append(f"no time column in redor.txt; {k:g} rotor periods per "
+                     "row assumed (TopSpin's convention)")
+    return k * p.number / hz, notes
+
+
+def _parabola_bias(d_hz: float, ntr: np.ndarray) -> float:
+    """Relative error of D from the short-time parabola fitted to the exact
+    isolated-pair curve of coupling ``d_hz`` at the times ``ntr``."""
+    ntr = np.asarray(ntr, float)
+    y = redor_pair_curve(d_hz, ntr)
+    xx = (SHORT_TIME_COEFF * ntr ** 2)
+    den = float((xx * xx).sum())
+    if den <= 0 or d_hz <= 0:
+        return 0.0
+    d_fit = np.sqrt(max(float((xx * y).sum()) / den, 0.0))
+    return float(d_fit / d_hz - 1.0)
 
 
 def analyze(ntr_s: np.ndarray, ds_s0: np.ndarray,
@@ -205,6 +331,14 @@ def analyze(ntr_s: np.ndarray, ds_s0: np.ndarray,
         curve = (lambda tt, dd=d: short_time_curve(dd, tt))
         notes.append("model-free: assumes only the short-time expansion, no "
                      "spin geometry")
+        # the parabola is the lambda -> 0 limit; on the points used, an
+        # isolated pair of this D would read low by this much (not in the
+        # error bar; finding 18#13)
+        bias = _parabola_bias(d, x)
+        if abs(bias) >= 0.005:
+            notes.append(f"for an isolated pair the parabola reads D "
+                         f"{abs(bias) * 100:.1f} % {'low' if bias < 0 else 'high'} "
+                         "over these points (truncation, not in the error bar)")
     else:
         params = lmfit.Parameters()
         params.add("d", value=max(1.0, 1.0 / (ntr.max() or 1.0)), min=0.0)
@@ -237,11 +371,20 @@ def analyze(ntr_s: np.ndarray, ds_s0: np.ndarray,
 
 
 def analyze_expno(expno: str | Path, pair: tuple[str, str] | None = None,
-                  procno: int = 1, **kwargs) -> RedorResult:
-    """Analyze TopSpin's redor.txt inside an EXPNO (read-only)."""
-    p = Path(expno) / "pdata" / str(procno) / "redor.txt"
-    n, ds, masr = read_redor_txt(p)
+                  procno: int = 1, peak: int | None = None,
+                  **kwargs) -> RedorResult:
+    """Analyze one peak of TopSpin's redor.txt inside an EXPNO (read-only).
+    ``peak`` (TopSpin's peak number) is needed when the file holds several."""
+    path = Path(expno) / "pdata" / str(procno) / "redor.txt"
+    peaks, masr = read_redor_peaks(path)
+    p = _pick_peak(peaks, peak, path)
     if not masr:
         raise ValueError("no spinning speed in redor.txt; cannot convert "
                          "rotor cycles to seconds")
-    return analyze(n / masr, ds, pair=pair, **kwargs)
+    t, notes = table_time_s(p, masr)
+    res = analyze(t, p.ds_s0, pair=pair, **kwargs)
+    if len(peaks) > 1:
+        notes.insert(0, f"peak {p.index} of {len(peaks)}"
+                     + (f" ({p.ppm:g} ppm)" if p.ppm is not None else ""))
+    res.notes[:0] = notes
+    return res
