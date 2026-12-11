@@ -53,7 +53,7 @@ You should see:
   exactly 0.19 × the stderr of `s0_amp` — that is error propagation through
   the link, not a coincidence of rounding.
 - The AlO₅ position error drops from ±21 to ±0.3 ppm (δiso = 31.9 ppm) and
-  its σ(Cq) error from ±3.8 to ±0.05 MHz: the constraints removed exactly the
+  its σ(Cq) error from ±3.9 to ±0.05 MHz: the constraints removed exactly the
   freedom that made the site undetermined. In the desktop app the
   `degenerate` chip is gone — no parameter pair is correlated above 0.95.
 - The RMSD rises from 0.0062 to 0.0065, by 4 %: the price of two fewer free
@@ -61,15 +61,17 @@ You should see:
   constraint would be fighting the data (§4).
 - Nothing finishes at a bound. Had a parameter done so, the fit would have
   said so — §4.
-- The other sites moved: AlO₄ to 64.46 ± 0.03 ppm, AlO₆ to 4.4 ± 0.3 ppm.
+- The other sites moved: AlO₄ to 64.48 ± 0.03 ppm, AlO₆ to 4.4 ± 0.3 ppm.
   Those tight errors are conditional on the two constraints being right.
 
-<!-- measured 0.17 development (ci-0.17-dev after 4f62ec8, with the narrow-line Czjzek render), 2026-12-07: fit.fit on the shipped recipe with the two
-expr of this section, window 150 -80: RMSD 0.006485, at_bounds [], no pair
-with |r| >= 0.95; s1_amp 784688 +/- 888.025 == 0.19 * s0_amp with s0_amp
-+/- 4673.82; AlO₅ 31.873 ± 0.292 ppm, σ 1.643 ± 0.048; AlO₄ 64.457 ± 0.029;
-AlO₆ 4.400 ± 0.269 (paper/measurements/smallcq/m_tutorials_after.py); the
-free-fit errors it is compared with are Tutorial 1, §4 -->
+<!-- measured 0.17 development (ci-0.17-dev at 94b2794, Czjzek kernel sidebands of d95d3a2), 2026-12-10: fit.fit on the shipped recipe with the two
+expr of this section, window 150 -80: RMSD 0.006471 (free fit 0.006221),
+at_bounds [], no pair with |r| >= 0.95; s1_amp 784516 +/- 888.639 == 0.19 *
+s0_amp with s0_amp +/- 4677.05; AlO₅ 31.874 ± 0.289 ppm, σ 1.647 ± 0.047;
+AlO₄ 64.479 ± 0.029; AlO₆ 4.433 ± 0.265
+(paper/measurements/smallcq/m_tutorials_after.py); the free-fit errors it is
+compared with are Tutorial 1, §4 (σ(Cq) of AlO₅ 0.386 ± 3.93 MHz). On
+2026-12-07 (after 4f62ec8): RMSD 0.006485, AlO₅ 31.873 ± 0.292, AlO₄ 64.457 ± 0.029 -->
 
 ## 3. Or add them in the app
 
@@ -115,18 +117,19 @@ so a refit that no longer pins clears both the note and the marker.
 
 The opposite failure is quieter. Refit with a deliberately wrong ratio,
 `0.5 * s0.amplitude`: nothing finishes at a bound, no pair is flagged
-degenerate, and every error bar is small (AlO₅ at 41.9 ± 0.2 ppm, AlO₄ at
-59.4 ± 0.1 ppm) — the other lines simply absorb the error by shifting their
-own positions and widths. The one sign is the RMSD: 0.0087, 40 % above the
+degenerate, and every error bar is small (AlO₅ at 42.0 ± 0.2 ppm, AlO₄ at
+59.5 ± 0.1 ppm) — the other lines simply absorb the error by shifting their
+own positions and widths. The one sign is the RMSD: 0.0086, 38 % above the
 free fit, where the ratio 0.19 cost 4 %. A wrong constraint returns tight,
 confident numbers, which is why the ratio should come from independent
 information (MQMAS, composition), not from trying values until the fit
 looks good — and why the RMSD of a constrained fit is always read against
 that of the free one.
 
-<!-- measured 0.17 development (ci-0.17-dev after 4f62ec8, with the narrow-line Czjzek render), 2026-12-07: the same fit with 0.5 * s0.amplitude:
-RMSD 0.008670, at_bounds [], no pair with |r| >= 0.95; AlO₅ 41.869 ± 0.192,
-AlO₄ 59.437 ± 0.085 ppm -->
+<!-- measured 0.17 development (ci-0.17-dev at 94b2794), 2026-12-10: the same fit with 0.5 * s0.amplitude:
+RMSD 0.008602, at_bounds [], no pair with |r| >= 0.95; AlO₅ 41.961 ± 0.192,
+AlO₄ 59.452 ± 0.081 ppm (2026-12-07, after 4f62ec8: RMSD 0.008670, AlO₅
+41.869, AlO₄ 59.437) -->
 
 ## 5. Constraint cookbook
 

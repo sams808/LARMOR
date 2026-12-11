@@ -292,22 +292,22 @@ baseline.
   for the covariance pass. A χ² profile and a Monte-Carlo run refit the
   recipe as written, with those parameters free, and can give larger
   errors. On the ¹¹B example (Tutorial 6 §7), with three widths held at
-  their bounds: BO₄ position 0.0029 ppm from the covariance, 0.0019 below
-  and 0.0038–0.0062 ppm above from the profile, 0.0033 ppm from Monte Carlo;
-  for the first BO₃ line, Monte-Carlo errors 1.2 to 1.45 times the
-  covariance ones, which agree with it (0.95 to 1.15 times) once the six
-  held parameters are fixed in the recipe. Quote the larger, and name what
+  their bounds: BO₄ position 0.0030 ppm from the covariance, 0.0019 below
+  and 0.0018 ppm above from the profile, 0.0031 ppm from Monte Carlo;
+  for the first BO₃ line, Monte-Carlo errors 1.1 to 1.35 times the
+  covariance ones, and 0.76 to 1.03 times them once the six held
+  parameters are fixed in the recipe. Quote the larger, and name what
   was held.
 - **The lowest residual is not the physical answer by itself.** The ¹¹B
   example has at least four minima (Tutorial 6 §7); its recipe bounds the
   BO₃ η at 0.8, the top of the literature range. The fit from the shipped
-  recipe lowers χ² by 19 % from the η = 0 one, with the η distribution of
+  recipe lowers χ² by 20 % from the η = 0 one, with the η distribution of
   the first BO₃ line at its bound 1. **Fit > Auto fit** finds two about
   50 % lower still (RMSD 0.0023 and 0.0022) whose second line moves to
-  5.2 ppm with C_Q 1.65 MHz, or to 1.8 ppm under the BO₄ line, outside the
+  5.2–5.5 ppm with C_Q 1.65–1.70 MHz and η on its bound, outside the
   BO₃ and BO₄ ranges: the lowest residual is the least physical fit, and
-  the η bound does not exclude it. The BO₄ position spreads over 0.075 ppm
-  across the four, 11 to 29 times each quoted error; no error bar contains
+  the η bound does not exclude it. The BO₄ position spreads over 0.018 ppm
+  across the four, 6 to 7 times each quoted error; no error bar contains
   the choice of minimum. The same start can also end in different minima
   from one run to the next. Check fitted
   parameters against what is known of the material (literature ranges in

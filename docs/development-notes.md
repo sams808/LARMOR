@@ -221,14 +221,15 @@ file is not shipped, so this check needs the author's data archive. (The
 **The strongest regression net is real data.** `tests/test_qcpmg.py` reproduces
 the maintainer's ssNake T₂ values (unpublished) for **12 ³⁵Cl samples within 7 %**, with period 293
 and echo top 147 on every one. `examples/pCABS2-4/` ships a real ²⁷Al and ¹¹B
-dataset whose fits must stay at RMSD 0.00623 and 0.00372 (since 0.16.1 the
+dataset whose fits must stay at RMSD 0.00623 and 0.00372 (the stored fits;
+a refit of the ²⁷Al recipe gives 0.00622 since the 0.17 Czjzek kernel; since 0.16.1 the
 ²⁷Al recipe first removes the spectrum's constant baseline offset, −6.6 % of
 the peak height; the same model on the uncorrected spectrum sat at 0.04580,
 the Jacobian-scaled solver's minimum since 0.15.1, and at 0.04676 before
 that. The corrected fit gives 63.5 / 23.7 / 5.7 ppm and a 12-start Auto fit
-a second minimum at RMSD 0.00617, 62.3 / 29 / 4.1 ppm, against the 2D MQMAS
-fit's 63.0 / 30.0 / −0.2: the 1D decomposition is not unique, and the
-shipped recipe keeps the minimum a plain refit reproduces exactly). Run
+a second minimum at RMSD 0.00616 (0.17), 62.3 / 29 / 4.1 ppm, against the 2D MQMAS
+fit's 62.7 / 30.1 / −0.2 (0.17): the 1D decomposition is not unique, and the
+shipped recipe keeps the minimum a plain refit returns to). Run
 these before believing any change to the engine, the kernel or the fit is
 harmless.
 

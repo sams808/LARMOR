@@ -127,11 +127,12 @@ truth about a line the spectrum cannot place: three overlapping Czjzek lines
 hold more parameters than one unresolved 1D lineshape can pin. The small
 errors on the other two sites need a caution of their own. An error bar from
 the fit describes the minimum the fit stopped in, and this spectrum has a
-second one of the same quality (RMSD 0.00618 against 0.00623, found by the
-multi-start **Fit > Auto fit…**) in which the AlO₅ line is broader (43 ppm)
-and sits at 39 ppm, AlO₄ at 62.2 ± 0.1 ppm and AlO₆ at 4.0 ± 0.2 ppm. The
-two answers differ by 1.3 and 1.6 ppm, several times either set of error
+second one of the same quality (RMSD 0.00616 against 0.00622, found by the
+multi-start **Fit > Auto fit…**) in which the AlO₅ line is broader (46 ppm)
+and no better placed, AlO₄ sits at 62.3 ± 0.1 ppm and AlO₆ at 4.1 ± 0.1 ppm.
+The two answers differ by 1.2 and 1.6 ppm, several times either set of error
 bars. Tutorial 6 takes this apart.
+<!-- measured 0.17 development (ci-0.17-dev at 94b2794), 2026-12-10: autofit.auto_fit(n_starts=12, seed=0) from the fit above, refitted (paper/measurements/audit20/fix/t06_h1_remeasure.py): RMSD 0.006156; AlO₄ 62.286 ± 0.097, AlO₅ 29.45 ± 54.7 (width 45.6), AlO₆ 4.080 ± 0.142 -->
 
 To quantify the minor sites you need more data — an MQMAS spectrum (one
 ships in `examples/pCABS2-4/3620`), a second field, or a constraint from
