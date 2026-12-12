@@ -39,6 +39,18 @@ def test_isotope_data_and_larmor():
     assert N.b0_from_1H(500.0) == pytest.approx(11.74, abs=0.02)
 
 
+def test_receptivity_is_the_iupac_2001_value():
+    """Receptivity relative to 1H, D^p, as printed in IUPAC 2001 (Harris et
+    al., Pure Appl. Chem. 73, 1795 (2001), Tables 1 and 2, three figures).
+    It depends on the abundance: with mrsimulator's 2H 0.015 %, 13C 1.11 %
+    and 33S 0.75 % the table showed 1.447e-6, 1.766e-4 and 1.70e-5."""
+    iupac = {"2H": 1.11e-6, "13C": 1.70e-4, "14N": 1.00e-3, "11B": 0.132,
+             "17O": 1.11e-5, "27Al": 0.207, "33S": 1.72e-5}
+    iso = {i.symbol: i for i in N.all_isotopes()}
+    for sym, dp in iupac.items():
+        assert iso[sym].receptivity_1H == pytest.approx(dp, rel=5e-3), sym
+
+
 def test_nmr_table_layout():
     # every symbol in the grid is a known element
     grid = {s for row in N.PERIODIC_ROWS for s in row if s}

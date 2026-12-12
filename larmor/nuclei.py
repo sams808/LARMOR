@@ -1,8 +1,9 @@
 """Isotope database + periodic-table layout for the NMR table utility.
 
-Spin, γ and abundance come from mrsimulator's ISOTOPE_DATA; quadrupole
-moments from IUPAC 2001 (``Q_IUPAC_2001_FM2``, mrsimulator's value only for an
-isotope IUPAC does not list); this module adds element names and a standard periodic-table grid, and the Larmor-
+Spin and γ come from mrsimulator's ISOTOPE_DATA; quadrupole moments and
+natural abundances from IUPAC 2001 (``Q_IUPAC_2001_FM2``,
+``ABUNDANCE_IUPAC_2001``; mrsimulator's value only for an isotope IUPAC does
+not list); this module adds element names and a standard periodic-table grid, and the Larmor-
 frequency algebra (set B0 in T, or set your magnet's ¹H frequency and read every
 nucleus).
 """
@@ -44,6 +45,20 @@ Q_IUPAC_2001_FM2 = {
     "157Gd": 135.0, "159Tb": 143.2, "161Dy": 250.7, "163Dy": 264.8,
     "165Ho": 358.0, "167Er": 356.5, "173Yb": 280.0, "175Lu": 349.0,
     "176Lu": 497.0, "235U": 493.6,
+}
+
+#: Natural abundance x/% where IUPAC 2001 (Harris et al., Pure Appl. Chem.
+#: 73, 1795 (2001), Tables 1-3, the "x/%" column) differs from mrsimulator's
+#: table; the other 93 isotopes both printings give agree with
+#: mrsimulator (paper/measurements/audit20/fix/m4/parse_abund.py and .log,
+#: audit20 03#10). 2H 0.015 -> 0.0115 moved its receptivity by 30 %, 13C
+#: 1.11 -> 1.07 by 3.9 %.
+ABUNDANCE_IUPAC_2001 = {
+    "1H": 99.9885, "2H": 0.0115, "10B": 19.9, "11B": 80.1, "13C": 1.07,
+    "14N": 99.632, "15N": 0.368, "29Si": 4.6832, "33S": 0.76, "35Cl": 75.78,
+    "37Cl": 24.22, "61Ni": 1.1399, "73Ge": 7.73, "129Xe": 26.44,
+    "131Xe": 21.18, "167Er": 22.93, "187Os": 1.96, "189Os": 16.15,
+    "235U": 0.72,
 }
 
 
@@ -227,7 +242,7 @@ def all_isotopes() -> list[Isotope]:
             atomic_number=int(d["atomic_number"]), spin=spin,
             gamma_MHz_T=float(d["gyromagnetic_ratio"]),
             quad_moment_barn=quadrupole_moment_barn(sym),
-            abundance=float(d["natural_abundance"])))
+            abundance=float(ABUNDANCE_IUPAC_2001.get(sym, d["natural_abundance"]))))
     return out
 
 
