@@ -752,9 +752,13 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
     amp_names = {_lmfit_name(i, s, a) for i, s in enumerate(recipe.sites)
                  for a in INTENSITY_PARAMS if a in s.params}
 
+    #: the amplitudes the optimizer starts from (after the pre-scale below)
+    _amp_start: list[float] = []
+
     def _amp_scale(ps) -> float | None:
         vals = [abs(float(ps[n].value)) for n in amp_names
                 if n in ps and np.isfinite(ps[n].value)]
+        vals += _amp_start
         return max(vals) if vals else None
 
     # A site whose center lies outside the fit window is unconstrained by the
@@ -780,10 +784,26 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
     denom = float(y0w @ y0w)
     if denom > 0:
         scale = float(yw @ y0w) / denom
-        for i, site in enumerate(recipe.sites):
-            amp = params[_lmfit_name(i, site, "amplitude")]
-            if amp.vary:
-                amp.value *= scale
+        free_amps = [params[_lmfit_name(i, site, "amplitude")] for i, site in enumerate(recipe.sites)
+                     if params[_lmfit_name(i, site, "amplitude")].vary]
+        # a start that overlaps the data only where they are negative (lines
+        # at the window's edges after a baseline step) gives a negative factor:
+        # every amplitude with a lower bound of 0 would start clipped to 0, the
+        # model would be zero with a zero gradient, and the fit would stop at
+        # once, "converged" on nothing (robustness runs of 2026-12-17, 27Al
+        # example: factor -0.0098 and -0.0014, all amplitudes 1e-10, RMSD 0.35).
+        # Such a factor is not applied: the fit starts from the amplitudes given.
+        if scale <= 0 and any(a.value * scale < a.min for a in free_amps):
+            scale = 1.0
+        for amp in free_amps:
+            amp.value *= scale
+    # the starting amplitudes (on the data's scale) also set the scale of the
+    # amplitudes' at-bound test: when EVERY amplitude collapses to ~0, the
+    # largest one left is ~0 too and nothing would be "at a bound" (robustness
+    # runs of 2026-12-17, 27Al example from far starts: all three amplitudes at
+    # 1e-10, RMSD 0.35, reported converged with no parameter at a bound)
+    _amp_start.extend(abs(float(params[n].value)) for n in amp_names
+                      if n in params and np.isfinite(params[n].value))
 
     # A Stop / Cancel from the app arrives through the cancel hook the worker
     # registered (engine.kernel_build_feedback) AND through iter_cb. The hook
@@ -1304,11 +1324,25 @@ def fit(recipe: Recipe, exp_ppm: np.ndarray, exp_amp: np.ndarray,
             recipe.notes.append(note)
     # same rule for the no-effect note: it describes THIS fit only
     recipe.notes = [n for n in recipe.notes if not n.startswith(INERT_NOTE_PREFIX)]
-    if inert:
+    # a site whose centre ended outside the window has no effect because the
+    # data no longer see it, not because of the simulation's resolution
+    # (robustness runs of 2026-12-17: from far starts two of the three 27Al
+    # sites ended at 500.6 and -1712 ppm and the note gave the resolution)
+    gone = {i for i, site in enumerate(recipe.sites)
+            if "isotropic_chemical_shift_ppm" in site.params
+            and not (lo <= site.params["isotropic_chemical_shift_ppm"].value <= hi)}
+    inert_gone = [n for n in inert if n.split(".")[0] in {f"s{i}" for i in gone}]
+    inert_res = [n for n in inert if n not in inert_gone]
+    if inert_res:
         recipe.notes.append(
             INERT_NOTE_PREFIX + " (below the resolution of the simulation: held "
             "for the error estimate, no uncertainty of their own; the other "
-            "uncertainties are conditional on them): " + ", ".join(inert))
+            "uncertainties are conditional on them): " + ", ".join(inert_res))
+    if inert_gone:
+        recipe.notes.append(
+            INERT_NOTE_PREFIX + f" (their site's centre ended outside the fit window "
+            f"{hi}..{lo} ppm, where the data no longer constrain it: held for the "
+            "error estimate, no uncertainty of their own): " + ", ".join(inert_gone))
     recipe.notes = [n for n in recipe.notes if not n.startswith(NOT_CONVERGED_NOTE_PREFIX)]
     if not_converged:
         recipe.notes.append(NOT_CONVERGED_NOTE_PREFIX + ": " + not_converged)

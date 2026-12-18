@@ -1558,6 +1558,10 @@ def fit_2d(recipe, data: Data2D, kernel: Kernel2D | None = None,
             name = _lmfit_name(i, site, "amplitude")
             if params[name].vary:
                 params[name].value *= kk
+    # the starting amplitudes also set the scale of the amplitudes' at-bound
+    # test, as in fit.fit (all amplitudes collapsed: no large one left)
+    amp_start = [abs(float(params[_lmfit_name(i, s, "amplitude")].value))
+                 for i, s in enumerate(recipe.sites)]
 
     ds = diff_step_for(recipe)
     step_kws = {} if ds is None else {"diff_step": ds}
@@ -1599,8 +1603,8 @@ def fit_2d(recipe, data: Data2D, kernel: Kernel2D | None = None,
     names = {_lmfit_name(i, s, pn): f"s{i}.{pn}"
              for i, s in enumerate(recipe.sites) for pn in s.params}
     amp_names = {_lmfit_name(i, s, "amplitude") for i, s in enumerate(recipe.sites)}
-    amp_scale = max((abs(q.value) for n, q in result.params.items() if n in amp_names),
-                    default=None)
+    amp_scale = max([abs(q.value) for n, q in result.params.items() if n in amp_names]
+                    + amp_start, default=None)
     at_bounds = [names.get(n, n) for n, q in result.params.items()
                  if q.vary and not q.expr
                  and bound_side(q.value, q.min, q.max,
