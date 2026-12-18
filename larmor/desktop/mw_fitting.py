@@ -228,7 +228,9 @@ class _FittingMixin:
         f1ref = getattr(result.recipe, "mqmas_f1_ref_ppm", 0.0)
         held = not getattr(result.recipe, "mqmas_f1_ref_vary", True)
         refmsg = f" · F1 ref {f1ref:+.1f} ppm{' (fixed)' if held else ''}"
-        self.results_summary.setText(f"2D MQMAS fit · RMSD {result.rmsd:.4f}{refmsg}")
+        bounds = getattr(result, "at_bounds", None) or []
+        boundmsg = f" · at a bound: {', '.join(bounds)}" if bounds else ""
+        self.results_summary.setText(f"2D MQMAS fit · RMSD {result.rmsd:.4f}{refmsg}{boundmsg}")
         self.report.setPlainText(
             f"MQMAS F1 isotropic-axis reference offset: {f1ref:+.2f} ppm"
             f"{' (held fixed)' if held else ' (auto-fitted)'}\n\n" + result.report)

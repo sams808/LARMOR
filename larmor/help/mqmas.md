@@ -151,7 +151,13 @@ of the same size fits the map almost equally well. On the ¹¹B BO₄ maps used 
 test this, moving the offset by 0.6 ppm changed the fitted C_Q from 660 to
 320 kHz at nearly the same RMSD. For such a site, pin the offset at the
 spectrometer's referencing (0 ppm for a map processed with the F1 axis
-referenced in TopSpin, as dmfit assumes) rather than fitting it.
+referenced in TopSpin, as dmfit assumes) rather than fitting it. With the
+offset free, the fit on four of eight such maps ran σ down to its lower bound
+(C_Q 20 kHz, error ±26–30 MHz): with σ held at C_Q 20 to 200 kHz and the rest
+refitted, the RMSD changed by 0.05 %, so the map alone does not determine C_Q
+there. Any parameter that ends on a bound is
+named in the fit summary (*at a bound: s0.sigma_Cq_MHz*) and at the end of the
+report; its error is not meaningful.
 
 Extracting δ_iso and $P_Q$ from the two centres of gravity (F1, F2) is a
 Utilities tool on the roadmap; it is convention-sensitive and ships validated

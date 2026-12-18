@@ -283,6 +283,33 @@ def test_fit_2d_reports_uncertainties():
     assert "sigma" in res.report or "s0_sigma" in res.report
 
 
+@pytest.mark.slow
+def test_fit_2d_names_a_parameter_that_finished_on_a_bound():
+    """A map simulated at sigma 1.0 MHz, fitted with sigma bounded below at
+    2.0: the constrained optimum lies on that bound, so the fit must say so;
+    the same map fitted with the bound below the truth must not (the notice
+    is the 1D fit's rule, paramstatus.bound_side)."""
+    k = _small_kernel()
+    truth = _czjzek_recipe(sigma=1.0, pos=60.0)
+    truth.sites[0].params["sigma_Cq_MHz"].min = 0.2
+    z, _ = twod.simulate_2d(truth, k)
+    data = twod.Data2D(f2_ppm=k.f2_ppm, f1_ppm=k.f1_ppm, z=z,
+                       nucleus="27Al", larmor_MHz=195.483)
+
+    pinned = _czjzek_recipe(sigma=3.0, pos=60.0)
+    pinned.sites[0].params["sigma_Cq_MHz"].min = 2.0
+    res = twod.fit_2d(pinned, data, kernel=k)
+    assert pinned.sites[0].params["sigma_Cq_MHz"].value == pytest.approx(2.0, abs=2e-3)
+    assert res.at_bounds == ["s0.sigma_Cq_MHz"]
+    assert "finished at a bound" in res.report and "s0.sigma_Cq_MHz" in res.report
+
+    free = _czjzek_recipe(sigma=1.5, pos=60.0)
+    res = twod.fit_2d(free, data, kernel=k)
+    assert free.sites[0].params["sigma_Cq_MHz"].value == pytest.approx(1.0, abs=0.2)
+    assert res.at_bounds == []
+    assert "finished at a bound" not in res.report
+
+
 # ---------------------------------------------------------------- real file
 def test_caalglass_mq_parses_as_2d():
     """The user's real MQMAS dmfit file: it must be recognized as 2D with

@@ -1454,12 +1454,19 @@ class Fit2DResult:
     rmsd: float
     #: free parameters the 2D render does not use, held for the fit (UNUSED_2D)
     held: list = field(default_factory=list)
+    #: free parameters that finished on a bound ("s0.sigma_Cq_MHz",
+    #: "mqmas_f1_ref_ppm"), by the 1D fit's own rule (paramstatus.bound_side)
+    at_bounds: list = field(default_factory=list)
 
     @property
     def report(self) -> str:
         import lmfit
 
-        return lmfit.fit_report(self.lmfit_result)
+        text = lmfit.fit_report(self.lmfit_result)
+        if self.at_bounds:
+            text += ("\n\nfinished at a bound (the data do not hold them inside their "
+                     "range; their errors are not meaningful): " + ", ".join(self.at_bounds))
+        return text
 
 
 def fit_2d(recipe, data: Data2D, kernel: Kernel2D | None = None,
@@ -1583,12 +1590,28 @@ def fit_2d(recipe, data: Data2D, kernel: Kernel2D | None = None,
                                         **_tol_kws(tol), **_scale_kws())
     _apply_params(recipe, result.params)
     recipe.mqmas_f1_ref_ppm = float(result.params["mqmas_f1_ref_ppm"].value)
+    # a free parameter on its bound, by the 1D fit's rule. Measured on the
+    # beta-free 11B BO4 3QMAS maps (paper/measurements/smallcq2,
+    # bo4_mqmas_larmor.py, 228082c): sigma_Cq ends on its 0.005 MHz floor
+    # with an error of +-7 MHz on 4 of 8 maps -- beta absorbs the F1 shift
+    # C_Q would cause, so the profile is flat -- and nothing said so.
+    from larmor.paramstatus import bound_side
+    names = {_lmfit_name(i, s, pn): f"s{i}.{pn}"
+             for i, s in enumerate(recipe.sites) for pn in s.params}
+    amp_names = {_lmfit_name(i, s, "amplitude") for i, s in enumerate(recipe.sites)}
+    amp_scale = max((abs(q.value) for n, q in result.params.items() if n in amp_names),
+                    default=None)
+    at_bounds = [names.get(n, n) for n, q in result.params.items()
+                 if q.vary and not q.expr
+                 and bound_side(q.value, q.min, q.max,
+                                scale=amp_scale if n in amp_names else None) is not None]
     z_fit, per_site = simulate_2d(recipe, kernel)
     z_on = model_on_data(recipe, kernel, f1, f2, recipe.mqmas_f1_ref_ppm)
     rmsd = float(np.sqrt(np.mean((z_on - zexp) ** 2)) / scale)
     recipe.fit_rmsd = rmsd
     return Fit2DResult(recipe=recipe, lmfit_result=result, kernel=kernel,
-                       z_fit=z_fit, per_site=per_site, rmsd=rmsd, held=held)
+                       z_fit=z_fit, per_site=per_site, rmsd=rmsd, held=held,
+                       at_bounds=at_bounds)
 
 
 def target_kernel(nucleus: str, larmor_MHz: float, f2_ppm, f1_ppm,
